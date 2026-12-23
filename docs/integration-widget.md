@@ -300,7 +300,7 @@ IP and capped at 32 KiB bodies.
    because the cookie could never be first-party there.
 4. Today `POST /onboarding/tenants` answers `202 pending-operator-approval` and stores nothing, because Biatec OIDC cannot register
    confidential clients dynamically yet. An operator adds the client to Biatec OIDC's static list, puts its secret in the secret
-   store and calls `POST /onboarding/operator/tenants` (bearer operator key). The DNS proofs are re-checked first. Details and the
+   store and calls `POST /onboarding/operator/tenants` on a host of `Admin:Hosts` (bearer operator key). The DNS proofs are re-checked first. Details and the
    fallback table are in [required-changes-biatec-oidc.md](required-changes-biatec-oidc.md).
 
 TLS for tenant hostnames is not automated: the ingresses in `k8s/` cover only Biatec's own hosts (cert-manager, `letsencrypt-dns`), and

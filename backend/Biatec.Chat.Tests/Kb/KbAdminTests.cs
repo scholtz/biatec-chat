@@ -117,6 +117,7 @@ public sealed class KbAdminTests : IAsyncLifetime
                 ["Kms:KeyId"] = "alias/test",
                 ["Evidence:AllowEphemeralKeys"] = "true",
                 ["Onboarding:OperatorKey"] = operatorKey,
+                ["Admin:Hosts:0"] = "chat.biatec.io",
                 ["Kb:Path"] = SeedDir(),
                 // Polling off unless a test turns it on, so "after reload" is what the test controls.
                 ["Kb:RefreshSeconds"] = "0",

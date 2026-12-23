@@ -14,6 +14,7 @@ still needs a reachable API server for discovery (even with `--validate=false`),
 `Oidc__Issuer`, `Oidc__McpResource`, `Mcp__Endpoint`, `Algod__Networks__*`) and `builders-env.patch.yaml` (`ALGOD_URL_*`).
 `main` uses `oidc.biatec.io` and `mcp.biatec.io/tools`; `stage` uses `stage.oidc.biatec.io` and `stage.mcp.biatec.io/tools`
 (per `docs/AWS-AGENTCORE-GUIDE.md`). Both use the public Nodely mainnet/testnet algod; change per overlay if stage needs other nodes.
+Liquidity (`dex.addLiquidity`, `dex.removeLiquidity`, liquidity proposals of a safe) is refused on a network without `Algod__Networks__<network>__Url`: pools are confirmed there.
 
 ## Client address behind the ingress
 
@@ -32,10 +33,16 @@ Per-IP limits (public chat, admin, onboarding) and the operator audit log depend
 
 ## Pinning the algo-safe release
 
-`safe.create` deploys an algo-safe. To refuse a deployment whose code is not the release you reviewed, set per network in the backend
-ConfigMap: `Safe__Deployment__Pins__mainnet__ApprovalSha256`, `...__ClearSha256` (lowercase hex SHA-256 of the compiled approval and
-clear-state program bytes) and `...__ValidatorAppId`. A network without a pin is not constrained (BCHAT-010). Every safe-create group
-must also carry the genesis id of the requested network.
+`safe.create` deploys an algo-safe. The backend refuses a deployment whose compiled approval or clear-state program is not the release of the
+`algo-safe` package the builder sidecar uses (BCHAT-010); the hashes are in `AlgoSafeRelease` (`SafeDeploymentOptions.cs`) and need no
+configuration. After an `algo-safe` update that changes the contract, a sidecar test fails until the new release is reviewed and its hashes are
+committed; deploy the backend and the sidecar together then. To accept another release on one network, set
+`Safe__Deployment__Pins__mainnet__ApprovalSha256` and `...__ClearSha256` (hex SHA-256 of the program bytes) in the backend ConfigMap.
+
+Set `Safe__Deployment__Pins__mainnet__ValidatorAppId` (and `...__testnet__...`) to the validator application you reviewed. It is compared with the
+id in the call that is signed. Without it the backend accepts the validator the sidecar chooses and logs a warning at start; the safe's own
+program still refuses, on chain, a validator whose code differs from the reviewed one. Every safe-create group must also carry the genesis id of
+the requested network.
 
 ## Bitcoin transfers
 

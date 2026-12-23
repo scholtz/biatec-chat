@@ -65,7 +65,10 @@ export class FakeAlgod {
         req.on("end", () => {
           const source = Buffer.concat(chunks).toString();
           const spec = APP_SPEC as unknown as { source: { approval: string; clear: string }; byteCode: { approval: string; clear: string } };
-          const isApproval = source === Buffer.from(spec.source.approval, "base64").toString();
+          // algokit strips comments before it compiles, so compare without them. An unknown program is an error, never the wrong bytecode.
+          const code = (teal: string) => teal.split("\n").map((l) => l.replace(/\/\/.*$/, "").trim()).filter(Boolean).join("\n");
+          const isApproval = code(source) === code(Buffer.from(spec.source.approval, "base64").toString());
+          if (!isApproval && code(source) !== code(Buffer.from(spec.source.clear, "base64").toString())) return send(400, { message: "unknown program" });
           send(200, { hash: "", result: isApproval ? spec.byteCode.approval : spec.byteCode.clear, sourcemap: { version: 3, sources: [], names: [], mappings: "" } });
         });
         return;

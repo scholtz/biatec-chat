@@ -39,6 +39,12 @@ public sealed class AdminOptions
     /// </summary>
     public string Admins { get; set; } = "";
 
+    /// <summary>
+    /// Host names that serve the administrator dashboard and the operator API (<see cref="AdminHosts"/>), without scheme or port. They are
+    /// platform-wide, so no tenant-controlled host belongs here. Empty: both answer 404 on every host.
+    /// </summary>
+    public List<string> Hosts { get; set; } = [];
+
     /// <summary>The ID token must carry <c>email_verified: true</c> (default). Turn off only if Biatec OIDC never issues the claim.</summary>
     public bool RequireVerifiedEmail { get; set; } = true;
 
@@ -82,6 +88,7 @@ public static class AdminEndpoints
         services.AddOptions<AdminOptions>().Bind(config.GetSection(AdminOptions.Section)).ValidateOnStart();
         services.AddSingleton<IValidateOptions<AdminOptions>, AdminOptionsValidator>();
         services.AddSingleton<OperatorKeyring>();
+        services.AddSingleton<AdminHosts>();
         services.AddScoped<TenantPolicyService>();
         services.AddScoped<KbAdminService>();
         services.AddAdminDashboard();

@@ -1,7 +1,7 @@
 ---
 id: T-266
 title: "Run tools only after the stop reason tool_use (BCHAT-066)"
-status: in-progress
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -56,7 +56,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 16:32 · approve · PR #489 merged into main @ 62de946 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 15:48 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:22 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 16:32 · user · review → done · PR #489 merged into main @ 62de946 (synced by kanban-sync)
