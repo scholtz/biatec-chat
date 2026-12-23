@@ -259,8 +259,8 @@ jobs:
         run: node infra/ci/authenticator_contract.mjs --self-test
       - name: Contract tests
         run: node infra/ci/authenticator_contract.mjs
-      # Enrollment does not send the proof yet (BCHAT-076): it runs, must fail, and is reported as "not yet". When T-279 has fixed the app,
-      # this step fails until the value here is "required".
+      # Enrollment does not send the proof yet (BCHAT-076): the mock's refusal "device proof: missing" of the recovery code is reported as
+      # "not yet"; any other failure fails this step. So does a pass: then the value here must become "required" (T-279).
       - name: Contract tests with device proofs required
         if: ${{ !cancelled() }}
         env:
