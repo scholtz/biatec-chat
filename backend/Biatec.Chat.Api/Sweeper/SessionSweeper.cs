@@ -23,7 +23,8 @@ public sealed record SweepResult(int Ended, int Skipped);
 /// Ends sessions that are idle past their timeout (except one with an open ConsentRequest, which is exempt from the
 /// idle timeout only) or past their absolute lifetime. Order per session, as the spec fixes it: read the refresh
 /// token, revoke it (or park it in PendingRevocation), delete the vault entry, then delete the session. A session whose
-/// vault cannot be read is left for the next run, so a token is never dropped unrevoked because Redis hiccuped.
+/// vault cannot be read, or whose token could be neither revoked nor parked, is left for the next run, so a token is
+/// never dropped unrevoked because Redis or the database hiccuped (the vault entry's Redis TTL bounds the retries).
 /// </summary>
 public sealed class SessionSweeper(
     ChatDbContext db,
@@ -64,11 +65,15 @@ public sealed class SessionSweeper(
     private async Task EndAsync(ChatSession s, CancellationToken ct)
     {
         var vaultId = s.Id.ToString("N");
-        TokenVaultEntry? entry = null;
-        try { entry = await vault.GetAsync(vaultId, ct); }
-        catch (CryptographicException) { log.LogError("A vault entry could not be decrypted; it is deleted without revocation."); }
+        try { await vault.EndAsync(vaultId, RetireAsync, ct); }
+        catch (CryptographicException)
+        {
+            log.LogError("A vault entry could not be decrypted; it is deleted without revocation.");
+            await vault.DeleteAsync(vaultId, ct);
+        }
+        await db.ChatSessions.Where(x => x.Id == s.Id).ExecuteDeleteAsync(ct);
 
-        if (entry is not null)
+        async Task RetireAsync(TokenVaultEntry entry)
         {
             var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == s.TenantId, ct);
             if (tenant is null)
@@ -77,15 +82,8 @@ public sealed class SessionSweeper(
                 log.LogWarning("A session's tenant is missing; the session is left for the next run.");
                 throw new InvalidOperationException("Tenant missing for session.");
             }
-            try { await revocation.RevokeOrParkAsync(tenant, entry.RefreshToken, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Not even parked: the fallback is to destroy the entry and let the token age out.
-                log.LogError("A refresh token could be neither revoked nor parked: {ErrorType}", ex.GetType().Name);
-            }
+            await revocation.RevokeOrParkAsync(tenant, entry.RefreshToken, ct);
         }
-        await vault.DeleteAsync(vaultId, ct);
-        await db.ChatSessions.Where(x => x.Id == s.Id).ExecuteDeleteAsync(ct);
     }
 }
 
