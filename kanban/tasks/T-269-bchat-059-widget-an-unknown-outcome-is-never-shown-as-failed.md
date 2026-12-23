@@ -1,7 +1,7 @@
 ---
 id: T-269
 title: "Widget: an unknown outcome is never shown as failed or \"nothing was signed\" (BCHAT-059, BCHAT-060)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["packages/chat-widget/src/components/chat/**", "packages/chat-widget/src/
 parallel: no
 conflicts_with: [T-258, T-270]
 issue: "#447"
-branch: ""
-owner: ""
+branch: "task/T-269"
+owner: "worker-T-269"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -65,3 +65,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:57 · coordinator · backlog → in-progress · dispatched to worker
