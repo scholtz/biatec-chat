@@ -78,6 +78,10 @@ every action that needs a wallet signature is refused, because the ordinary reco
 Lowering limits, pausing the agent, switching it to analyze only, cancelling, denying and signing out stay possible, with an error log for the missing entry. The key is never replaced automatically: replicas that hold different keys would retire each
 other's, and the loss would be hidden. An error while comparing is not a mismatch: it is retried, and evidence stays best effort meanwhile. Recovery: `k8s/README.md`, "Evidence key mismatch".
 
+A sign-in, and the tier change it makes, is currently not refused when its evidence entry cannot be written in time: the entries of a sign-in share a limit of 5 seconds, then
+they are given up with an error log. While it waits, the browser has neither the old session nor the new cookie, and a refusal would lock every user out
+whenever the key service is slow; a sign-in alone moves no funds. This is how it works today, the owner may decide otherwise.
+
 ## Controls this product deliberately does not own
 
 The phone approval, the consent threshold, spending limits, first-use and cooling-off rules, the device key, and the

@@ -4,6 +4,7 @@ import type { ActionPreview, ActionPreviewStatus, ChatEvent, SessionState } from
 import BiatecChatRoot from "../src/components/BiatecChatRoot.vue";
 import { sharedCore, type WidgetServices } from "../src/api/core";
 import { PreviewClient, type ConfirmResult, type PreviewApi } from "../src/components/chat/previews";
+import { AuthClient } from "../src/components/chat/auth";
 import { resolveOptions } from "../src/options";
 import { SESSION_EXPIRED, TransportError } from "../src/transport";
 
@@ -349,7 +350,7 @@ describe("another user signs in (BCHAT-065)", () => {
   const alice = user("key-a", "alice@example.com");
 
   /** Alice has a card whose confirm asks for a new sign-in, an open Activity sheet and an unsent draft; then `next` is what the session says. */
-  async function signInAgain(next: SessionState | null, status?: WidgetServices["auth"]["status"]) {
+  async function signInAgain(next: SessionState | null, status?: WidgetServices["auth"]["status"], over: Partial<WidgetServices> = {}) {
     const confirms = [result("sign_in_required")];
     let now: SessionState | null = alice;
     const list = vi.fn(async () => [
@@ -357,6 +358,7 @@ describe("another user signs in (BCHAT-065)", () => {
     ]);
     const { svc, keepalive } = setup([{ type: "text_delta", text: "Balance of ALICEADDRESS" }, card(preview())], confirms, {
       retention: { list, evidence: vi.fn(), erase: vi.fn() } as unknown as WidgetServices["retention"],
+      ...over,
     });
     svc.auth.session = vi.fn(async () => now);
     svc.auth.startLogin = vi.fn(async () => {
@@ -364,7 +366,7 @@ describe("another user signs in (BCHAT-065)", () => {
       return { authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" };
     });
     // The first answer comes while the old session is gone and the new cookie is not here yet: not a failure.
-    svc.auth.status = status ?? vi.fn(async () => "Complete" as const).mockResolvedValueOnce("Failed" as never);
+    svc.auth.status = status ?? vi.fn(async () => "Complete" as const).mockResolvedValueOnce("Unknown" as never);
     const w = await chat(svc);
     await w.get("[data-testid=activity-toggle]").trigger("click");
     await confirmClick(w);
@@ -373,7 +375,7 @@ describe("another user signs in (BCHAT-065)", () => {
     await w.get(".bc-preview-note button").trigger("click");
     await vi.waitFor(() => expect(w.find("[data-testid=cancel-sign-in]").exists()).toBe(false));
     await flushPromises();
-    return { w, list, keepalive };
+    return { w, svc, list, keepalive, cookieArrives: (s: SessionState) => (now = s) };
   }
 
   it("shows nothing of the previous user: messages, cards, Activity, conversations, draft", async () => {
@@ -390,7 +392,7 @@ describe("another user signs in (BCHAT-065)", () => {
   });
 
   it.each([
-    ["two polls read as failed", "Failed" as const],
+    ["the backend says it failed", "Failed" as const],
     ["the time to wait ran out", "Pending" as const],
   ])("also when the new cookie arrives late: %s", async (_name, answer) => {
     const { w } = await signInAgain({ ...user("key-b", "bob@example.com"), sessionId: "s-bob" }, async () => answer);
@@ -398,6 +400,52 @@ describe("another user signs in (BCHAT-065)", () => {
     expect(w.html()).not.toContain("ALICEADDRESS");
     expect(w.get("[data-testid=announcer]").text()).toContain("bob@example.com");
     expect(w.find(".bc-signin-status").exists()).toBe(false);
+  });
+
+  const bob = { ...user("key-b", "bob@example.com"), sessionId: "s-bob" };
+  const guest: SessionState = { sessionId: "s-guest", tier: "Anonymous", scopes: [], expiresAt: alice.expiresAt };
+  /** What the browser gets from the time the old session is retired until the new cookie arrives. */
+  const unauthorized = new AuthClient({ ...base, fetch: (async () => new Response("", { status: 401 })) as unknown as typeof fetch });
+
+  it("waits for a slow callback, also past the overall time: the popup stays open and no guest session is started", async () => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() };
+    let polls = 0;
+    let closedEarly = false;
+    const { w, svc } = await signInAgain(
+      bob,
+      async (id) => {
+        closedEarly ||= popup.close.mock.calls.length > 0;
+        return ++polls < 15 ? unauthorized.status(id) : "Complete";
+      },
+      { openPopup: () => popup as unknown as Window, timeoutMs: 5, settleMs: 5000 },
+    );
+    expect(polls).toBe(15);
+    expect(closedEarly).toBe(false);
+    expect(w.html()).not.toContain("ALICEADDRESS");
+    expect(w.get("[data-testid=announcer]").text()).toContain("bob@example.com");
+    // On opening, before the popup and after the end; none in between.
+    expect(vi.mocked(svc.auth.session)).toHaveBeenCalledTimes(3);
+  });
+
+  it("the cookie arrives after the widget gave up: the next message starts without the previous user's transcript", async () => {
+    const { w, svc, cookieArrives } = await signInAgain(guest, (id) => unauthorized.status(id), { settleMs: 5 });
+    expect(w.get(".bc-signin-status").text()).toContain("did not complete");
+    expect(w.html()).toContain("ALICEADDRESS");
+
+    cookieArrives(bob);
+    let shownWhenSent = "";
+    svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      await flushPromises();
+      shownWhenSent = w.html();
+      yield { type: "text_delta", text: "Hello Bob" };
+    });
+    await w.get("textarea").setValue("what do I own?");
+    await w.get("[data-testid=send]").trigger("click");
+    await vi.waitFor(() => expect(w.html()).toContain("Hello Bob"));
+    expect(shownWhenSent).toContain("what do I own?");
+    expect(shownWhenSent).not.toContain("ALICEADDRESS");
+    expect(w.findAll(".bc-msg")).toHaveLength(2);
+    expect(w.findAll("article.bc-card")).toHaveLength(0);
   });
 
   it("a sign-in that really failed is reported as failed and leaves the signed-in user's chat", async () => {

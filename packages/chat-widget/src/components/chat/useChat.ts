@@ -45,6 +45,8 @@ export interface ChatServices {
   /** Poll interval and overall timeout of the sign-in popup (ms). */
   pollMs?: number;
   timeoutMs?: number;
+  /** Test seam; defaults to SIGN_IN_SETTLE_MS. */
+  settleMs?: number;
   /** Test seam; defaults to window.open. */
   openPopup?: () => Window | null;
   /** Confirm call for preview cards (T-076). Without it a card cannot be confirmed. */
@@ -70,6 +72,13 @@ export interface ChatServices {
   /** An event the widget itself derived (a consent result, a preview that settled), so Activity logs it like a stream event. */
   onEvent?: (e: ChatEvent) => void;
 }
+
+/**
+ * How long a sign-in may be unknown to the backend (401) before it counts as failed: the old session is gone and the cookie of the new one is
+ * not here yet. It must stay well above the time the callback can take after it has retired the old session, which is mostly
+ * SignInEvidenceLimit.Total in the backend's SessionService.cs (5 seconds, when the evidence key service hangs).
+ */
+const SIGN_IN_SETTLE_MS = 20_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -164,6 +173,8 @@ export function useChat(svc: ChatServices) {
   const resets = ref(0);
   /** The user whose conversation is on the screen (`userKey`). It outlives an expired session: the transcript stays, so its owner is remembered. */
   let shownFor: string | null = null;
+  /** A sign-in ended here without a success that was seen. Its cookie may still arrive, so who is signed in is read again before the next message. */
+  let unsettled = false;
 
   /**
    * A live region only speaks when its text changes, so clear it first and set the text on the next tick: two
@@ -198,6 +209,12 @@ export function useChat(svc: ChatServices) {
   async function send(text: string, opts: { includeContext?: boolean } = {}): Promise<void> {
     const message = text.trim();
     if (!message || busy.value) return;
+    if (unsettled) {
+      busy.value = true;
+      // Another user who turns out to be signed in must not continue under the previous one's transcript: this resets it.
+      await refreshSession().finally(() => (busy.value = false));
+      if (disposed) return;
+    }
     messages.push({ id: nextId++, role: "user", text: message, tools: [], streaming: false });
     messages.push({ id: nextId++, role: "assistant", text: "", tools: [], streaming: true });
     // Index into the reactive array so mutations below are tracked.
@@ -1028,8 +1045,7 @@ export function useChat(svc: ChatServices) {
       return false;
     };
     /**
-     * The flow is reported as failed or ran out of time, but it may have completed all the same: the answer that brings the new cookie can be
-     * slow. The session is read once, so that another user who did sign in never sees the previous one's chat. A new session id tells a
+     * The flow is reported as failed or ran out of time, but it may have completed all the same. The session is read once, so that another user who did sign in never sees the previous one's chat. A new session id tells a
      * completed sign-in from a failed one of a user who was, and still is, signed in.
      */
     const finishFailed = async (): Promise<boolean> => {
@@ -1042,6 +1058,7 @@ export function useChat(svc: ChatServices) {
       await refreshSession();
       if (disposed) return false;
       if (!opts.scope && tier.value === "Authenticated" && session.value?.sessionId !== before) {
+        unsettled = false;
         phase.value = "idle";
         announceSignedIn();
         return true;
@@ -1066,11 +1083,13 @@ export function useChat(svc: ChatServices) {
     const before = session.value?.sessionId;
     popup.location.href = started.loginUrl;
     phase.value = "waiting";
+    if (!opts.scope) unsettled = true;
 
     const pollMs = svc.pollMs ?? 1000;
     const deadline = Date.now() + (svc.timeoutMs ?? 5 * 60_000);
-    let failures = 0;
-    while (!disposed && Date.now() < deadline && !mine.cancelled) {
+    let unknownSince: number | null = null;
+    // A sign-in that is just completing when the time runs out still gets the time to settle.
+    while (!disposed && (Date.now() < deadline || unknownSince !== null) && !mine.cancelled) {
       await sleep(pollMs);
       if (mine.cancelled) break;
       const status = await svc.auth.status(started.authRequestId);
@@ -1083,13 +1102,16 @@ export function useChat(svc: ChatServices) {
         await refreshSession();
         // Who signed in could not be read: it may be another user, so the previous one's conversation goes.
         if (!opts.scope && !session.value && shownFor) resetConversation();
+        if (!opts.scope) unsettled = false;
         phase.value = "idle";
         announceSignedIn();
         return true;
       }
-      // Asked twice: while the sign-in completes the old session is gone and the cookie of the new one not here yet, which reads as a failure.
-      if (status !== "Failed") failures = 0;
-      else if (++failures > 1) return finishFailed();
+      if (status === "Failed") return finishFailed();
+      // Not a failure yet: the popup stays open and the session is not read, because reading it now would start a guest session.
+      if (status !== "Unknown") {
+        if (status !== null) unknownSince = null;
+      } else if (Date.now() - (unknownSince ??= Date.now()) >= (svc.settleMs ?? SIGN_IN_SETTLE_MS)) return finishFailed();
     }
     if (mine.cancelled) return finishCancelled();
     return finishFailed();
@@ -1161,6 +1183,7 @@ export function useChat(svc: ChatServices) {
     generation++;
     resets.value++;
     shownFor = null;
+    unsettled = false;
     abort?.abort();
     abort = null;
     messages.splice(0, messages.length);

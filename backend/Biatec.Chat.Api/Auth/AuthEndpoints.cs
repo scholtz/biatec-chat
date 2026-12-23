@@ -204,6 +204,7 @@ public static class AuthEndpoints
             string? newSessionId = null;
             string? issuedRefreshToken = null;
             var popupConversation = session.ConversationId;
+            using var evidenceLimit = new SignInEvidenceLimit(log);
             var ct = CancellationToken.None; // once the code is redeemed the sign-in is finished or undone, also when the popup is closed: tokens now exist
             try
             {
@@ -226,7 +227,7 @@ public static class AuthEndpoints
 
                 // Session fixation defence: a new id and cookie, the old id retired in the same transaction.
                 // Another user than the session's gets a new conversation; the old one stays with its owner (BCHAT-065).
-                var rotated = await sessions.RotateAsync(tenant, cookie, ct, identity.Subject)
+                var rotated = await sessions.RotateAsync(tenant, cookie, ct, identity.Subject, evidenceLimit)
                     ?? throw new OidcException("The session ended during sign-in.");
                 newSessionToken = rotated.NewToken;
                 newSessionId = rotated.Session.Id.ToString("N");
@@ -260,11 +261,11 @@ public static class AuthEndpoints
                     .ExecuteUpdateAsync(u => u.SetProperty(c => c.OidcSub, identity.Subject), ct) != 1)
                     throw new InvalidOperationException("The conversation belongs to another user.");
                 if (ctx.RequestServices.GetService<Biatec.Chat.Core.Evidence.IEvidenceRecorder>() is { } recorder)
-                    await SessionService.WithinSignInLimitAsync(limit => recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
+                    await evidenceLimit.RecordAsync(limit => recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
                     {
                         ["from"] = rotated.Session.Tier.ToString(), ["to"] = nameof(Core.Data.SessionTier.Authenticated), ["reason"] = "sign_in",
                         ["tenantId"] = tenant.Id, ["at"] = now.ToString("O"),
-                    }, limit), Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, log);
+                    }, limit), Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged);
 
                 SessionEndpoints.WriteCookie(ctx.Response, rotated.NewToken!, rotated.Session.AbsoluteExpiresAt, now);
                 await SetStatusAsync(db, pending.PopupId, rotated.Session.ConversationId, PopupAuthStatus.Completed, ct);

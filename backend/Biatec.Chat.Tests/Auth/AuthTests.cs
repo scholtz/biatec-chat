@@ -568,7 +568,7 @@ public sealed class AuthTests : IAsyncLifetime
         for (var i = 0; i < 4; i++) await SeedPreviewAsync(conv, ActionPreviewStatus.Proposed, StepStatus.Pending);
 
         recorder.Hangs = true;
-        var (b, _) = await SignInAsync(a, "sub-b").WaitAsync(TimeSpan.FromSeconds(20)); // the entries of the four previews alone would take 40
+        var (b, _) = await SignInAsync(a, "sub-b").WaitAsync(SignInEvidenceLimit.Total * 1.8); // one limit for the two entries of the sign-in, and no waiting for those of the previews
 
         Assert.Equal("sub-b", (await SessionOfAsync(b)).OidcSub);
         await using var db = NewContext();

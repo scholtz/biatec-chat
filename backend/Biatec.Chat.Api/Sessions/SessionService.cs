@@ -111,6 +111,32 @@ public sealed record SessionHandle(ChatSession Session, string? NewToken, bool C
 }
 
 /// <summary>
+/// One limit for all evidence entries of a sign-in, so that a key service that hangs does not hold the callback: from the rotation until the
+/// callback answers, the browser has neither the old session nor the cookie of the new one. The time starts with the first entry. An entry
+/// that is not written in time is given up and logged, like one that fails; the sign-in goes on.
+/// The widget waits for the cookie longer than this: keep <see cref="Total"/> well below SIGN_IN_SETTLE_MS in the widget's useChat.ts.
+/// </summary>
+public sealed class SignInEvidenceLimit(ILogger? log) : IDisposable
+{
+    public static readonly TimeSpan Total = TimeSpan.FromSeconds(5);
+    private readonly CancellationTokenSource _cts = new();
+    private bool _started;
+
+    public async Task RecordAsync(Func<CancellationToken, Task> record, string kind)
+    {
+        if (!_started) _cts.CancelAfter(Total);
+        _started = true;
+        try { await record(_cts.Token); }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            log?.LogError("Could not record evidence {Kind} of a sign-in in time.", kind);
+        }
+    }
+
+    public void Dispose() => _cts.Dispose();
+}
+
+/// <summary>
 /// Server-side sessions. The cookie carries a random 256-bit secret; the database stores only a SHA-256 prefix of it
 /// as the session id, so a database read cannot be replayed as a cookie. The id is always server generated: a client
 /// supplied value that matches no live session just creates a fresh one (no session fixation).
@@ -136,7 +162,8 @@ public interface ISessionService
     /// with its owner, and the new session starts anonymous on a new conversation (<see cref="SessionHandle.Replaced"/>). The subject alone
     /// identifies the user here: there is one configured issuer, the validator accepts no other, and a session belongs to one tenant.
     /// </param>
-    Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct, string? signingIn = null);
+    /// <param name="evidenceLimit">Shared with the other evidence entries of the same sign-in.</param>
+    Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct, string? signingIn = null, SignInEvidenceLimit? evidenceLimit = null);
 
     /// <summary>Deletes the session (logout, T-009). Idempotent.</summary>
     Task EndAsync(Tenant tenant, string? cookieToken, CancellationToken ct);
@@ -145,22 +172,6 @@ public interface ISessionService
 public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEvidenceRecorder? evidence = null,
     SessionCreationLimiter? creationLimiter = null, IHttpContextAccessor? http = null, ILogger<SessionService>? log = null) : ISessionService
 {
-    private static readonly TimeSpan SignInEvidenceTimeout = TimeSpan.FromSeconds(5);
-
-    /// <summary>
-    /// Records an evidence entry of a sign-in without letting a key service that hangs hold the callback: until it answers, the browser has
-    /// neither the old session nor the cookie of the new one. An entry that takes longer is given up and logged, like one that fails.
-    /// </summary>
-    internal static async Task WithinSignInLimitAsync(Func<CancellationToken, Task> record, string kind, ILogger? log)
-    {
-        using var limit = new CancellationTokenSource(SignInEvidenceTimeout);
-        try { await record(limit.Token); }
-        catch (OperationCanceledException) when (limit.IsCancellationRequested)
-        {
-            log?.LogError("Could not record evidence {Kind} of a sign-in in time.", kind);
-        }
-    }
-
     public static string NewToken() => Base64Url(RandomNumberGenerator.GetBytes(SessionPolicy.TokenBytes));
 
     public static Guid IdFromToken(string token) => new(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(token)).AsSpan(0, 16));
@@ -228,7 +239,7 @@ public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEviden
     public Task<bool> KeepAliveAsync(Tenant tenant, string? cookieToken, CancellationToken ct) =>
         TouchAsync(tenant, cookieToken, clock.GetUtcNow(), ct);
 
-    public async Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct, string? signingIn = null)
+    public async Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct, string? signingIn = null, SignInEvidenceLimit? evidenceLimit = null)
     {
         var now = clock.GetUtcNow();
         if (!WellFormed(cookieToken)) return null;
@@ -272,7 +283,11 @@ public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEviden
             await db.Conversations.Where(c => c.Id == old.ConversationId && c.EndedAt == null && !db.ChatSessions.Any(s => s.ConversationId == c.Id))
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.EndedAt, now), ct);
         await tx.CommitAsync(ct);
-        if (otherUser) await WithinSignInLimitAsync(limit => RecordStartedAsync(next, now, limit), EvidenceKinds.SessionStarted, log);
+        if (otherUser)
+        {
+            using var own = evidenceLimit is null ? new SignInEvidenceLimit(log) : null;
+            await (evidenceLimit ?? own!).RecordAsync(limit => RecordStartedAsync(next, now, limit), EvidenceKinds.SessionStarted);
+        }
         return new SessionHandle(next, token, false) { Replaced = otherUser ? old : null };
     }
 
