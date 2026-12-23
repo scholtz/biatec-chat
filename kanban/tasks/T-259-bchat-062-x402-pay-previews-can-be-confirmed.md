@@ -1,7 +1,7 @@
 ---
 id: T-259
 title: "x402.pay previews can be confirmed (BCHAT-062)"
-status: in-progress
+status: review
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -59,3 +59,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:04 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:38 · coordinator · in-progress → review · PR open, in code review

@@ -37,6 +37,8 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: Only what the manifests and workflows can do. Do not break stage: a policy that could cut off a needed connection needs the exact peers documented.
+- Note from T-256: steps added to `deploy.yml` also run when an older version is promoted, so they must not assume files that version lacks;
+  `infra/ci/test-promotion.sh` finds steps by name and expects exactly one checkout.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work

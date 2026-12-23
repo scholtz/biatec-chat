@@ -14,7 +14,7 @@ namespace Biatec.Chat.Tests.Safe.Proposals;
 internal static class ProposalFixture
 {
     public static JsonElement Load([CallerFilePath] string here = "") =>
-        JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", "sidecar-safe-proposals.json"))).RootElement.Clone();
+        TestGenesis.OnTestnet(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", "sidecar-safe-proposals.json")));
 
     public static BuildResult Result(JsonElement step) => new(
         step.GetProperty("transactions").EnumerateArray().Select(t => t.GetString()!).ToList(), Preview: step.GetProperty("preview").Clone(),
@@ -134,6 +134,24 @@ public sealed class SafeProposalBuilderTests
         var admin = await Builder("admin", out _).BuildProposeAdminAsync("testnet", Alice, App, 1,
             new SafeAdminChange(SafeAdminChange.AddMember, 1, Member: S("carol")), new { type = "addMember" });
         Assert.Equal(SafeAdminChange.AddMember, admin.Proposal!.Change!.ChangeType);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestGenesis.Foreign), MemberType = typeof(TestGenesis))]
+    public async Task SafeProposals_builder_refuses_a_call_built_for_another_network(string genesisId, string genesisHash)
+    {
+        SafeProposalBuilder Foreign(string step)
+        {
+            var honest = ProposalFixture.Result(Fx.GetProperty(step));
+            return new SafeProposalBuilder(new OneShot((_, _) => honest with { Transactions = TestGenesis.Stamp(honest.Transactions, genesisId, new Digest(Convert.FromBase64String(genesisHash))) }));
+        }
+        SafeBuildException[] refusals =
+        [
+            await Assert.ThrowsAsync<SafeBuildException>(() => Foreign("payment").BuildProposeAsync("testnet", Alice, App, 1, [SafePayloadEntry.Pay(S("receiver"), 2_500_000)])),
+            await Assert.ThrowsAsync<SafeBuildException>(() => Foreign("approve").BuildApproveAsync("testnet", S("bob"), App, 1, 3)),
+            await Assert.ThrowsAsync<SafeBuildException>(() => Foreign("execute").BuildExecuteAsync("testnet", S("carol"), App, 2, [])),
+        ];
+        Assert.All(refusals, e => Assert.Contains("different network", e.Message));
     }
 
     [Fact]

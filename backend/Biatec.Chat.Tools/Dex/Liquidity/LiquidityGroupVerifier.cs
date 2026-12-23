@@ -6,10 +6,11 @@ namespace Biatec.Chat.Tools.Dex.Liquidity;
 
 /// <summary>
 /// Checks that a liquidity group returned by the builder sidecar does what the preview card says before the card is
-/// built (spec 7.2: builders are verified independently). Every transaction is the user's; none rekeys, closes out,
+/// built (spec 7.2: builders are verified independently). Every transaction is the user's and for the requested network; none rekeys, closes out,
 /// claws back, registers keys or creates/updates/deletes an application; deposits (add) or the LP return (remove) go
 /// only to the pool application's address with exactly the requested amounts; application calls are plain calls to the
-/// pool or the network's pool-provider application; the only other transfers are zero-amount opt-ins to the user.
+/// pool or the network's pool-provider application, with exactly the arguments of the requested change and referring
+/// only to the network's Biatec apps and the pool's assets; the only other transfers are zero-amount opt-ins to the user.
 /// </summary>
 public static class LiquidityGroupVerifier
 {
@@ -42,6 +43,7 @@ public static class LiquidityGroupVerifier
         foreach (var tx in txs)
         {
             if (!Same(tx.Sender, user)) throw new GroupException("The liquidity group has a transaction from a different sender.");
+            if (!AlgorandGenesis.Matches(tx, network)) throw new GroupException("The liquidity group belongs to a different network.");
             if (IsSet(tx.RekeyTo)) throw new GroupException("A transaction in the liquidity group rekeys an account.");
             if (GroupFees.TooHigh(tx.Fee, tx is ApplicationCallTransaction)) throw new GroupException("A transaction in the liquidity group pays an unexpectedly high fee.");
             switch (tx)
@@ -64,17 +66,21 @@ public static class LiquidityGroupVerifier
                     break;
                 case ApplicationNoopTransaction call:
                     var app = call.ApplicationId;
-                    var first = call.ApplicationArgs?.FirstOrDefault();
+                    IReadOnlyList<byte[]> args = call.ApplicationArgs?.ToList() ?? [];
+                    if ((call.ForeignApps ?? []).Any(x => x != apps.ConfigAppId && x != apps.IdentityAppId && x != apps.PoolProviderAppId && x != pool.AppId)
+                        || (call.ForeignAssets ?? []).Any(x => x != pool.AssetA && x != pool.AssetB && x != pool.LpTokenId)
+                        || (call.Accounts ?? []).Any(x => !Same(x, user)))
+                        throw new GroupException("A call in the liquidity group refers to something other than the pool's own apps and assets.");
                     if (app == pool.AppId)
                     {
-                        // Only the add call's method is known here; a remove call is bound by the LP transfer it pairs with.
-                        if (add && (first is null || !first.AsSpan().SequenceEqual(BiatecDexApps.AddLiquidity)))
-                            throw new GroupException("The pool call is not an addLiquidity call.");
+                        // Any other method would keep the transferred assets or LP tokens and give nothing back.
+                        if (!apps.IsLiquidityCall(args, add ? BiatecDexApps.AddLiquidity : BiatecDexApps.RemoveLiquidity, pool.AssetA, pool.AssetB, pool.LpTokenId))
+                            throw new GroupException("The pool call is not the requested liquidity call.");
                         poolCalls++;
                     }
                     else if (app == apps.PoolProviderAppId)
                     {
-                        if (first is null || !first.AsSpan().SequenceEqual(BiatecDexApps.ProviderNoop))
+                        if (!BiatecDexApps.IsProviderNoop(args))
                             throw new GroupException("The pool-provider call is not the provider's noop.");
                         providerCalls++;
                     }

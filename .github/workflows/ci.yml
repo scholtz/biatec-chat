@@ -322,3 +322,7 @@ jobs:
       - name: Check the generated-secret step of the deploy
         if: ${{ !cancelled() }}
         run: bash infra/ci/test-generated-secret.sh
+      # A promotion deploys the files of the promoted commit (BCHAT-088): the committed steps against fake docker, cosign, yq and kubectl.
+      - name: Check the promotion steps
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-promotion.sh

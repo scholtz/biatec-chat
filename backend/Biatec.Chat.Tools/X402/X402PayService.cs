@@ -90,6 +90,7 @@ public sealed class X402PayService(
             RequireNoHiddenFields(built.Transactions, decoded);
             group = AlgorandGroup.Ensure(decoded);
             transfer = DecodeTransfer(group);
+            if (!AlgorandGenesis.Matches(group.Transactions[0], network)) throw new X402Exception("build_mismatch", "The payment belongs to a different network.");
         }
         catch (Exception e) when (e is GroupException or FormatException or ArgumentException or InvalidOperationException)
         {
