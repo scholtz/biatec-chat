@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: []
 area: ["k8s/**", ".github/workflows/deploy.yml", "docs/cicd.md"]
 parallel: no
-conflicts_with: [T-254, T-255, T-256, T-265, T-278]
+conflicts_with: [T-254, T-255, T-256, T-265, T-278, T-285]
 issue: "#258"
 branch: ""
 owner: ""
