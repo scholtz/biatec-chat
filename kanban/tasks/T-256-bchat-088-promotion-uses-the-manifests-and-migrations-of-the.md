@@ -33,6 +33,7 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: Resolve the full commit from the image revision label, check that it is on `main`, check out that commit.
+- In, found while working on T-257: `promote-production.yml` compares two digest lookups and passes when both fail; require a non-empty digest.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
