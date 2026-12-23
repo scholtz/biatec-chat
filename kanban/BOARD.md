@@ -473,4 +473,4 @@ flowchart LR
 
 ## Board warnings
 
-- T-274: invariant 9: parallel: yes with non-empty conflicts_with
+none

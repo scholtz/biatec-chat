@@ -6,7 +6,7 @@ priority: P2
 epic: "Security"
 blocked_by: []
 area: ["builders/sidecar/**", "docs/security-notes-dependencies.md"]
-parallel: yes
+parallel: no
 conflicts_with: [T-277]
 issue: "#458"
 branch: "task/T-274"
@@ -38,7 +38,7 @@ The findings above can be retested as fixed.
 
 ## Parallel work
 
-Parallel work possible: **yes**. No other unfinished task that could run at the same time changes the same
+Parallel work possible: **no**. Do not run it at the same time as T-277: both change `docs/cicd.md` and `ci.yml`.
 files.
 
 ## Acceptance criteria
