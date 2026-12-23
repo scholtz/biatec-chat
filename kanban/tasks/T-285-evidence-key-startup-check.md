@@ -1,7 +1,7 @@
 ---
 id: T-285
 title: "Backend: report at start when the evidence key does not match the stored public key (BCHAT-053)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -52,8 +52,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 23:20 · approve · PR #495 merged into main @ a8c8d9f (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:49 · coordinator · (new) → backlog · proposed by the worker and the reviewer of T-254; taken by scholtz
 - 2026-12-23 16:38 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 17:44 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 23:20 · user · review → done · PR #495 merged into main @ a8c8d9f (synced by kanban-sync)
