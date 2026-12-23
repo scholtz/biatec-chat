@@ -47,7 +47,10 @@ public sealed class ConsentPredictor(ITokenVault vault, IConsentSettingsClient s
 public sealed record ConsentPollResponse
 {
     public required Contracts.ConsentStatus Consent { get; init; }
-    /// <summary>Set once the consent has ended: the outcome of the confirm path (landed, submitted, failed).</summary>
+    /// <summary>
+    /// Set once the consent has ended: the outcome of the confirm path (landed, submitted, failed), with its transaction ids. The same for every
+    /// caller: one that did not end the consent itself gets the outcome stored on the step. Null with state Approved: signing is still under way.
+    /// </summary>
     public ConfirmResponse? Result { get; init; }
 }
 
@@ -78,7 +81,8 @@ public static class ConsentEndpoints
 
     /// <summary>
     /// POST /chat/previews/{previewId}/consent polls once. POST /chat/previews/{previewId}/consent/stream is the consent
-    /// status SSE: a <c>consent_status</c> event per poll, then a <c>confirm_result</c> event when the consent has ended.
+    /// status SSE: a <c>consent_status</c> event per poll, then a <c>confirm_result</c> event when the consent has ended (also when another
+    /// tab ended it). An <c>error</c> event ends the stream when the session is gone.
     /// GET /chat/previews/{previewId}/consent/prediction is the card text. The global CSRF guard and the session cookie apply.
     /// </summary>
     public static IEndpointRouteBuilder MapConsent(this IEndpointRouteBuilder app)
@@ -125,6 +129,13 @@ public static class ConsentEndpoints
                     // Never faster than the interval Biatec OIDC asked for (and raised on slow_down).
                     var wait = step.PollAfter is { } asked && asked > options.Value.Interval ? asked : options.Value.Interval;
                     await Task.Delay(wait, clock, ctx.RequestAborted);
+                    // The stream outlives the request that opened it: a logout or an expired session ends it too (BCHAT-057).
+                    session = await AuthEndpoints.FindLiveAsync(db, tenant, SessionEndpoints.ReadCookie(ctx.Request), clock.GetUtcNow(), ctx.RequestAborted);
+                    if (session is null || session.Tier == Biatec.Chat.Core.Data.SessionTier.Anonymous)
+                    {
+                        await WriteAsync(ctx.Response, "error", new { error = "SignInRequired", message = "Your session has ended. Please sign in again." }, ctx.RequestAborted);
+                        break;
+                    }
                     step = await consent.AdvanceAsync(tenant, session, previewId, ctx.RequestAborted);
                 }
             }
