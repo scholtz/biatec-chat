@@ -1,7 +1,7 @@
 ---
 id: T-276
 title: "Kubernetes: network policies, token mounts and image signature check (BCHAT-005, BCHAT-015, BCHAT-016, BCHAT-018, BCHAT-021)"
-status: in-progress
+status: review
 priority: P3
 epic: "Security"
 blocked_by: []
@@ -14,7 +14,7 @@ owner: "worker-T-276"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-276 · Kubernetes: network policies, token mounts and image signature check (BCHAT-005, BCHAT-015, BCHAT-016, BCHAT-018, BCHAT-021)
@@ -69,3 +69,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 23:21 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-24 00:08 · coordinator · in-progress → review · PR open, in code review

@@ -4,8 +4,8 @@ title: "Authenticator: proof of possession in enrollment, keys removed only on a
 status: blocked
 priority: P2
 epic: "Security"
-blocked_by: [T-251]
-area: ["apps/biatec_authenticator/lib/enrollment/**", "apps/biatec_authenticator/test/enrollment/**"]
+blocked_by: [T-251, T-277]
+area: ["apps/biatec_authenticator/lib/enrollment/**", "apps/biatec_authenticator/test/enrollment/**", ".github/workflows/ci.yml"]
 parallel: no
 conflicts_with: [T-249, T-281, T-282]
 issue: "#464"
@@ -46,6 +46,8 @@ Parallel work possible: **no**. Don't run it at the same time as T-249, T-281, T
 - [ ] BCHAT-076: TEST-059 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
 - [ ] BCHAT-078: TEST-061 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
 - [ ] BCHAT-030: the part listed as left in the retest ledger is fixed, or the hand-off says why this repository cannot fix it.
+- [ ] The enrollment contract test passes with device proofs required: its client gets a proof signer, and `ENROLLMENT_WITH_PROOF`
+      in the CI job `authenticator-contract` (added by T-277) is changed from `not-yet` to `required`.
 - [ ] The existing test suites of the changed parts pass.
 
 ## Verification
@@ -62,3 +64,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
+- 2026-12-23 23:58 · coordinator · note · added the CI switch of T-277 to the acceptance criteria; also blocked by T-277

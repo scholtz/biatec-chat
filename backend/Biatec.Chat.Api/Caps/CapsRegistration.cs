@@ -1,6 +1,7 @@
 using Biatec.Chat.Api.Sweeper;
 using Biatec.Chat.Tools.Caps;
 using Biatec.Chat.Tools.Caps.NoDevice;
+using Biatec.Chat.Tools.Caps.Valuation;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
@@ -18,6 +19,11 @@ public static class CapsRegistration
         services.TryAddScoped<ISpendCaps>(sp => new SpendCaps(sp.GetRequiredService<Biatec.Chat.Core.Data.ChatDbContext>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IOptions<CapsOptions>>().Value,
             sp.GetRequiredService<IOptions<NoDeviceCapOptions>>().Value));
+        // T-260: what an action is worth, from the last prices on Biatec DEX (section "Market"). Needs AddBiatecDexMarket and the algod factory.
+        services.TryAddSingleton<IEurPrices, EurPrices>();
+        services.TryAddScoped<IActionValuer>(sp => new ActionValuer(sp.GetRequiredService<IEurPrices>(),
+            sp.GetService<Biatec.Chat.Tools.Algod.IAlgodAssetReader>() ?? sp.GetService<Biatec.Chat.Tools.Algod.AlgodClientFactory>()?.Assets,
+            sp.GetService<Biatec.Chat.Tools.Dex.Liquidity.ILiquidityPoolRegistry>(), sp.GetRequiredService<IOptions<Biatec.Chat.Tools.Market.MarketOptions>>()));
         services.TryAddSingleton(sp => new NoDeviceSettingsCache(sp.GetRequiredService<TimeProvider>()));
         services.TryAddScoped<INoDeviceGate>(sp =>
         {

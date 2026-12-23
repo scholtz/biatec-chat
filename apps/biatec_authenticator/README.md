@@ -359,8 +359,9 @@ Nothing in this checklist has been ticked: the unit tests above use fakes and a 
 
     flutter analyze && flutter test
 
-CI runs both (`ci.yml`, job `authenticator`) on every pull request. The `mock_oidc*_contract_test.dart` files (enrollment, approvals, push,
-settings) are skipped there, because CI starts no mock.
+CI runs both (`ci.yml`, job `authenticator`) on every pull request. The contract tests against the mock (`mock_oidc*_contract_test.dart` and
+`test/security/device_proof_test.dart`) are skipped in that job and run in the job `authenticator-contract`; the same run by hand, from the repository root:
+`MOCK_OIDC_URL=http://127.0.0.1:8089 node infra/ci/authenticator_contract.mjs` ([docs/cicd.md](../../docs/cicd.md#authenticator-contract-tests)).
 
 ## Devices, trusted clients and security settings (T-084)
 
@@ -374,7 +375,7 @@ settings) are skipped there, because CI starts no mock.
   for the mock URL and off otherwise; override with `--dart-define=CONSENT_SETTINGS_API=true`. When off, the screens say "Not available yet".
 - Tests: `flutter test test/settings` (scripted OIDC); `test/settings/mock_oidc_settings_contract_test.dart` runs against a started mock
   (`MOCK_OIDC_URL`, fresh mock). The mock's side is tested by `pnpm --filter mock-oidc test`.
-- `flutter analyze` and `flutter test` run in CI (see "Checks"); the contract test needs a started mock and is skipped there.
+- `flutter analyze` and `flutter test` run in CI (see "Checks"); the contract test runs there against a mock in the job `authenticator-contract`.
 
 ## Navigation structure (T-219)
 

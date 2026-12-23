@@ -11,6 +11,7 @@ import 'package:biatec_authenticator/enrollment/enrollment_state.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
+import 'package:biatec_authenticator/security/device_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../approvals/support.dart';
@@ -20,21 +21,27 @@ void main() {
   const url = String.fromEnvironment('MOCK_OIDC_URL');
   final baseUrl = url.isNotEmpty ? url : null;
 
-  EnrollmentController install(DateTime Function() clock) =>
-      EnrollmentController(
-        keys: randomSoftwareKeyStore(),
-        store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-        client: OidcEnrollmentClient(baseUrl: baseUrl!),
-        clock: clock,
-      );
+  /// An install, and the signer of its device proofs. The app's enrollment client takes no signer yet (BCHAT-076, T-279), so only the test's own call uses it.
+  (EnrollmentController, DeviceProofSigner) install(DateTime Function() clock) {
+    final keys = randomSoftwareKeyStore();
+    final store = ObservableEnrollmentStore(MemoryEnrollmentStore());
+    final proof = KeystoreDeviceProofSigner(keys: keys, enrollment: store);
+    final controller = EnrollmentController(
+      keys: keys,
+      store: store,
+      client: OidcEnrollmentClient(baseUrl: baseUrl!),
+      clock: clock,
+    );
+    return (controller, proof);
+  }
 
   test('two installs enroll, activate and receive a recovery code once',
       () async {
     // Needs a freshly started mock: Bob must have no device yet. The clock is a little ahead, because the app compares `active_at` (whole seconds of the
     // server's clock) with its own, and a first device enrolled in the same second must not read as waiting.
     var now = DateTime.now().toUtc().add(const Duration(seconds: 5));
-    final a = install(() => now);
-    final b = install(() => now);
+    final (a, proofOfA) = install(() => now);
+    final (b, _) = install(() => now);
 
     await a.enroll(loginToken: 'login-alice');
     await b.enroll(loginToken: 'login-bob');
@@ -42,15 +49,19 @@ void main() {
     expect(a.state.phase, EnrollmentPhase.inactive, reason: a.state.error);
     // Bob has none: his first device is active at once (rule 7, T-252), and the app goes on to the recovery code.
     expect(b.state.phase, EnrollmentPhase.activeRecoveryPending, reason: b.state.error);
-    expect(b.recoveryCodeToShow, matches(RegExp(r'^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$')));
+    // infra/ci/authenticator_contract.mjs reads this reason: with device proofs required, it is the one failure that is "not yet".
+    expect(b.recoveryCodeToShow, matches(RegExp(r'^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$')),
+        reason: b.recoveryCodeError);
     expect(a.state.record!.kid, isNot(b.state.record!.kid));
 
     // Inactive: the server refuses a recovery code.
-    final early = await http.post(
-      Uri.parse('$baseUrl/devices/recovery-code'),
-      headers: {'Authorization': 'Device ${a.state.record!.deviceToken}'},
-    );
-    expect(early.statusCode, 403);
+    final url = Uri.parse('$baseUrl/devices/recovery-code');
+    final token = a.state.record!.deviceToken;
+    final early = await http.post(url, headers: {
+      'Authorization': 'Device $token',
+      ...await proofOfA.headers('POST', url, token),
+    });
+    expect(early.statusCode, 403, reason: early.body);
 
     // Skip the 24 h delay on the server and in the controller's clock.
     await http.post(
