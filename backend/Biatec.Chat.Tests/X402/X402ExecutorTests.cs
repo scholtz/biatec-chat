@@ -104,6 +104,7 @@ public sealed class X402ExecutorPreviewTests : X402ExecutorBase, IAsyncLifetime
         Assert.Equal(X402Fixtures.From, step.From);
         Assert.Equal(X402Fixtures.PayTo, step.To);
         Assert.Contains("0.25 USDC", card.Intent);
+        Assert.Equal("0.001 ALGO", step.FeeAmount); // with its unit (BCHAT-003)
         Assert.Equal(64, step.GroupHash.Length);
 
         // The stored step is bound to the same group hash and carries the unsigned group.

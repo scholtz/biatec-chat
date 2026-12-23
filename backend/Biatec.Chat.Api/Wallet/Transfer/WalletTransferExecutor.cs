@@ -5,6 +5,7 @@ using Algorand;
 using Biatec.Chat.Api.Contracts;
 using Biatec.Chat.Api.Orchestration;
 using Biatec.Chat.Core.Previews;
+using Biatec.Chat.Tools.Algod;
 using Biatec.Chat.Tools.Mcp;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Biatec.Chat.Tools.Wallet.Bitcoin;
@@ -209,8 +210,7 @@ public static class TransferCard
         try
         {
             var list = JsonSerializer.Deserialize<List<string>>(s.UnsignedGroup ?? "[]") ?? [];
-            return list.Count == 0 ? null : list.Select(t => Algorand.Algod.Model.Transactions.Transaction.FromBase64String(t).Fee)
-                .Aggregate(0UL, (x, y) => x + y).ToString(CultureInfo.InvariantCulture);
+            return list.Count == 0 ? null : GroupFees.Display(list.Select(t => Algorand.Algod.Model.Transactions.Transaction.FromBase64String(t).Fee));
         }
         catch (Exception e) when (e is JsonException or FormatException) { return null; }
     }

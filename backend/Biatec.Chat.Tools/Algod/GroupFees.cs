@@ -20,6 +20,9 @@ public static class GroupFees
 
     public static bool TooHigh(ulong fee, bool isApplicationCall) => fee > (isApplicationCall ? MaxCallFeeMicroAlgo : MaxTransferFeeMicroAlgo);
 
+    /// <summary>The summed fee as a card shows it, with its unit, for example "0.013 ALGO".</summary>
+    public static string Display(IEnumerable<ulong> fees) => Safe.Create.SafeCreateService.FormatAlgo(fees.Aggregate(0UL, (x, y) => checked(x + y))) + " ALGO";
+
     public static bool GroupTooHigh(IEnumerable<ulong> fees)
     {
         ulong sum = 0;

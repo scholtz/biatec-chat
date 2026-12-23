@@ -44,7 +44,10 @@ public sealed record SwapPoolExclusion(ulong AppId, int VerificationClass, strin
 
 public sealed record SwapPoolListing(IReadOnlyList<SwapPool> Pools, IReadOnlyList<SwapPoolExclusion> Excluded, int? AccountVerificationClass);
 
-/// <summary>Everything the widget shows on the swap card (also stored, canonicalised, as the preview's CanonicalJson).</summary>
+/// <summary>
+/// Everything the widget shows on the swap card (also stored, canonicalised, as the preview's CanonicalJson).
+/// <c>FeeAmount</c> is the network fee of the whole group with its unit, for example "0.013 ALGO".
+/// </summary>
 public sealed record SwapPreviewCard(
     SwapRoute Route,
     string Intent,
@@ -57,6 +60,7 @@ public sealed record SwapPreviewCard(
     string MinimumReceived,
     int SlippageBps,
     string? PriceImpact,
+    string FeeAmount,
     SwapPool? Pool,
     string GroupHash,
     IReadOnlyList<string> TxIds,
