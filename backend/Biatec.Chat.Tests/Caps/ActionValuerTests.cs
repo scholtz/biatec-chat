@@ -13,33 +13,39 @@ using Microsoft.Extensions.Options;
 
 namespace Biatec.Chat.Tests.Caps;
 
-/// <summary>Prices by pair; a pair without one behaves as Biatec DEX does: unavailable.</summary>
+/// <summary>Prices by pair; a pair without one has no market.</summary>
 internal sealed class FakePrices : IMarketPriceReader
 {
     public readonly Dictionary<(ulong, ulong), decimal> Prices = [];
     public readonly List<(ulong, ulong)> Asked = [];
     public DateTimeOffset? AsOf;
     public bool Down, Hangs;
+    /// <summary>These pairs do not answer.</summary>
+    public readonly HashSet<(ulong, ulong)> Silent = [];
+    /// <summary>These pairs answer only once the gate opens.</summary>
+    public readonly Dictionary<(ulong, ulong), TaskCompletionSource> Gates = [];
     public int Calls => Asked.Count;
-    public async Task<MarketPrice> GetLastPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct)
+    public async Task<MarketPrice> GetPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct)
     {
-        Asked.Add((assetA, assetB));
+        lock (Asked) Asked.Add((assetA, assetB));
+        if (Gates.TryGetValue((assetA, assetB), out var gate)) await gate.Task.WaitAsync(ct);
         if (Hangs) await Task.Delay(Timeout.Infinite, ct);
-        return !Down && Prices.TryGetValue((assetA, assetB), out var p) ? new MarketPrice(p, AsOf ?? DateTimeOffset.MaxValue) : throw new MarketDataUnavailableException("no price");
+        if (Down || Silent.Contains((assetA, assetB))) throw new MarketDataUnavailableException("no answer");
+        return Prices.TryGetValue((assetA, assetB), out var p) ? new MarketPrice(p, AsOf ?? DateTimeOffset.MaxValue) : throw new NoMarketException("no trades");
     }
 }
 
 /// <summary>Values a group that an executor really built. The fixtures build on the test network, so the group is moved to mainnet and the given ids stand for EURS and USDC.</summary>
 internal static class BuiltGroups
 {
-    public static Task<ActionValue> ValueAsync(string capability, IEnumerable<string> unsigned, ulong eurs, ulong usdc, ILiquidityPoolRegistry? pools = null)
+    public static async Task<ActionValue> ValueAsync(string capability, IEnumerable<string> unsigned, ulong eurs, ulong usdc, ILiquidityPoolRegistry? pools = null)
     {
         var group = unsigned.Select(Transaction.FromBase64String).ToArray();
         foreach (var t in group) (t.GenesisId, t.GenesisHash) = ("mainnet-v1.0", new Digest(Convert.FromBase64String(AlgorandGenesis.MainnetHash)));
         var market = Options.Create(new MarketOptions { EurAssetId = eurs, UsdAssetId = usdc });
         var prices = new FakePrices { AsOf = DateTimeOffset.UtcNow, Prices = { [(usdc, eurs)] = 0.9m } };
-        return new ActionValuer(new EurPrices(prices, market, TimeProvider.System), null, pools, market)
-            .ValueAsync(new ActionPreview { Capability = capability, CanonicalJson = "{}" }, group);
+        return await new ActionValuer(new EurPrices(prices, market, TimeProvider.System), null, pools, market)
+            .ValueAsync(new ActionPreview { Capability = capability, CanonicalJson = "{}" }, group) with { PriceAsOf = null };
     }
 }
 
@@ -86,7 +92,10 @@ public sealed class ActionValuerTests
 
     private Task<ActionValue> ValueAsync(params Transaction[] txs) => ValueAsync("wallet.transfer", "{}", txs);
 
-    private Task<ActionValue> ValueAsync(string capability, string canonical, params Transaction[] txs)
+    /// <summary>Without the price's time, which has its own test.</summary>
+    private async Task<ActionValue> ValueAsync(string capability, string canonical, params Transaction[] txs) => await ValueWithTimeAsync(capability, canonical, txs) with { PriceAsOf = null };
+
+    private Task<ActionValue> ValueWithTimeAsync(string capability, string canonical, params Transaction[] txs)
     {
         foreach (var t in txs)
         {
@@ -158,7 +167,7 @@ public sealed class ActionValuerTests
         Assert.Equal(1.8m, (await ValueAsync(Send(Token, 1_000_000))).Eur);
         _prices.Prices[(778, 0)] = 10m;
         _prices.Prices[(778, Usdc)] = 0.0001m; // a dust pool
-        Assert.Equal(1.8m, await _eur.PriceAsync(778, default));
+        Assert.Equal(1.8m, (await _eur.PriceAsync(778, default))!.Eur);
     }
 
     [Theory]
@@ -197,6 +206,72 @@ public sealed class ActionValuerTests
         Assert.True(watch.Elapsed < ActionValuer.Budget * 2, watch.Elapsed.ToString());
     }
 
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(20);
+    private void TokenWithADustPool()
+    {
+        _assets.Decimals[Token] = 6;
+        _prices.Prices[(Token, 0)] = 5m; // 5 ALGO = 1 USD = 0.9 EUR
+        _prices.Prices[(Token, Usdc)] = 0.000001m;
+    }
+
+    [Theory]
+    [InlineData(Token, 0UL)] // the route with the real price
+    [InlineData(Token, Usdc)]
+    [InlineData(0UL, Usdc)] // the second half of the ALGO route
+    public async Task A_route_that_did_not_answer_makes_the_value_unknown_never_the_other_routes_price(ulong a, ulong b)
+    {
+        TokenWithADustPool();
+        _prices.Silent.Add((a, b));
+        Assert.Equal(new ActionValue(0m, false), await ValueAsync(Send(Token, 1_000_000_000)));
+        _prices.Silent.Clear();
+        _clock.Now = _clock.Now.AddSeconds(11); // asked again soon, not only after the whole cache time
+        Assert.Equal(new ActionValue(900m, true), await ValueAsync(Send(Token, 1_000_000_000)));
+        _prices.Silent.Add((a, b));
+        _clock.Now = _clock.Now.AddHours(1);
+        Assert.Equal(new ActionValue(900m, true), await ValueAsync(Send(Token, 1_000_000_000))); // the last known price
+    }
+
+    [Fact]
+    public async Task A_caller_that_leaves_stores_nothing_and_does_not_end_the_lookup_for_others()
+    {
+        TokenWithADustPool();
+        var gate = _prices.Gates[(Token, 0)] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var leaves = new CancellationTokenSource();
+        var first = _eur.PriceAsync(Token, leaves.Token);
+        var other = _eur.PriceAsync(Token, CancellationToken.None);
+        leaves.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Soon));
+        Assert.False(other.IsCompleted);
+        gate.SetResult();
+        Assert.Equal(0.9m, (await other.WaitAsync(Soon))!.Eur);
+        Assert.Equal(0.9m, (await _eur.PriceAsync(Token, default))!.Eur); // an honest retry
+        Assert.Single(_prices.Asked, x => x == (Token, 0UL)); // one lookup for all three
+        using var gone = new CancellationTokenSource();
+        gone.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _eur.PriceAsync(Token, gone.Token));
+    }
+
+    [Fact]
+    public async Task A_lookup_that_hangs_makes_the_value_unknown_in_a_bounded_time()
+    {
+        TokenWithADustPool();
+        _prices.Gates[(Token, 0)] = new();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(new ActionValue(90m, false), await ValueAsync(Send(Token, 1_000_000_000), Send(Usdc, 100_000_000)));
+        Assert.True(watch.Elapsed < ActionValuer.Budget * 2, watch.Elapsed.ToString());
+    }
+
+    [Fact]
+    public async Task The_value_carries_the_time_of_its_oldest_price()
+    {
+        Assert.Equal(_clock.Now, (await ValueWithTimeAsync("wallet.transfer", "{}", Pay(1))).PriceAsOf);
+        Assert.Null((await ValueWithTimeAsync("wallet.transfer", "{}", Send(Eurs, 1))).PriceAsOf);
+        var then = _clock.Now;
+        _prices.Down = true;
+        _clock.Now = _clock.Now.AddDays(1);
+        Assert.Equal(new ActionValue(0.18m, false, then), await ValueWithTimeAsync("wallet.transfer", "{}", Pay(1_000_000), Send(Token, 1))); // the last known one
+    }
+
     [Fact]
     public async Task Lp_tokens_are_worth_their_share_of_both_assets_of_the_pool()
     {
@@ -205,6 +280,9 @@ public sealed class ActionValuerTests
         Task<ActionValue> Remove(ulong app = Pool) => ValueAsync("dex.removeLiquidity", "{}", Send(Lp, 5_000_000), new ApplicationNoopTransaction { ApplicationId = app });
         Assert.Equal(new ActionValue(36m, true), await Remove());
         Assert.False((await Remove(app: 5)).Complete); // LP tokens sent anywhere else have no known value
+        // Never what somebody trades the LP token for, also when the pool cannot be read.
+        _assets.Decimals[Lp] = 6;
+        _prices.Prices[(Lp, Usdc)] = 0.000001m;
         _pools.Down = true;
         Assert.False((await Remove()).Complete);
         _pools.Down = false;

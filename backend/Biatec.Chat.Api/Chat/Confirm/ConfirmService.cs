@@ -246,8 +246,9 @@ public sealed class ConfirmService(
             await RecordAsync(session, "signing_refused", new JsonObject
             {
                 ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(), ["reason"] = cap.Reason, ["hardCap"] = true, ["valueEur"] = Invariant(capRequest?.ValueEur),
+                ["countedEur"] = Invariant(capRequest?.Counted.Eur), ["valueSource"] = capRequest?.Counted.Source, ["priceAsOf"] = capRequest?.PriceAsOf?.ToString("O"),
             }, ct);
-            return new ConfirmResult(ConfirmOutcome.Failed, CapMessage(cap.Reason) + " This can't be signed until the hour's window frees up. Nothing was signed.", [], ErrorCode: cap.Reason);
+            return new ConfirmResult(ConfirmOutcome.Failed, CapRefusal(cap) + " Nothing was signed.", [], ErrorCode: cap.Reason);
         }
         // More consent only: the cap's decision and the preview's own flag are OR-ed, never subtracted.
         var requireConsent = capConsent == true || PreviewRequiresConsent(preview);
@@ -256,7 +257,9 @@ public sealed class ConfirmService(
             ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash,
             ["network"] = step.Network, ["address"] = address, ["transactionCount"] = step.UnsignedGroupList().Count,
             ["maxConsentSeconds"] = remaining, ["origin"] = origin, ["requireConsent"] = requireConsent, ["capReason"] = cap.Reason,
-            ["valueEur"] = Invariant(capRequest?.ValueEur), // null: unknown (or a test network), see SoftCapSpend.ValueSource for what was counted
+            ["valueEur"] = Invariant(capRequest?.ValueEur), // null: unknown, or a test network
+            // What the caps counted for it, why, and how old the oldest market price in it is (an old one: the last known price of an outage).
+            ["countedEur"] = Invariant(capRequest?.Counted.Eur), ["valueSource"] = capRequest?.Counted.Source, ["priceAsOf"] = capRequest?.PriceAsOf?.ToString("O"),
         }, ct);
         WalletSignOutcome outcome;
         try
@@ -360,6 +363,7 @@ public sealed class ConfirmService(
         try
         {
             var value = await valuer.ValueAsync(preview, group, ct);
+            request = request with { PriceAsOf = value.PriceAsOf };
             return value.Complete ? request with { ValueEur = value.Eur } : request with { AtLeastEur = value.Eur };
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -406,6 +410,16 @@ public sealed class ConfirmService(
         }, ct);
         return new ConfirmResult(ConfirmOutcome.Failed, Biatec.Chat.Tools.Caps.NoDevice.NoDevicePolicy.Message(reason), [], ErrorCode: reason);
     }
+
+    /// <summary>The refusal while a cap is a hard stop. An action above the limit by itself never fits, however long the user waits.</summary>
+    private static string CapRefusal(Biatec.Chat.Tools.Caps.CapDecision cap) => cap switch
+    {
+        { AloneOverCap: true, Reason: "soft_cap" } => "This action alone is above this site's hourly spending limit for actions without phone approval, so waiting doesn't help. Use a smaller amount.",
+        { AloneOverCap: true, Reason: Biatec.Chat.Tools.Caps.SpendCaps.UnknownValueReason } => "The value of this action could not be determined, so it counts as a large one, above this site's hourly spending limit for actions without phone approval. It can be signed only when its value is known.",
+        { AloneOverCap: true, Reason: "safe_approval_cap" } => "This approval alone is above this site's hourly limit for safe approvals without phone approval, so waiting doesn't help.",
+        { AloneOverCap: true, Reason: "safe_execution_cap" } => "This site doesn't allow safe executions without phone approval.",
+        _ => CapMessage(cap.Reason) + " This can't be signed until the hour's window frees up.",
+    };
 
     /// <summary>What the user is told when a cap forces phone approval or, against real Biatec OIDC, refuses.</summary>
     private static string CapMessage(string? reason) => reason switch

@@ -17,31 +17,49 @@ public sealed class BiatecDexMarketClient(HttpClient http, TimeProvider clock) :
     public const string SourceName = "Biatec DEX";
     private const string Resolution = "60";
     private const int MaxBars = 48;
+    /// <summary>The most hours with trades the price is taken from: a week, the default <see cref="MarketOptions.MaxPriceAge"/>.</summary>
+    private const int PriceBars = 168;
 
     public Task<MarketSnapshot> GetSnapshotAsync(ulong assetA, ulong assetB, CancellationToken ct) =>
-        ReadAsync(assetA, assetB, TimeSpan.FromHours(24), async body => Parse(body, $"{await NameAsync(assetA, ct)}/{await NameAsync(assetB, ct)}"), ct);
+        ReadAsync(assetA, assetB, TimeSpan.FromHours(24), "", async body => Parse(body, $"{await NameAsync(assetA, ct)}/{await NameAsync(assetB, ct)}"), ct);
 
-    public Task<MarketPrice> GetLastPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct) =>
-        ReadAsync(assetA, assetB, maxAge, body =>
-        {
-            var s = Parse(body, "");
-            return Task.FromResult(new MarketPrice(decimal.Parse(s.Price, NumberStyles.Number, CultureInfo.InvariantCulture), s.AsOf));
-        }, ct);
+    /// <remarks>
+    /// Asked by count: only then does the source answer "error" when its search failed. For a plain time window it says "no_data", which would make an
+    /// outage look like a pair without a market. The count ignores <c>from</c>, so older bars are dropped here.
+    /// </remarks>
+    public Task<MarketPrice> GetPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct) =>
+        ReadAsync(assetA, assetB, maxAge, $"&countback={PriceBars}", body => Task.FromResult(ParsePrice(body, clock.GetUtcNow() - maxAge)), ct);
 
-    private async Task<T> ReadAsync<T>(ulong assetA, ulong assetB, TimeSpan window, Func<string, Task<T>> read, CancellationToken ct)
+    /// <summary>The median close of the hours with trades since <paramref name="notBefore"/>; of an even number the higher middle one, because a price that is too low lets more through.</summary>
+    private static MarketPrice ParsePrice(string json, DateTimeOffset notBefore)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var status = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("s", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+        if (status == "no_data") throw new NoMarketException("Biatec DEX has no trades of this pair.");
+        var (t, c) = (Arr(root, "t"), Arr(root, "c"));
+        if (status != "ok" || t.Count != c.Count) throw new MarketDataUnavailableException("Biatec DEX returned no usable data for this pair.");
+        var bars = t.Zip(c, (at, close) => (At: DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()), Close: Dec(close))).Where(x => x.At >= notBefore).ToList();
+        if (bars.Count == 0) throw new NoMarketException("Biatec DEX has no recent trades of this pair.");
+        var closes = bars.Select(x => x.Close).Where(x => x > 0).Order().ToList();
+        if (closes.Count == 0) throw new MarketDataUnavailableException("Biatec DEX returned no usable price for this pair.");
+        return new MarketPrice(closes[closes.Count / 2], bars.Max(x => x.At));
+    }
+
+    private async Task<T> ReadAsync<T>(ulong assetA, ulong assetB, TimeSpan window, string extra, Func<string, Task<T>> read, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var to = now.ToUnixTimeSeconds();
         var from = (now - window).ToUnixTimeSeconds();
         try
         {
-            var url = string.Create(CultureInfo.InvariantCulture, $"api/OHLC/history?assetA={assetA}&assetB={assetB}&resolution={Resolution}&from={from}&to={to}");
+            var url = string.Create(CultureInfo.InvariantCulture, $"api/OHLC/history?assetA={assetA}&assetB={assetB}&resolution={Resolution}&from={from}&to={to}{extra}");
             using var response = await http.GetAsync(url, ct);
             if (!response.IsSuccessStatusCode) throw new MarketDataUnavailableException($"Biatec DEX answered {(int)response.StatusCode}.");
             return await read(await response.Content.ReadAsStringAsync(ct));
         }
         catch (MarketDataUnavailableException) { throw; }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or FormatException or OverflowException or InvalidOperationException or KeyNotFoundException
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or FormatException or OverflowException or ArgumentOutOfRangeException or InvalidOperationException or KeyNotFoundException
                                    || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             throw new MarketDataUnavailableException("Biatec DEX market data could not be read.", ex);

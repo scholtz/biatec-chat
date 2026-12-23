@@ -75,15 +75,21 @@ public sealed class MarketSnapshotTests
     }
 
     [Fact]
-    public async Task LastPrice_is_the_newest_close_of_the_asked_window_and_never_a_guess()
+    public async Task Price_is_the_median_hour_of_the_asked_window_and_tells_no_market_from_no_answer()
     {
-        var h = new FakeHandler(_ => Json(History(0.2000m, 0.2468m)));
-        var p = await Client(h).GetLastPriceAsync(5, 31566704, TimeSpan.FromDays(7), default);
-        Assert.Equal((0.2468m, LastBar), (p.Price, p.AsOf.ToUnixTimeSeconds()));
-        Assert.Contains($"assetA=5&assetB=31566704&resolution=60&from={Now.AddDays(-7).ToUnixTimeSeconds()}&to={Now.ToUnixTimeSeconds()}", Assert.Single(h.Urls));
+        var h = new FakeHandler(_ => Json(History(0.2000m, 0.000001m))); // closes 0.21, 0.22 and one odd trade
+        var p = await Client(h).GetPriceAsync(5, 31566704, TimeSpan.FromDays(7), default);
+        Assert.Equal((0.21m, LastBar), (p.Price, p.AsOf.ToUnixTimeSeconds()));
+        Assert.Contains($"assetA=5&assetB=31566704&resolution=60&from={Now.AddDays(-7).ToUnixTimeSeconds()}&to={Now.ToUnixTimeSeconds()}&countback=168", Assert.Single(h.Urls)); // counting back, a failed search says "error", not "no_data"
 
-        foreach (var bad in new[] { Json("""{"s":"no_data"}"""), Json("oops"), Json("{}", HttpStatusCode.TooManyRequests), Json(History(0.2m, 0m)) })
-            await Assert.ThrowsAsync<MarketDataUnavailableException>(() => Client(new FakeHandler(_ => bad)).GetLastPriceAsync(5, 0, TimeSpan.FromDays(7), default));
+        // Two hours: the higher one. The third bar is older than the window.
+        Assert.Equal(0.22m, (await Client(new FakeHandler(_ => Json(History(0.2m, 0.000001m)))).GetPriceAsync(5, 0, TimeSpan.FromHours(2.5), default)).Price);
+
+        foreach (var none in new[] { """{"s":"no_data"}""", """{"s":"ok","t":[],"c":[]}""", $$"""{"s":"ok","t":[{{LastBar - 8 * 86400}}],"c":[1]}""" })
+            await Assert.ThrowsAsync<NoMarketException>(() => Client(new FakeHandler(_ => Json(none))).GetPriceAsync(5, 0, TimeSpan.FromDays(7), default));
+        foreach (var bad in new[] { Json("oops"), Json("[]"), Json("""{"s":"error"}"""), Json("{}", HttpStatusCode.TooManyRequests), Json("""{"s":"no_data"}""", HttpStatusCode.BadGateway),
+                     Json($$"""{"s":"ok","t":[{{LastBar}}],"c":[0]}"""), Json($$"""{"s":"ok","t":[{{LastBar}}],"c":[]}""") })
+            await Assert.ThrowsAsync<MarketDataUnavailableException>(() => Client(new FakeHandler(_ => bad)).GetPriceAsync(5, 0, TimeSpan.FromDays(7), default)); // the exact type
     }
 
     [Fact]

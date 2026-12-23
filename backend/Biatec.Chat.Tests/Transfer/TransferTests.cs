@@ -327,7 +327,7 @@ public sealed class TransferTests : IClassFixture<TransferTests.DbFixture>, IAsy
         var market = Microsoft.Extensions.Options.Options.Create(new Biatec.Chat.Tools.Market.MarketOptions());
         var prices = new Caps.FakePrices { AsOf = _clock.GetUtcNow(), Prices = { [(usdc, eurs)] = 0.9m, [(0, usdc)] = 0.2m } };
         var valuer = new Biatec.Chat.Tools.Caps.Valuation.ActionValuer(new Biatec.Chat.Tools.Caps.Valuation.EurPrices(prices, market, _clock), null, null, market);
-        Assert.Equal(new Biatec.Chat.Tools.Caps.Valuation.ActionValue(0.27m, true), await valuer.ValueAsync(preview, group));
+        Assert.Equal(new Biatec.Chat.Tools.Caps.Valuation.ActionValue(0.27m, true, _clock.GetUtcNow()), await valuer.ValueAsync(preview, group));
     }
 
     [Fact]

@@ -108,10 +108,13 @@ public sealed class ConfirmCapsTests : IAsyncLifetime
         }
     }
 
-    private sealed class FakeEvidence : IEvidenceLog
+    private sealed class FakeEvidence(FakeRecorder all) : IEvidenceLog
     {
-        public Task<EvidenceEntry> AppendAsync(Guid conversationId, string kind, JsonObject payload, string? anchorRef = null, CancellationToken ct = default) =>
-            Task.FromResult(new EvidenceEntry());
+        public Task<EvidenceEntry> AppendAsync(Guid conversationId, string kind, JsonObject payload, string? anchorRef = null, CancellationToken ct = default)
+        {
+            all.Entries.Add((kind, payload));
+            return Task.FromResult(new EvidenceEntry());
+        }
         public Task<bool> DeletePayloadAsync(Guid conversationId, long seq, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<int> DeleteAllPayloadsAsync(Guid conversationId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<EvidenceEntry>> GetChainAsync(Guid conversationId, CancellationToken ct = default) => throw new NotSupportedException();
@@ -251,6 +254,7 @@ public sealed class ConfirmCapsTests : IAsyncLifetime
         Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await Unpriced())).Outcome); // usable without a price
         var row = Assert.Single(await SpendsAsync());
         Assert.Equal((1000m, "unknown"), (row.AmountEur, row.ValueSource));
+        Assert.Equal((null, "1000", "unknown", null), Counted(EvidenceKinds.SigningRequested));
         var r = await ConfirmAsync(await Unpriced());
         Assert.Equal((ConfirmOutcome.Failed, SpendCaps.UnknownValueReason), (r.Outcome, r.ErrorCode));
         Assert.Contains("could not be determined", r.Message);
@@ -267,14 +271,60 @@ public sealed class ConfirmCapsTests : IAsyncLifetime
         for (var i = 0; i < 3; i++) Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await BuildPreviewAsync(null))).Outcome);
         Assert.All(await SpendsAsync(), s => Assert.Equal((0m, "test_network"), (s.AmountEur, s.ValueSource)));
         Assert.Equal(0, _prices.Calls);
+        Assert.Equal((null, "0", "test_network", null), Counted(EvidenceKinds.SigningRequested));
+    }
+
+    /// <summary>What the newest entry of the kind says was counted.</summary>
+    private (string? Value, string? Counted, string? Source, string? AsOf) Counted(string kind)
+    {
+        var p = _recorder.Entries.Last(e => e.Kind == kind).Payload;
+        return ((string?)p["valueEur"], (string?)p["countedEur"], (string?)p["valueSource"], (string?)p["priceAsOf"]);
+    }
+
+    [Fact]
+    public async Task Caps_the_evidence_names_the_counted_value_and_the_time_of_a_last_known_price()
+    {
+        _oidc.ValuedEur = null;
+        _prices.Prices[(31566704, 227855942)] = 0.9m;
+        _prices.AsOf = _clock.Now;
+        var then = _clock.Now.ToString("O");
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await BuildMainnetPreviewAsync("wallet.transfer", Usdc(100)))).Outcome);
+        Assert.Equal(("90", "90", "predicted", then), Counted(EvidenceKinds.SigningRequested));
+        _prices.Down = true;
+        _clock.Now = _clock.Now.AddMinutes(5);
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await BuildMainnetPreviewAsync("wallet.transfer", Usdc(100)))).Outcome);
+        Assert.Equal(("90", "90", "predicted", then), Counted(EvidenceKinds.SigningRequested));
+    }
+
+    [Fact]
+    public async Task Caps_an_action_above_the_cap_by_itself_is_never_told_to_wait()
+    {
+        (_oidc.ValuedEur, _capsOptions.OidcHonoursRequireConsent) = (null, false);
+        AssetTransferTransaction Unpriced() => new() { AssetReceiver = Shop, XferAsset = 777, AssetAmount = 5 };
+        // 1600 USDC at one to one, alone and next to something without a price: the known part alone is too much.
+        foreach (var txs in new Transaction[][] { [Usdc(1600)], [Usdc(1600), Unpriced()] })
+        {
+            var r = await ConfirmAsync(await BuildMainnetPreviewAsync("wallet.transfer", txs));
+            Assert.Equal((ConfirmOutcome.Failed, "soft_cap"), (r.Outcome, r.ErrorCode));
+            Assert.Contains("Use a smaller amount", r.Message);
+            Assert.DoesNotContain("until the hour", r.Message);
+            Assert.Equal("1600", Counted("signing_refused").Counted);
+        }
+        // A cap below what an unknown value counts as.
+        _tenant.SoftCapEurPerHour = 500;
+        var u = await ConfirmAsync(await BuildMainnetPreviewAsync("wallet.transfer", Unpriced()));
+        Assert.Equal(SpendCaps.UnknownValueReason, u.ErrorCode);
+        Assert.DoesNotContain("until the hour", u.Message);
+        Assert.Empty(_oidc.Calls);
     }
 
     private readonly FakePrices _prices = new();
+    private EurPrices? _eur; // one for the process, as in the API
     private ConfirmService NewService(ChatDbContext db) =>
-        new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp, _confirmer, new FakeEvidence(), _clock,
+        new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp, _confirmer, new FakeEvidence(_recorder), _clock,
             NullLogger<ConfirmService>.Instance, recorder: _recorder, caps: new SpendCaps(db, _clock, _capsOptions),
             settlementHandlers: [new SettlesAlways()],
-            valuer: new ActionValuer(new EurPrices(_prices, Options.Create(new MarketOptions()), _clock), null, null, Options.Create(new MarketOptions())));
+            valuer: new ActionValuer(_eur ??= new EurPrices(_prices, Options.Create(new MarketOptions()), _clock), null, null, Options.Create(new MarketOptions())));
 
     private async Task<ConfirmResult> ConfirmAsync(Built b)
     {

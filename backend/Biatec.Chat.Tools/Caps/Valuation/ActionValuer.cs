@@ -14,7 +14,8 @@ namespace Biatec.Chat.Tools.Caps.Valuation;
 
 /// <param name="Eur">The value of everything that has a price.</param>
 /// <param name="Complete">False when something that leaves the account has no known value: <paramref name="Eur"/> is then only a lower bound.</param>
-public sealed record ActionValue(decimal Eur, bool Complete);
+/// <param name="PriceAsOf">The time of the oldest market price in it; null when no market price was needed or none was found.</param>
+public sealed record ActionValue(decimal Eur, bool Complete, DateTimeOffset? PriceAsOf = null);
 
 /// <summary>Values one signing request in EUR for the caps, from the group that is about to be signed.</summary>
 public interface IActionValuer
@@ -54,42 +55,48 @@ public sealed class ActionValuer(IEurPrices prices, IAlgodAssetReader? assets, I
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(Budget);
         var (sum, complete) = (0m, moves.Complete);
+        DateTimeOffset? asOf = null;
         foreach (var o in moves.Out.GroupBy(x => x.AssetId).Select(g => new Outflow(g.Key, g.Aggregate(BigInteger.Zero, (s, x) => s + x.Amount))).Where(x => x.Amount.Sign > 0))
         {
-            decimal? value;
+            EurPrice? value;
             try { value = await ValueAsync(o, moves.Apps, budget.Token); }
-            catch (OverflowException) { value = MaxEur; }
+            catch (OverflowException) { value = new EurPrice(MaxEur, null); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { value = null; }
-            if (value is null) complete = false;
-            else sum = Math.Min(MaxEur, sum + Math.Min(MaxEur, value.Value));
+            if (value is null) { complete = false; continue; }
+            sum = Math.Min(MaxEur, sum + Math.Min(MaxEur, value.Eur));
+            asOf = EurPrices.Older(asOf, value.AsOf);
         }
         ct.ThrowIfCancellationRequested();
         // Rounded up to what the database keeps, so a tiny amount never becomes nothing.
-        return new ActionValue(Math.Ceiling(sum * 100_000_000m) / 100_000_000m, complete);
+        return new ActionValue(Math.Ceiling(sum * 100_000_000m) / 100_000_000m, complete, asOf);
     }
 
-    private async Task<decimal?> ValueAsync(Outflow o, IReadOnlyList<ulong> apps, CancellationToken ct)
+    private async Task<EurPrice?> ValueAsync(Outflow o, IReadOnlyList<ulong> apps, CancellationToken ct)
     {
-        if (await LpValueAsync(o, apps, ct) is { } lp) return lp;
+        // An LP token is worth its share of the pool or an unknown amount, never what somebody trades it for.
+        var (maybeLp, lp) = await LpValueAsync(o, apps, ct);
+        if (maybeLp) return lp;
         if (await prices.PriceAsync(o.AssetId, ct) is not { } price || await DecimalsAsync(o.AssetId, ct) is not { } decimals) return null;
-        return (decimal)o.Amount / Pow10(decimals) * price;
+        return new EurPrice((decimal)o.Amount / Pow10(decimals) * price.Eur, price.AsOf);
     }
 
-    /// <summary>The LP token of a pool the same group calls: the share of both of the pool's assets it gives back. Null when it is not one, or either side has no price.</summary>
-    private async Task<decimal?> LpValueAsync(Outflow o, IReadOnlyList<ulong> apps, CancellationToken ct)
+    /// <summary>The LP token of a pool the same group calls: the share of both of the pool's assets it gives back. Its value is null when either side has no known price, or when it cannot be told whether it is one.</summary>
+    private async Task<(bool MaybeLp, EurPrice? Value)> LpValueAsync(Outflow o, IReadOnlyList<ulong> apps, CancellationToken ct)
     {
-        if (pools is null) return null;
+        if (pools is null || o.AssetId == 0 || o.AssetId == options.Value.EurAssetId || o.AssetId == options.Value.UsdAssetId) return (false, null);
+        var unconfirmed = false;
         foreach (var app in apps.Distinct().Take(4))
         {
             PoolInfo? pool;
             try { pool = await pools.FindAsync(Network, app, ct); }
-            catch (PoolUnconfirmedException) { continue; }
-            if (pool?.LpTokenId != o.AssetId || pool.Reserves is not { } r) continue;
-            if (await prices.PriceAsync(pool.AssetA, ct) is not { } a || await prices.PriceAsync(pool.AssetB, ct) is not { } b) return null;
+            catch (PoolUnconfirmedException) { unconfirmed = true; continue; }
+            if (pool?.LpTokenId != o.AssetId) continue;
+            if (pool.Reserves is not { } r) return (true, null);
+            if (await prices.PriceAsync(pool.AssetA, ct) is not { } a || await prices.PriceAsync(pool.AssetB, ct) is not { } b) return (true, null);
             var share = Math.Min(1m, (decimal)o.Amount * LpToPoolScale / (decimal)r.UserLiquidity);
-            return share * ((decimal)r.AssetA / PoolScale * a + (decimal)r.AssetB / PoolScale * b);
+            return (true, new EurPrice(share * ((decimal)r.AssetA / PoolScale * a.Eur + (decimal)r.AssetB / PoolScale * b.Eur), EurPrices.Older(a.AsOf, b.AsOf)));
         }
-        return null;
+        return (unconfirmed, null);
     }
 
     private async Task<int?> DecimalsAsync(ulong assetId, CancellationToken ct) =>
