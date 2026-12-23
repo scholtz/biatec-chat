@@ -34,6 +34,8 @@ The findings above can be retested as fixed.
 
 - In: Put a hash of the secrets in a pod-template annotation at render time. Never print the hash input.
 - In, found while working on T-257: `deploy.yml`, reading the mounts with `awk | grep ... || true`: an awk failure reads as "no mounts", so the mount checks are skipped silently.
+- Note from T-256: steps added to `deploy.yml` also run when an older version is promoted, so they must not assume files that version lacks;
+  `infra/ci/test-promotion.sh` finds steps by name and expects exactly one checkout.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
