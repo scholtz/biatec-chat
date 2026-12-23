@@ -1,6 +1,9 @@
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Amazon.KeyManagementService;
+using Amazon.KeyManagementService.Model;
 using Biatec.Chat.Api.Data;
 using Biatec.Chat.Api.Evidence.Jwks;
 using Biatec.Chat.Api.Evidence.Keys;
@@ -13,6 +16,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Biatec.Chat.Tests.Evidence.Keys;
@@ -50,7 +55,7 @@ public class EvidenceKeyMaterialTests
         Assert.False(pub.VerifyData(msg, sig, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
     }
 
-    private sealed class CapturingLoggerProvider : Microsoft.Extensions.Logging.ILoggerProvider
+    internal sealed class CapturingLoggerProvider : Microsoft.Extensions.Logging.ILoggerProvider
     {
         private readonly List<(Microsoft.Extensions.Logging.LogLevel Level, string Message)> _entries = [];
         public (Microsoft.Extensions.Logging.LogLevel Level, string Message)[] Entries { get { lock (_entries) return [.. _entries]; } }
@@ -107,6 +112,39 @@ public class EvidenceKeyMaterialTests
         Assert.Throws<InvalidOperationException>(() => SecretEvidenceKeyMaterial.FromBase64(null));
         Assert.Throws<InvalidOperationException>(() => SecretEvidenceKeyMaterial.FromBase64("not base64!"));
         Assert.Throws<InvalidOperationException>(() => SecretEvidenceKeyMaterial.FromBase64(Convert.ToBase64String(new byte[16])));
+    }
+
+    private class KmsStub : DispatchProxy
+    {
+        public Dictionary<string, ECDsa> Keys { get; } = [];
+        public Exception? Error { get; set; }
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method?.Name != nameof(IAmazonKeyManagementService.GetPublicKeyAsync)) throw new NotSupportedException(method?.Name);
+            if (Error is not null) return Task.FromException<GetPublicKeyResponse>(Error);
+            var id = ((GetPublicKeyRequest)args![0]!).KeyId;
+            return Task.FromResult(new GetPublicKeyResponse { PublicKey = new MemoryStream(Keys[id].ExportSubjectPublicKeyInfo()) });
+        }
+    }
+
+    // BCHAT-053, the KMS variant: the kid is made from the configured key id, so an alias that points to another key keeps its kid.
+    [Fact]
+    public async Task KmsMaterial_ReturnsTheKeyBehindTheKid_NullForAnUnlistedKid_AndPassesErrorsOn()
+    {
+        var kms = DispatchProxy.Create<IAmazonKeyManagementService, KmsStub>();
+        var stub = (KmsStub)(object)kms;
+        using var first = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var second = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        stub.Keys["alias/evidence"] = first;
+        var material = new KmsEvidenceKeyMaterial(kms, ["alias/evidence"]);
+
+        var created = await material.CreateAsync(new HashSet<string>(), default);
+        Assert.Equal(created.X, (await material.GetPublicAsync(created.Kid, default))!.X);
+        stub.Keys["alias/evidence"] = second;
+        Assert.NotEqual(created.X, (await material.GetPublicAsync(created.Kid, default))!.X);
+        Assert.Null(await material.GetPublicAsync("ev-0011223344556677", default));
+        stub.Error = new AmazonKeyManagementServiceException("throttled");
+        await Assert.ThrowsAsync<AmazonKeyManagementServiceException>(() => material.GetPublicAsync(created.Kid, default));
     }
 
     [Fact]
@@ -278,10 +316,10 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
         await using var a = Host();
         await FetchJwks(a);
         var time = new ManualTime(DateTimeOffset.UtcNow);
-        using var material = new SecretEvidenceKeyMaterial(RandomNumberGenerator.GetBytes(32));
+        using var material = SecretEvidenceKeyMaterial.FromBase64(_master);
         var store = new DbEvidenceKeyStore(a.Services.GetRequiredService<IServiceScopeFactory>(), material, time);
 
-        // Empty-looking host database: the store sees the key the host provisioned (different master, but metadata is shared).
+        // The store sees the key the host provisioned: same database, same master, like a second replica.
         var first = await store.GetActiveKidAsync(default);
         Assert.Null(await store.RotateIfOlderThanAsync(TimeSpan.FromDays(90), default));
         Assert.Equal(first, await store.GetActiveKidAsync(default));
@@ -329,6 +367,203 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
         await using var host = Host("Production", new() { ["Evidence:Secret:MasterKey"] = "" });
         var ex = Assert.ThrowsAny<Exception>(() => host.Services.GetRequiredService<IEvidenceKeyStore>());
         Assert.Contains("MasterKey", ex.ToString());
+    }
+
+    // ---- BCHAT-053: the private key does not belong to the stored public key ----
+
+    private static string OtherMaster() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+
+    private DbEvidenceKeyStore Store(WebApplicationFactory<Program> host, IEvidenceKeyMaterial material, TimeProvider? time = null) =>
+        new(host.Services.GetRequiredService<IServiceScopeFactory>(), material, time);
+
+    private static (EvidenceKeyCheckService Service, EvidenceKeyMaterialTests.CapturingLoggerProvider Logs) Check(IEvidenceKeyStore store)
+    {
+        var logs = new EvidenceKeyMaterialTests.CapturingLoggerProvider();
+        var sp = new ServiceCollection().AddSingleton(store).AddLogging(b => b.AddProvider(logs)).AddSingleton<EvidenceKeyCheckService>().BuildServiceProvider();
+        return (sp.GetRequiredService<EvidenceKeyCheckService>(), logs);
+    }
+
+    [Fact]
+    public async Task ChangedMasterKey_IsReportedAtStart_AndNoEntryIsSignedUnderTheOldKid()
+    {
+        var conv = Guid.NewGuid();
+        await using (var before = Host()) await AppendAsync(before, conv, 1);
+
+        var logs = new EvidenceKeyMaterialTests.CapturingLoggerProvider();
+        await using var plain = Host(master: OtherMaster());
+        await using var changed = plain.WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<ILoggerProvider>(logs)));
+        using var client = changed.CreateClient(); // starts the host, and with it the check
+        for (var i = 0; i < 300 && !logs.Entries.Any(e => e.Level == LogLevel.Critical); i++) await Task.Delay(100);
+
+        var kid = (await FetchJwks(changed)).Keys.Single(); // still served, still the old public key
+        Assert.Contains(logs.Entries, e => e.Level == LogLevel.Critical && e.Message.Contains(kid) && e.Message.Contains("does not belong"));
+        await Assert.ThrowsAsync<EvidenceKeyMismatchException>(() => AppendAsync(changed, conv, 1));
+        // The direct path (bundle signatures) is refused as well.
+        await Assert.ThrowsAsync<EvidenceKeyMismatchException>(() => changed.Services.GetRequiredService<IEvidenceKeyStore>().SignAsync(kid, [1], default));
+        Assert.Single(await ChainAsync(changed, conv));
+
+        // The right master again: evidence goes on, and the whole chain verifies.
+        await using var restored = Host();
+        await AppendAsync(restored, conv, 1);
+        var chain = await ChainAsync(restored, conv);
+        Assert.Equal(2, chain.Count);
+        Assert.True(EvidenceVerifier.Verify(chain, await FetchJwks(restored)).Valid);
+    }
+
+    [Fact]
+    public async Task UnchangedKey_AndFirstStart_ReportNothing()
+    {
+        await using var host = Host(extra: new() { ["Evidence:RotationDays"] = "0" });
+        var (service, logs) = Check(host.Services.GetRequiredService<IEvidenceKeyStore>());
+
+        Assert.True(await service.CheckAsync(default)); // empty table
+        await using (var db = NewContext()) Assert.False(await db.EvidenceSigningKeys.AnyAsync()); // the check provisions nothing
+        await AppendAsync(host, Guid.NewGuid(), 1);
+        Assert.True(await service.CheckAsync(default));
+        Assert.Empty(logs.Entries);
+    }
+
+    [Fact]
+    public async Task Mismatch_IsNeverRotatedAway_AndRetiringTheKidByHandRecovers()
+    {
+        var conv = Guid.NewGuid();
+        await using var a = Host();
+        await AppendAsync(a, conv, 1);
+        var kid = await a.Services.GetRequiredService<IEvidenceKeyStore>().GetActiveKidAsync(default);
+
+        var time = new ManualTime(DateTimeOffset.UtcNow.AddDays(91)); // the key is due for rotation
+        using var material = SecretEvidenceKeyMaterial.FromBase64(OtherMaster());
+        var wrong = Store(a, material, time);
+        await Assert.ThrowsAsync<EvidenceKeyMismatchException>(() => wrong.RotateIfOlderThanAsync(TimeSpan.FromDays(90), default));
+        await Assert.ThrowsAsync<EvidenceKeyMismatchException>(() => wrong.RotateAsync(default));
+        await AppendAsync(a, conv, 1); // the replica with the right key still signs under the same kid
+        Assert.Equal(kid, Assert.Single(await wrong.GetPublicKeysAsync(default)).Kid);
+
+        // The runbook of k8s/README.md for a master that is lost.
+        Assert.Equal(kid, await wrong.GetActiveKidAsync(default));
+        await Assert.ThrowsAsync<EvidenceKeyMismatchException>(() => wrong.SignAsync(kid, [1], default));
+        await using (var db = NewContext())
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("""UPDATE "EvidenceSigningKeys" SET "IsActive" = false, "RetiredAt" = now() WHERE "IsActive" """));
+        var fresh = await wrong.GetActiveKidAsync(default); // at once, not after the cache time
+        Assert.NotEqual(kid, fresh);
+        Assert.Equal(64, (await wrong.SignAsync(fresh, [1], default)).Length);
+        Assert.Equal(2, (await wrong.GetPublicKeysAsync(default)).Count); // old entries keep their published key
+    }
+
+    [Fact]
+    public async Task ReplicaWithAnotherMaster_RefusesTheKeyTheOtherRotatedIn()
+    {
+        await using var a = Host();
+        await using var b = Host();
+        var storeB = b.Services.GetRequiredService<IEvidenceKeyStore>();
+        await AppendAsync(b, Guid.NewGuid(), 1);
+        await storeB.EnsureActiveKeyMatchesAsync(default);
+
+        // A replica from another rollout, holding another master, activates its own key.
+        using var foreign = SecretEvidenceKeyMaterial.FromBase64(OtherMaster());
+        var k = await foreign.CreateAsync(new HashSet<string>(), default);
+        await using (var db = NewContext())
+        {
+            await db.EvidenceSigningKeys.ExecuteUpdateAsync(u => u.SetProperty(x => x.IsActive, false).SetProperty(x => x.RetiredAt, DateTimeOffset.UtcNow));
+            db.EvidenceSigningKeys.Add(new EvidenceSigningKey { Kid = k.Kid, X = k.X, Y = k.Y, CreatedAt = DateTimeOffset.UtcNow, IsActive = true });
+            await db.SaveChangesAsync();
+        }
+        var ex = await Assert.ThrowsAsync<EvidenceKeyMismatchException>(() => storeB.EnsureActiveKeyMatchesAsync(default));
+        Assert.Equal(k.Kid, ex.Kid);
+        await Assert.ThrowsAsync<EvidenceKeyMismatchException>(() => storeB.SignAsync(k.Kid, [1], default));
+    }
+
+    /// <summary>Fails while <see cref="Error"/> is set, like KMS or the network would.</summary>
+    private sealed class FakeMaterial(IEvidenceKeyMaterial inner) : IEvidenceKeyMaterial
+    {
+        public Exception? Error { get; set; }
+        public bool NoKey { get; set; }
+        public Task<NewEvidenceKey> CreateAsync(IReadOnlySet<string> usedKids, CancellationToken ct) => inner.CreateAsync(usedKids, ct);
+        public Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) =>
+            Error is not null ? Task.FromException<NewEvidenceKey?>(Error) : NoKey ? Task.FromResult<NewEvidenceKey?>(null) : inner.GetPublicAsync(kid, ct);
+        public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => inner.SignAsync(kid, data, ct);
+    }
+
+    [Fact]
+    public async Task KeySourceError_IsNotAMismatch_AndTheNextCheckDecides()
+    {
+        await using var a = Host();
+        await AppendAsync(a, Guid.NewGuid(), 1);
+        using var right = SecretEvidenceKeyMaterial.FromBase64(_master);
+        var material = new FakeMaterial(right) { Error = new TimeoutException() };
+        var store = Store(a, material);
+        var (service, logs) = Check(store);
+
+        Assert.False(await service.CheckAsync(default));
+        Assert.False(await EvidenceKeyGuard.IsMismatchedAsync(store, default));
+        Assert.Equal(LogLevel.Warning, Assert.Single(logs.Entries).Level);
+
+        material.Error = null;
+        Assert.True(await service.CheckAsync(default));
+        Assert.Single(logs.Entries);
+        Assert.Equal(64, (await store.SignAsync(await store.GetActiveKidAsync(default), [1], default)).Length);
+    }
+
+    [Fact]
+    public async Task DatabaseErrorAtStart_IsNotAMismatch()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new ChatDbContext(new DbContextOptionsBuilder<ChatDbContext>().ConfigureNpgsql("Host=127.0.0.1;Port=1;Database=x;Username=x;Password=x;Timeout=2").Options));
+        await using var sp = services.BuildServiceProvider();
+        using var material = SecretEvidenceKeyMaterial.FromBase64(_master);
+        var store = new DbEvidenceKeyStore(sp.GetRequiredService<IServiceScopeFactory>(), material);
+        var (service, logs) = Check(store);
+
+        Assert.False(await service.CheckAsync(default));
+        Assert.False(await EvidenceKeyGuard.IsMismatchedAsync(store, default));
+        Assert.Equal(LogLevel.Warning, Assert.Single(logs.Entries).Level);
+    }
+
+    [Fact]
+    public async Task KeySourceWithoutTheActiveKid_IsAMismatch_AndItsEndIsReported()
+    {
+        await using var a = Host();
+        await AppendAsync(a, Guid.NewGuid(), 1);
+        using var right = SecretEvidenceKeyMaterial.FromBase64(_master);
+        var material = new FakeMaterial(right) { NoKey = true }; // for example a KMS key id removed from the list
+        var (service, logs) = Check(Store(a, material));
+
+        Assert.True(await service.CheckAsync(default));
+        Assert.Equal(LogLevel.Critical, Assert.Single(logs.Entries).Level);
+        material.NoKey = false;
+        Assert.True(await service.CheckAsync(default));
+        Assert.Equal(LogLevel.Information, logs.Entries[^1].Level);
+    }
+
+    [Fact]
+    public async Task HealthCheck_IsDegradedOnAMismatch_AndHealthyOtherwise()
+    {
+        await using var right = Host();
+        await AppendAsync(right, Guid.NewGuid(), 1);
+        await using var wrong = Host(master: OtherMaster());
+        await using var none = Host(extra: new() { ["Evidence:KeyStore"] = "" });
+        async Task<HealthStatus> StatusAsync(WebApplicationFactory<Program> h) =>
+            (await new EvidenceKeyHealthCheck(h.Services).CheckHealthAsync(new HealthCheckContext())).Status;
+
+        Assert.Equal(HealthStatus.Healthy, await StatusAsync(right));
+        Assert.Equal(HealthStatus.Degraded, await StatusAsync(wrong));
+        Assert.Equal(HealthStatus.Healthy, await StatusAsync(none));
+        var registered = right.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>().Value.Registrations;
+        Assert.Contains(registered, r => r.Name == "evidence-key");
+    }
+
+    [Fact]
+    public async Task EndpointThatNeedsASignature_AnswersA503()
+    {
+        var app = new Microsoft.AspNetCore.Builder.ApplicationBuilder(new ServiceCollection().AddLogging().AddProblemDetails().BuildServiceProvider());
+        EvidenceKeyGuard.UseEvidenceKeyMismatchResponse(app);
+        app.Use(_ => _ => throw new EvidenceKeyMismatchException("ev-1", "detail"));
+        var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = app.ApplicationServices };
+        ctx.Response.Body = new MemoryStream();
+        await app.Build()(ctx);
+        Assert.Equal(503, ctx.Response.StatusCode);
+        ctx.Response.Body.Position = 0;
+        Assert.DoesNotContain("ev-1", await new StreamReader(ctx.Response.Body).ReadToEndAsync());
     }
 
     private sealed class SingleHostStore : ITenantStore

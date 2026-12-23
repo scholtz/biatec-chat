@@ -1,0 +1,94 @@
+using Biatec.Chat.Core.Evidence;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+
+namespace Biatec.Chat.Api.Evidence.Keys;
+
+/// <summary>What the rest of the backend does when the evidence key does not match its published public key (BCHAT-053).</summary>
+public static class EvidenceKeyGuard
+{
+    /// <summary>True only for a proven mismatch. A check that could not be made (database or KMS error) is false: it says nothing about the key.</summary>
+    public static async Task<bool> IsMismatchedAsync(IEvidenceKeyStore? keys, CancellationToken ct)
+    {
+        if (keys is null) return false;
+        try
+        {
+            await keys.EnsureActiveKeyMatchesAsync(ct);
+            return false;
+        }
+        catch (EvidenceKeyMismatchException) { return true; }
+        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
+    }
+
+    /// <summary>Endpoints that cannot answer without a signature (evidence export, agent mode, admin changes) say so with 503.</summary>
+    public static void UseEvidenceKeyMismatchResponse(IApplicationBuilder app) => app.Use(async (ctx, next) =>
+    {
+        try { await next(ctx); }
+        catch (EvidenceKeyMismatchException) when (!ctx.Response.HasStarted)
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            await Results.Problem("The evidence log cannot be signed right now, so this request could not be completed. Please try again later.",
+                statusCode: StatusCodes.Status503ServiceUnavailable).ExecuteAsync(ctx);
+        }
+    });
+}
+
+/// <summary>
+/// Compares the active evidence key with its published public key at start, and again every <see cref="Interval"/>, so that a
+/// replaced master key is reported before anybody verifies a bundle. It only reports: the refusal to sign is in
+/// <see cref="DbEvidenceKeyStore"/> and does not depend on this service having run.
+/// </summary>
+public sealed class EvidenceKeyCheckService(IServiceProvider sp, ILogger<EvidenceKeyCheckService> log) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RetryAfterError = TimeSpan.FromSeconds(15);
+    private bool _mismatched;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            while (true)
+                await Task.Delay(await CheckAsync(stoppingToken) ? Interval : RetryAfterError, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    /// <summary>One check. False when it could not be made (the database or KMS did not answer), which is never reported as a mismatch.</summary>
+    public async Task<bool> CheckAsync(CancellationToken ct)
+    {
+        try
+        {
+            await sp.GetRequiredService<IEvidenceKeyStore>().EnsureActiveKeyMatchesAsync(ct);
+            if (_mismatched) log.LogInformation("The evidence key matches its published public key again; evidence is signed and payments are accepted.");
+            _mismatched = false;
+            return true;
+        }
+        catch (EvidenceKeyMismatchException ex)
+        {
+            _mismatched = true;
+            log.LogCritical("{Reason} No evidence is recorded and payments are refused until this is fixed: restore the evidence master key (or KMS key) this environment had before, or, if it is lost, retire the key id (k8s/README.md, \"Evidence key mismatch\").", ex.Message);
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning("The evidence key could not be compared with its published public key yet ({ErrorType}); will retry", ex.GetType().Name);
+            return false;
+        }
+    }
+}
+
+/// <summary>
+/// Degraded (still 200, so no probe takes the chat down) on a mismatch. Errors are left to the dependency's own check.
+/// </summary>
+public sealed class EvidenceKeyHealthCheck(IServiceProvider sp) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        IEvidenceKeyStore keys;
+        try { keys = sp.GetRequiredService<IEvidenceKeyStore>(); }
+        catch (InvalidOperationException) { return HealthCheckResult.Healthy(); } // no store configured: reported where it is used
+        return await EvidenceKeyGuard.IsMismatchedAsync(keys, cancellationToken)
+            ? HealthCheckResult.Degraded("The evidence key does not match its published public key.")
+            : HealthCheckResult.Healthy();
+    }
+}

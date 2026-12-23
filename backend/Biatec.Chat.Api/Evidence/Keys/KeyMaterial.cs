@@ -18,6 +18,12 @@ public interface IEvidenceKeyMaterial
     /// <summary>Provisions the next key; <paramref name="usedKids"/> are the kids already recorded.</summary>
     Task<NewEvidenceKey> CreateAsync(IReadOnlySet<string> usedKids, CancellationToken ct);
 
+    /// <summary>
+    /// The public point of the key this source would sign <paramref name="kid"/> with, or null when it has no key for that kid.
+    /// An error (KMS unreachable, throttled, no permission) is thrown: it says nothing about the key.
+    /// </summary>
+    Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct);
+
     /// <summary>ES256 signature (IEEE P1363 r||s) with the private key of <paramref name="kid"/>.</summary>
     Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct);
 }
@@ -56,8 +62,16 @@ public sealed class SecretEvidenceKeyMaterial : IEvidenceKeyMaterial, IDisposabl
     public Task<NewEvidenceKey> CreateAsync(IReadOnlySet<string> usedKids, CancellationToken ct)
     {
         var kid = "ev-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+        return Task.FromResult(Public(kid));
+    }
+
+    /// <summary>Never null: a key can be derived for any kid, so a wrong master shows only in the point.</summary>
+    public Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) => Task.FromResult<NewEvidenceKey?>(Public(kid));
+
+    private NewEvidenceKey Public(string kid)
+    {
         var p = Derive(kid);
-        return Task.FromResult(new NewEvidenceKey(kid, p.Q.X!, p.Q.Y!));
+        return new NewEvidenceKey(kid, p.Q.X!, p.Q.Y!);
     }
 
     public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) =>
@@ -96,11 +110,19 @@ public sealed class KmsEvidenceKeyMaterial : IEvidenceKeyMaterial
     {
         var next = _keyIdByKid.FirstOrDefault(p => !usedKids.Contains(p.Key));
         if (next.Key is null) throw new InvalidOperationException("Every configured Evidence:Kms:KeyIds key has been used; add a new KMS key id to rotate.");
-        var r = await _kms.GetPublicKeyAsync(new GetPublicKeyRequest { KeyId = next.Value }, ct);
+        return await FetchPublicAsync(next.Key, next.Value, ct);
+    }
+
+    public async Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) =>
+        _keyIdByKid.TryGetValue(kid, out var keyId) ? await FetchPublicAsync(kid, keyId, ct) : null;
+
+    private async Task<NewEvidenceKey> FetchPublicAsync(string kid, string keyId, CancellationToken ct)
+    {
+        var r = await _kms.GetPublicKeyAsync(new GetPublicKeyRequest { KeyId = keyId }, ct);
         using var ec = ECDsa.Create();
         ec.ImportSubjectPublicKeyInfo(r.PublicKey.ToArray(), out _);
         var q = ec.ExportParameters(false).Q;
-        return new NewEvidenceKey(next.Key, q.X!, q.Y!);
+        return new NewEvidenceKey(kid, q.X!, q.Y!);
     }
 
     public async Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct)

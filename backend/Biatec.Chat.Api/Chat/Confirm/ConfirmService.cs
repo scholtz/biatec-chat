@@ -71,8 +71,18 @@ public sealed class ConfirmService(
     IEnumerable<IStepLandedObserver>? landedObservers = null,
     IEnumerable<IPreviewFreshnessGate>? freshnessGates = null,
     Biatec.Chat.Tools.Caps.ISpendCaps? caps = null,
-    Biatec.Chat.Tools.Caps.NoDevice.INoDeviceGate? noDevice = null)
+    Biatec.Chat.Tools.Caps.NoDevice.INoDeviceGate? noDevice = null,
+    IEvidenceKeyStore? evidenceKeys = null)
 {
+    public const string EvidenceUnavailableCode = "evidence_unavailable";
+    public const string EvidenceUnavailableMessage = "Payments and other signed actions are paused here, because the service cannot keep a verifiable record of them right now. Nothing was signed; please try again later.";
+
+    /// <summary>
+    /// BCHAT-053: true when this backend holds the wrong evidence key. Recording is best effort and swallows its failures, so without
+    /// this check an action would be signed and leave no evidence. Any other failure to check keeps the best-effort behaviour.
+    /// </summary>
+    private Task<bool> EvidenceKeyMismatchedAsync(CancellationToken ct) => Biatec.Chat.Api.Evidence.Keys.EvidenceKeyGuard.IsMismatchedAsync(evidenceKeys, ct);
+
     public const string OutageMessage = "The sign-in service is unavailable. Your session is unchanged; please try again shortly.";
 
     /// <param name="pageOrigin">
@@ -104,6 +114,10 @@ public sealed class ConfirmService(
             return await limits.ConfirmAsync(tenant, session, previewId, groupHash, ct);
         if (pending is null || pending.Kind != ActionStepKind.Sign || peek.Preview.Status != ActionPreviewStatus.Proposed)
             throw new PreviewException(PreviewError.InvalidState, "The preview has no signing step awaiting confirmation.");
+
+        // Refused before the preview is flipped, so it stays confirmable. Limits changes (lowering only) went their own way above.
+        if (await EvidenceKeyMismatchedAsync(ct))
+            return new ConfirmResult(ConfirmOutcome.Failed, EvidenceUnavailableMessage, [], ErrorCode: EvidenceUnavailableCode);
 
         // Capability-specific freshness (Bitcoin: expiry, spent input, fee rate move) before scope, consent or signing.
         foreach (var gate in freshnessGates ?? [])
@@ -564,6 +578,9 @@ public sealed class ConfirmService(
                 new ConfirmResult(ConfirmOutcome.AgentRestricted, restriction.Message + " Nothing was signed.", [], ErrorCode: restriction.Code));
         if (UnavailableCapability(tenant, preview) is { } unavailable)
             return await RefuseAsync(StepStatus.Failed, ActionPreviewStatus.Failed, "submission_failed", new ConfirmResult(ConfirmOutcome.Failed, unavailable.Message, [], ErrorCode: unavailable.Code));
+        if (await EvidenceKeyMismatchedAsync(ct))
+            return await RefuseAsync(StepStatus.Failed, ActionPreviewStatus.Failed, "submission_failed",
+                new ConfirmResult(ConfirmOutcome.Failed, EvidenceUnavailableMessage, [], ErrorCode: EvidenceUnavailableCode));
 
         async Task<ConfirmResult> RefuseAsync(StepStatus stepTo, ActionPreviewStatus previewTo, string evidenceKind, ConfirmResult refusal, string? reason = null)
         {

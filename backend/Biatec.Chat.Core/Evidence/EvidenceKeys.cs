@@ -13,6 +13,7 @@ public interface IEvidenceKeyStore
     Task<string> GetActiveKidAsync(CancellationToken ct);
 
     /// <summary>Signs with the key named by kid (ES256, IEEE P1363 r||s).</summary>
+    /// <exception cref="EvidenceKeyMismatchException">The private key this process holds does not belong to the published public key of <paramref name="kid"/>.</exception>
     Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct);
 
     /// <summary>Every key ever used, active and retired, for the JWKS endpoint.</summary>
@@ -20,6 +21,21 @@ public interface IEvidenceKeyStore
 
     /// <summary>Retires the active key (stamping its retirement date; it stays published) and activates a new one.</summary>
     Task<string> RotateAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Completes when the active key can sign entries that verify against its published public key. Any other exception than
+    /// <see cref="EvidenceKeyMismatchException"/> means that it could not be checked, which is not a mismatch. A store whose
+    /// private and public keys are kept together has nothing to compare.
+    /// </summary>
+    /// <exception cref="EvidenceKeyMismatchException">Every signature under the active kid would fail verification.</exception>
+    Task EnsureActiveKeyMatchesAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+/// <summary>The private key available for <paramref name="kid"/> is missing or does not belong to its published public key, so nothing may be signed under that kid.</summary>
+public sealed class EvidenceKeyMismatchException(string kid, string detail)
+    : InvalidOperationException($"Evidence key '{kid}' cannot be used: {detail}")
+{
+    public string Kid { get; } = kid;
 }
 
 /// <summary>
