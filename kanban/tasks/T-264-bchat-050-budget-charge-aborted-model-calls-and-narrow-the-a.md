@@ -1,7 +1,7 @@
 ---
 id: T-264
 title: "Budget: charge aborted model calls and narrow the answer cache (BCHAT-050, BCHAT-052)"
-status: review
+status: done
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -58,8 +58,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 16:04 · approve · PR #480 merged into main @ 0b49c67 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 15:10 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 15:42 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 16:04 · user · review → done · PR #480 merged into main @ 0b49c67 (synced by kanban-sync)
