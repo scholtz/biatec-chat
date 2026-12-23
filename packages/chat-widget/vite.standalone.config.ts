@@ -10,7 +10,8 @@ export default defineConfig({
   // with Vue's and vue-i18n's compile-time feature flags (production, no devtools).
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
-    __VUE_OPTIONS_API__: "true",
+    // No component here (or in vue-i18n's composition mode) uses the Options API: about 2 kB gzip less to load.
+    __VUE_OPTIONS_API__: "false",
     __VUE_PROD_DEVTOOLS__: "false",
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
     __VUE_I18N_FULL_INSTALL__: "false",

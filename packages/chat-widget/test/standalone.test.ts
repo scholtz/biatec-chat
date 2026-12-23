@@ -335,6 +335,40 @@ describe.skipIf(!existsSync(IIFE))("built standalone bundle (dist)", () => {
     window.close();
   });
 
+  it("works as built (its Vue is compiled with other flags than in the source tests): opens, sends, and renders a reply with a preview card", async () => {
+    const { window } = new JSDOM(`<!doctype html><html lang="sk"><body></body></html>`, { runScripts: "dangerously", pretendToBeVisual: true, url: "https://beta.dex.biatec.io/" });
+    const step = { stepId: "s1", index: 0, title: "Send", status: "AwaitingConfirmation", groupHash: "H1", assets: [{ assetId: "ALGO", symbol: "ALGO", amount: "5", decimals: 6 }] };
+    const preview = {
+      previewId: "p1", capability: "wallet.transfer", intent: "Send 5 ALGO", network: "algorand-testnet", genesisId: "testnet-v1.0", status: "AwaitingConfirmation",
+      expectsAuthenticatorApproval: false, expiresAt: new Date(Date.now() + 1_800_000).toISOString(), steps: [step],
+    };
+    const sse = [{ type: "text_delta", text: "**Hotovo**" }, { type: "preview_card", preview }, { type: "done" }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+    const backend = fakeBackend();
+    const fetchMock = async (u: string, init?: RequestInit) =>
+      new URL(u).pathname === "/chat/messages" ? new Response(sse, { headers: { "Content-Type": "text/event-stream" } }) : backend(u, init);
+    Object.assign(window, { fetch: fetchMock, Response, TextDecoder, TextEncoder, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+    const s = window.document.createElement("script");
+    s.setAttribute("data-backend-url", BACKEND);
+    s.setAttribute("data-client-key", "k");
+    s.textContent = readFileSync(IIFE, "utf8");
+    window.document.body.appendChild(s);
+    const find = <T extends Element>(q: string) => window.document.querySelector("[data-biatec-chat-host]")?.shadowRoot?.querySelector<T>(q) ?? null;
+    await vi.waitFor(() => expect(find(".bc-launcher")).toBeTruthy());
+    find<HTMLButtonElement>(".bc-launcher")!.click();
+    await vi.waitFor(() => expect(find("textarea")).toBeTruthy());
+    const box = find<HTMLTextAreaElement>("textarea")!;
+    box.value = "pošli 5 ALGO";
+    box.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await vi.waitFor(() => {
+      find<HTMLButtonElement>("[data-testid=send]")!.click();
+      expect(find("article.bc-card")).toBeTruthy();
+    });
+    expect(find(".bc-text strong")!.textContent).toBe("Hotovo");
+    find<HTMLButtonElement>("[data-test=review]")!.click();
+    await vi.waitFor(() => expect(find(".bc-check input") ?? window.document.querySelector(".bc-check input")).toBeTruthy());
+    window.close();
+  });
+
   it("bundles Vue, ships no process.env reference, and stays within the gzip budget", () => {
     for (const f of [IIFE, ESM]) {
       const code = readFileSync(f, "utf8");
