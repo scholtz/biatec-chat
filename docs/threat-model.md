@@ -74,7 +74,7 @@ A replaced or lost key must not go unnoticed either (BCHAT-053): entries signed 
 verification. Before a replica signs under a key id it compares its key with the public key stored for that id, at start and again every
 5 minutes for the active one. On a mismatch it logs a critical message and signs nothing under that id. Chat stays available without being recorded, but
 every action that needs a wallet signature is refused, because the ordinary recording is best effort and would let it through without evidence.
-Lowering limits, cancelling and denying stay possible. The key is never replaced automatically: replicas that hold different keys would retire each
+Lowering limits, pausing the agent, switching it to analyze only, cancelling, denying and signing out stay possible, with an error log for the missing entry. The key is never replaced automatically: replicas that hold different keys would retire each
 other's, and the loss would be hidden. An error while comparing is not a mismatch: it is retried, and evidence stays best effort meanwhile. Recovery: `k8s/README.md`, "Evidence key mismatch".
 
 ## Controls this product deliberately does not own

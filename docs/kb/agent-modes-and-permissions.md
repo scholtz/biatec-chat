@@ -11,7 +11,7 @@ The status pill under the chat header shows what Biatec AI may currently do. Sel
 
 ## Changing the mode
 
-Lowering the mode, pausing and revoking take effect immediately. Raising the mode or resuming needs a second step with an explicit "I understand" checkbox. Every change is recorded in the session's evidence.
+Lowering the mode, pausing and revoking take effect immediately. Raising the mode or resuming needs a second step with an explicit "I understand" checkbox. Every change is recorded in the session's evidence. If the record cannot be written, pausing and lowering the mode still take effect, and raising the mode or resuming is refused.
 
 ## Revoke all access
 

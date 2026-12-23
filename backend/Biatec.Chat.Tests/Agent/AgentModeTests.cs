@@ -18,6 +18,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using ModelMessage = Amazon.BedrockRuntime.Model.Message;
 
@@ -61,6 +62,34 @@ public sealed class AgentModeTests : IAsyncLifetime
             return Task.FromResult(new ToolExecutionResult("ran"));
         }
     }
+
+    /// <summary>The development key store, whose signing can be made to fail.</summary>
+    private sealed class BreakableKeys : IEvidenceKeyStore
+    {
+        private readonly DevEvidenceKeyStore _inner = new();
+        public Exception? Error { get; set; }
+        public Task<string> GetActiveKidAsync(CancellationToken ct) => _inner.GetActiveKidAsync(ct);
+        public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => Error is null ? _inner.SignAsync(kid, data, ct) : Task.FromException<byte[]>(Error);
+        public Task<IReadOnlyList<EvidencePublicKey>> GetPublicKeysAsync(CancellationToken ct) => _inner.GetPublicKeysAsync(ct);
+        public Task<string> RotateAsync(CancellationToken ct) => _inner.RotateAsync(ct);
+        public Task EnsureActiveKeyMatchesAsync(CancellationToken ct) => Error is null ? Task.CompletedTask : Task.FromException(Error);
+    }
+
+    private sealed class ErrorLog : ILoggerProvider, ILogger
+    {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Errors = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? ex, Func<TState, Exception?, string> formatter)
+        {
+            if (level >= LogLevel.Error) Errors.Enqueue(formatter(state, ex));
+        }
+    }
+
+    private readonly BreakableKeys _keys = new();
+    private readonly ErrorLog _errors = new();
 
     private static readonly string AdminCs = Environment.GetEnvironmentVariable("Postgres__AdminConnectionString")
         ?? "Host=127.0.0.1;Port=5432;Database=postgres;Username=biatec;Password=biatec-dev-only";
@@ -106,6 +135,9 @@ public sealed class AgentModeTests : IAsyncLifetime
                 s.AddSingleton<IModelClient>(_model);
                 s.RemoveAll<ITokenVault>();
                 s.AddSingleton<ITokenVault>(_vault);
+                s.RemoveAll<IEvidenceKeyStore>();
+                s.AddSingleton<IEvidenceKeyStore>(_keys);
+                s.AddSingleton<ILoggerProvider>(_errors);
                 s.RemoveAll<IPolicyEventSink>();
                 s.AddSingleton<IPolicyEventSink>(_sink);
                 s.AddSingleton<IToolExecutor>(_transfer);
@@ -290,6 +322,86 @@ public sealed class AgentModeTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var verification = await scope.ServiceProvider.GetRequiredService<IEvidenceLog>().VerifyAsync(conversationId);
         Assert.True(verification.Valid);
+    }
+
+    // ---- the evidence entry of a change cannot be written (BCHAT-053) ----
+
+    /// <summary>mismatch, kms (a timeout, which is a cancellation nobody asked for) or database (only the evidence table is gone).</summary>
+    private async Task BreakEvidenceAsync(string how)
+    {
+        if (how == "database")
+        {
+            await using var db = NewContext();
+            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "EvidenceEntries" RENAME TO "Gone" """);
+        }
+        else _keys.Error = how == "mismatch" ? new EvidenceKeyMismatchException("ev-1", "test") : new TaskCanceledException();
+    }
+
+    [Theory]
+    [InlineData("mismatch", "prepare", true)]
+    [InlineData("mismatch", "analyze", false)]
+    [InlineData("mismatch", "analyze", true)]
+    [InlineData("kms", "prepare", true)]
+    [InlineData("database", "analyze", false)]
+    public async Task Restricting_TakesEffect_WhenItsEvidenceCannotBeWritten_AndTheMissingEntryIsLogged(string how, string mode, bool paused)
+    {
+        var (cookie, id) = await NewSessionAsync(true);
+        await BreakEvidenceAsync(how);
+
+        Assert.Equal(HttpStatusCode.OK, (await PutAgentAsync(cookie, mode, paused)).StatusCode);
+        await using var db = NewContext();
+        var s = await db.ChatSessions.AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal((mode == "analyze" ? AgentMode.Analyze : AgentMode.Prepare, paused), (s.AgentMode, s.Paused));
+        Assert.Equal(HttpStatusCode.Forbidden, (await ConfirmAsync(cookie)).Code);
+        Assert.Contains(_errors.Errors, e => e.Contains(s.ConversationId.ToString()) && e.Contains("evidence entry of this change is missing"));
+    }
+
+    [Theory]
+    [InlineData("mismatch", "prepare", true, "prepare", false)] // resume
+    [InlineData("mismatch", "analyze", false, "prepare", false)] // analyze to prepare
+    [InlineData("mismatch", "analyze", false, "prepare", true)] // pauses, but loosens the mode
+    [InlineData("mismatch", "prepare", true, "analyze", false)] // tightens the mode, but resumes
+    [InlineData("kms", "prepare", true, "prepare", false)]
+    [InlineData("database", "analyze", false, "prepare", false)]
+    public async Task Loosening_IsRefusedWith503_WhenItsEvidenceCannotBeWritten(string how, string oldMode, bool oldPaused, string mode, bool paused)
+    {
+        var (cookie, _) = await NewSessionAsync(true);
+        Assert.Equal(HttpStatusCode.OK, (await PutAgentAsync(cookie, oldMode, oldPaused)).StatusCode);
+        await BreakEvidenceAsync(how);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PutAgentAsync(cookie, mode, paused)).StatusCode);
+        var s = await SessionAsync(cookie);
+        Assert.Equal(oldMode, s.GetProperty("agentMode").GetString());
+        Assert.Equal(oldPaused, s.GetProperty("paused").GetBoolean());
+    }
+
+    // "Revoke all access" in the widget: cancel every open preview, then sign out.
+    [Theory]
+    [InlineData("mismatch")]
+    [InlineData("kms")]
+    [InlineData("database")]
+    public async Task RevokingAllAccess_Works_WhenEvidenceCannotBeWritten(string how)
+    {
+        var (cookie, id) = await NewSessionAsync(true);
+        var hash = new string('a', 64);
+        var preview = new ActionPreview { Id = Guid.NewGuid(), Capability = "wallet.transfer", CanonicalJson = "{}", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(40), Status = ActionPreviewStatus.Proposed };
+        await using (var db = NewContext())
+        {
+            preview.ConversationId = (await db.ChatSessions.SingleAsync(s => s.Id == id)).ConversationId;
+            db.AddRange(preview, new ActionStep { Id = Guid.NewGuid(), PreviewId = preview.Id, Seq = 1, Kind = ActionStepKind.Sign, SubjectHash = hash, ExpiresAt = preview.ExpiresAt, Status = StepStatus.Pending });
+            await db.SaveChangesAsync();
+        }
+        await BreakEvidenceAsync(how);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(Req(HttpMethod.Post, $"/chat/previews/{preview.Id}/cancel", cookie, body: new { groupHash = hash }))).StatusCode);
+        var logout = Req(HttpMethod.Get, "/auth/logout", cookie);
+        logout.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", "navigate");
+        logout.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "document");
+        Assert.True((int)(await SendAsync(logout)).StatusCode < 400);
+        await using var after = NewContext();
+        Assert.Equal(ActionPreviewStatus.Cancelled, (await after.ActionPreviews.SingleAsync(p => p.Id == preview.Id)).Status);
+        Assert.False(await after.ChatSessions.AnyAsync(s => s.Id == id));
+        Assert.Empty(_vault.Items);
     }
 
     // ---- model tool list and forged calls ----

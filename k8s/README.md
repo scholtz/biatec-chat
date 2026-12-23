@@ -122,7 +122,7 @@ setup with `infra/aws/rolesanywhere.sh`; the full walk-through is [docs/aws-setu
   in `EvidenceSigningKeys`. If they differ (the master was replaced, the key store was switched, or another KMS key is behind the same
   id), it logs a **critical** message with the kid, `/health` answers `Degraded` (still 200, so the pods stay in service), and until it
   is fixed nothing is signed under that kid: the chat works but its turns are not recorded, payments and other signed actions are
-  refused (`evidence_unavailable`), changing the agent mode, evidence export and administrator actions that need evidence fail, and the key is not rotated.
+  refused (`evidence_unavailable`), letting the agent do more (resume, analyze to prepare), evidence export and administrator actions that need evidence fail, and the key is not rotated.
   A database or KMS error during the comparison is only a warning, and it is tried again.
   *Fix:* restore the previous value (set the `EVIDENCE_MASTER_KEY` GitHub secret from the backup and deploy, or put the KMS key back), then restart the backend.
   *Only if the old key is lost, or the switch is intended* (for example `Secret` to `Kms`): first make sure that every replica runs with the new key, then
