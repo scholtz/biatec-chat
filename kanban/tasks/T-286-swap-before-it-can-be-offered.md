@@ -1,7 +1,7 @@
 ---
 id: T-286
 title: "Swap: what is needed before dex.swap can be offered"
-status: blocked
+status: backlog
 priority: P3
 epic: "Security"
 blocked_by: [T-263]
@@ -56,3 +56,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 17:40 · coordinator · (new) → backlog · found in T-263 and the review of PR #497
 - 2026-12-23 17:28 · kanban-board · backlog → blocked · waiting on: T-263
+- 2026-12-23 17:38 · kanban-board · blocked → backlog · blockers done: T-263
