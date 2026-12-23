@@ -142,6 +142,7 @@ describe("streaming", () => {
     ["reply_truncated", "replyTruncated"],
     ["reply_blocked", "replyBlocked"],
     ["reply_incomplete", "replyIncomplete"],
+    ["model_unavailable", "errorGeneric"],
   ] as const)("says in the user's language why a reply did not finish: %s", async (code, key) => {
     const svc = services();
     svc.transport.send = vi.fn(async function* () {

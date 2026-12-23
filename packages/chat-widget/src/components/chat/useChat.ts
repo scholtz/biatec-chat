@@ -134,6 +134,7 @@ const REPLY_ERRORS = new Map([
   ["reply_truncated", "chat.replyTruncated"],
   ["reply_blocked", "chat.replyBlocked"],
   ["reply_incomplete", "chat.replyIncomplete"],
+  ["model_unavailable", "chat.errorGeneric"],
 ]);
 /** Confirm outcomes that say nothing is wrong with the action itself: the card stays confirmable. */
 const RECOVERABLE = ["sign_in_required", "sign_in_unavailable", "agent_paused", "agent_analyze_only"];

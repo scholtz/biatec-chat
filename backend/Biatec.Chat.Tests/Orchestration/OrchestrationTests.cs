@@ -666,6 +666,31 @@ public sealed class OrchestrationTests : IAsyncLifetime
         Assert.Equal(code, events.Count == 1 ? null : events[1].Data.GetProperty("code").GetString());
     }
 
+    /// <summary>What the Bedrock client does when the stream ends without a stop: the call was handed out, then it throws.</summary>
+    [Fact]
+    public async Task Orchestration_AToolCallBeforeABrokenStream_IsNotRunOrStored_AndTheNextTurnIsValid()
+    {
+        static IEnumerable<ModelStreamEvent> Broken()
+        {
+            yield return new ModelTextDelta("Looking");
+            yield return new ModelToolUse("tu-1", "kb_search", """{"query":"x"}""");
+            throw new ModelStreamIncompleteException("model");
+        }
+        var exec = new FakeExecutor("kb.search", _ => new ToolExecutionResult("found"));
+        var model = new ScriptedModel(_ => Broken(), _ => Text("fine"));
+        using var f = Factory(model, exec);
+
+        var first = await PostChatAsync(f, new { message = "one" });
+        var cookie = CookieOf(first);
+        var events = Parse(await first.Content.ReadAsStringAsync());
+        await (await PostChatAsync(f, new { message = "two" }, cookie)).Content.ReadAsStringAsync();
+
+        Assert.Equal(0, exec.Calls);
+        Assert.Equal("model_unavailable", events[^1].Data.GetProperty("code").GetString());
+        AssertAlternating(model.Requests[1]);
+        Assert.Equal(["one", "Looking", "two"], model.Requests[1].Messages.SelectMany(m => m.Content).Select(c => c.Text));
+    }
+
     [Fact]
     public async Task Orchestration_ACutOffAfterAToolRound_KeepsTheEarlierRound_AndTheNextTurnIsValid()
     {
