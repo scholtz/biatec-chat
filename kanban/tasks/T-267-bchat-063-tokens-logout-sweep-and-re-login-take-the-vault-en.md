@@ -1,7 +1,7 @@
 ---
 id: T-267
 title: "Tokens: logout, sweep and re-login take the vault entry atomically (BCHAT-063, BCHAT-064)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Api/Vault/**", "backend/Biatec.Chat.Api/Auth/**", "b
 parallel: no
 conflicts_with: [T-268]
 issue: "#451"
-branch: ""
-owner: ""
+branch: "task/T-267"
+owner: "worker-T-267"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -60,3 +60,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:29 · coordinator · backlog → in-progress · dispatched to worker
