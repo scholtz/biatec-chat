@@ -9,7 +9,7 @@ import { PreviewClient } from "../components/chat/previews";
 import { ConsentClient } from "../components/chat/consent";
 import { useAgent } from "../components/agent/useAgent";
 import { useActivity } from "../components/activity/model";
-import { RetentionClient, type RetentionApi } from "../components/export/api";
+import { RetentionClient, RetentionError, type RetentionApi } from "../components/export/api";
 import { t } from "../i18n";
 import { currentCore, hostSettings, registerCore, type CoreHandle } from "./controller";
 import type { AskResult } from "./types";
@@ -66,7 +66,22 @@ export function createCore(options: ResolvedOptions, services?: WidgetServices) 
   };
   const agentApi = services?.agent ?? new AgentClient(cfg);
   // Export view and erasure (T-094). Injected services without it get no export view, so it never reaches the network.
-  const retention: RetentionApi | null = services ? (services.retention ?? null) : new RetentionClient(cfg);
+  const retentionApi: RetentionApi | null = services ? (services.retention ?? null) : new RetentionClient(cfg);
+  /** The list and above all the erasure go by the cookie, so they run only for the user who is shown. */
+  const forShownUser = async (): Promise<RetentionApi> => {
+    const mine = await chat.settled();
+    if (!mine) throw new RetentionError(mine === null ? "failed" : "unauthorized", 0);
+    return retentionApi!;
+  };
+  const retention: RetentionApi | null = retentionApi && {
+    list: async () => (await forShownUser()).list(),
+    evidence: (id) => retentionApi.evidence(id),
+    erase: async () => {
+      const api = await forShownUser();
+      if (chat.tier.value !== "Authenticated") throw new RetentionError("unauthorized", 0);
+      return api.erase();
+    },
+  };
   // Preview cards: confirm and cancel go to the backend; the agent, Activity and keepalive hooks are filled in below.
   const chat = useChat({
     ...svc,

@@ -375,7 +375,7 @@ describe("another user signs in (BCHAT-065)", () => {
     await w.get(".bc-preview-note button").trigger("click");
     await vi.waitFor(() => expect(w.find("[data-testid=cancel-sign-in]").exists()).toBe(false));
     await flushPromises();
-    return { w, svc, list, keepalive, cookieArrives: (s: SessionState) => (now = s) };
+    return { w, svc, list, keepalive, cookieArrives: (s: SessionState | null) => (now = s) };
   }
 
   it("shows nothing of the previous user: messages, cards, Activity, conversations, draft", async () => {
@@ -446,6 +446,111 @@ describe("another user signs in (BCHAT-065)", () => {
     expect(shownWhenSent).not.toContain("ALICEADDRESS");
     expect(w.findAll(".bc-msg")).toHaveLength(2);
     expect(w.findAll("article.bc-card")).toHaveLength(0);
+  });
+
+  it("polls without an answer after a 401 do not keep the wait open for ever", async () => {
+    let polls = 0;
+    const { w } = await signInAgain(guest, async (id) => (++polls === 1 ? unauthorized.status(id) : null), { timeoutMs: 5, settleMs: 30 });
+    expect(w.get(".bc-signin-status").text()).toContain("did not complete");
+    expect(polls).toBeGreaterThan(1);
+  });
+
+  it("does not send while it cannot be read who is signed in, and Retry sends the kept text", async () => {
+    const { w, svc, cookieArrives } = await signInAgain(guest, (id) => unauthorized.status(id), { settleMs: 5 });
+    const send = (svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "Hello Bob" };
+    }));
+    cookieArrives(null);
+    await w.get("textarea").setValue("what do I own?");
+    await w.get("[data-testid=send]").trigger("click");
+    await flushPromises();
+    expect(send).not.toHaveBeenCalled();
+    expect(w.html()).toContain("ALICEADDRESS"); // nothing is lost when it was only the network
+    expect(w.html()).toContain("what do I own?");
+    expect(w.html()).toContain("Something went wrong");
+
+    cookieArrives(bob); // still not settled: the next attempt asks again
+    await w.findAll("[data-testid=retry]").at(-1)!.trigger("click");
+    await vi.waitFor(() => expect(w.html()).toContain("Hello Bob"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(w.html()).toContain("what do I own?");
+    expect(w.html()).not.toContain("ALICEADDRESS");
+  });
+
+  describe("after a sign-in whose success was not seen, while the first user still looks signed in", () => {
+    /** The sign-in ended with Alice still shown; `next` is what the session says from then on. */
+    async function cancelled(next: SessionState | null) {
+      const erase = vi.fn(async () => ({ status: "erased", conversationId: "c2" }));
+      const list = vi.fn(async () => []);
+      const setAgent = vi.fn(async (agentMode: string, paused: boolean) => ({ agentMode, paused }));
+      const r = await signInAgain(alice, async () => "Failed" as const, {
+        retention: { list, evidence: vi.fn(), erase } as unknown as WidgetServices["retention"],
+        agent: { setAgent, cancelPreview: vi.fn() } as unknown as WidgetServices["agent"],
+      });
+      expect(r.w.html()).toContain("alice@example.com");
+      list.mockClear();
+      r.cookieArrives(next);
+      return { ...r, erase, list, setAgent, core: sharedCore()! };
+    }
+    async function eraseClick(w: VueWrapper) {
+      await w.get("[data-testid=export-erase]").trigger("click");
+      await flushPromises();
+      document.body.querySelector<HTMLButtonElement>("[data-testid=erase-confirm-button]")!.click();
+      await flushPromises();
+    }
+
+    it("erase never reaches another user's data", async () => {
+      const { w, erase } = await cancelled(bob);
+      await eraseClick(w);
+      expect(erase).not.toHaveBeenCalled();
+      expect(document.body.querySelector("[data-testid=erase-confirm]")).toBeNull();
+      expect(w.html()).not.toContain("ALICEADDRESS");
+      expect(w.html()).toContain("bob@example.com");
+    });
+
+    it.each([
+      ["a guest session", guest],
+      ["no answer", null],
+    ])("erase does not run on %s", async (_name, next) => {
+      const { w, erase } = await cancelled(next);
+      await eraseClick(w);
+      expect(erase).not.toHaveBeenCalled();
+      expect(w.html()).toContain("ALICEADDRESS");
+      if (!next) expect(document.body.querySelector("[data-testid=erase-error]")).not.toBeNull();
+    });
+
+    it("erase runs when it is still the same user", async () => {
+      const { w, erase } = await cancelled(alice);
+      await eraseClick(w);
+      expect(erase).toHaveBeenCalledTimes(1);
+    });
+
+    it("a mode change is not made for another user, nor when that is not known", async () => {
+      const other = await cancelled(bob);
+      expect(await other.core.agent.pause()).toBe(false);
+      expect(other.setAgent).not.toHaveBeenCalled();
+      expect(other.w.html()).not.toContain("ALICEADDRESS");
+      other.w.unmount();
+
+      const unread = await cancelled(null);
+      expect(await unread.core.agent.pause()).toBe(false);
+      expect(unread.setAgent).not.toHaveBeenCalled();
+      expect(unread.core.agent.error.value).toBe("agent.saveFailed");
+      unread.cookieArrives(alice);
+      expect(await unread.core.agent.pause()).toBe(true);
+    });
+
+    it("the conversation list is not loaded under the previous user's transcript", async () => {
+      const { w, core, list } = await cancelled(bob);
+      list.mockImplementation(async () => {
+        expect(w.html()).not.toContain("alice@example.com");
+        return [];
+      });
+      await core.retention!.list().catch(() => {});
+      await flushPromises();
+      expect(list).toHaveBeenCalledTimes(1); // by the view of the new user only
+      expect(w.html()).not.toContain("ALICEADDRESS");
+    });
   });
 
   it("a sign-in that really failed is reported as failed and leaves the signed-in user's chat", async () => {

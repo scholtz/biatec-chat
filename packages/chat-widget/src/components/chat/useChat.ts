@@ -173,7 +173,7 @@ export function useChat(svc: ChatServices) {
   const resets = ref(0);
   /** The user whose conversation is on the screen (`userKey`). It outlives an expired session: the transcript stays, so its owner is remembered. */
   let shownFor: string | null = null;
-  /** A sign-in ended here without a success that was seen. Its cookie may still arrive, so who is signed in is read again before the next message. */
+  /** A sign-in ended here without a success that was seen. Its cookie may still arrive, so who is signed in is read again before the next action (`settled`). */
   let unsettled = false;
 
   /**
@@ -191,12 +191,30 @@ export function useChat(svc: ChatServices) {
   const tier = computed<SessionTier>(() => session.value?.tier ?? "Anonymous");
 
   async function refreshSession(): Promise<void> {
-    session.value = await svc.auth.session();
-    const user = session.value?.userKey;
+    show(await svc.auth.session());
+  }
+
+  function show(next: SessionState | null): void {
+    session.value = next;
+    const user = next?.userKey;
     if (!user) return;
     // Another user signed in: nothing of the previous one's conversation stays on the screen. The backend started a new one (BCHAT-065).
     if (shownFor && shownFor !== user) resetConversation();
     shownFor = user;
+  }
+
+  /**
+   * To be asked before anything that acts with the session cookie, which may by now be another user's (`unsettled`). True: go ahead. False:
+   * another user is signed in; the previous one's conversation was cleared and the action, which was theirs, must not run. Null: it could
+   * not be read; nothing changed, and the action must not run either.
+   */
+  async function settled(): Promise<boolean | null> {
+    if (!unsettled) return true;
+    const gen = generation;
+    const next = await svc.auth.session();
+    if (!next) return null;
+    show(next);
+    return gen === generation;
   }
 
   /** Call on first panel open. */
@@ -209,16 +227,23 @@ export function useChat(svc: ChatServices) {
   async function send(text: string, opts: { includeContext?: boolean } = {}): Promise<void> {
     const message = text.trim();
     if (!message || busy.value) return;
+    let known: boolean | null = true;
     if (unsettled) {
       busy.value = true;
-      // Another user who turns out to be signed in must not continue under the previous one's transcript: this resets it.
-      await refreshSession().finally(() => (busy.value = false));
+      // A message is the one action that also runs for another user: it was typed just now, and goes into their own, new conversation.
+      known = await settled().finally(() => (busy.value = false));
       if (disposed) return;
     }
     messages.push({ id: nextId++, role: "user", text: message, tools: [], streaming: false });
     messages.push({ id: nextId++, role: "assistant", text: "", tools: [], streaming: true });
     // Index into the reactive array so mutations below are tracked.
     const reply = messages[messages.length - 1]!;
+    if (known === null) {
+      // Not sent, like a message that failed on the way: the text stays in the transcript with Retry.
+      reply.streaming = false;
+      announce((reply.error = t("chat.errorGeneric")));
+      return;
+    }
     busy.value = true;
     const ctl = (abort = new AbortController());
     const gen = generation;
@@ -1045,7 +1070,8 @@ export function useChat(svc: ChatServices) {
       return false;
     };
     /**
-     * The flow is reported as failed or ran out of time, but it may have completed all the same. The session is read once, so that another user who did sign in never sees the previous one's chat. A new session id tells a
+     * The flow is reported as failed or ran out of time, but it may have completed all the same. The session is read once, so
+     * that another user who did sign in never sees the previous one's chat. A new session id tells a
      * completed sign-in from a failed one of a user who was, and still is, signed in.
      */
     const finishFailed = async (): Promise<boolean> => {
@@ -1109,9 +1135,10 @@ export function useChat(svc: ChatServices) {
       }
       if (status === "Failed") return finishFailed();
       // Not a failure yet: the popup stays open and the session is not read, because reading it now would start a guest session.
-      if (status !== "Unknown") {
-        if (status !== null) unknownSince = null;
-      } else if (Date.now() - (unknownSince ??= Date.now()) >= (svc.settleMs ?? SIGN_IN_SETTLE_MS)) return finishFailed();
+      // Only a real answer ends this state; polls without one (offline, 500) count towards its limit too.
+      if (status === "Unknown") unknownSince ??= Date.now();
+      else if (status) unknownSince = null;
+      if (unknownSince !== null && Date.now() - unknownSince >= (svc.settleMs ?? SIGN_IN_SETTLE_MS)) return finishFailed();
     }
     if (mine.cancelled) return finishCancelled();
     return finishFailed();
@@ -1202,5 +1229,5 @@ export function useChat(svc: ChatServices) {
     held.clear();
   });
 
-  return { confirmPreview, authorizePreview, cancelPreview, messages, session, tier, busy, phase, announcement, resets, start, send, signIn, cancelSignIn, signOut, refreshSession, resetConversation };
+  return { confirmPreview, authorizePreview, cancelPreview, messages, session, tier, busy, phase, announcement, resets, start, send, signIn, cancelSignIn, signOut, refreshSession, settled, resetConversation };
 }

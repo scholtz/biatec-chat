@@ -10,6 +10,8 @@ export type DialogStep = "edit" | "confirm" | "revoke";
 
 interface ChatLike {
   session: Ref<SessionState | null>;
+  /** See useChat: true to go ahead, false when another user turned out to be signed in, null when that is not known. */
+  settled(): Promise<boolean | null>;
   signOut(): Promise<boolean>;
   send(text: string): Promise<void>;
 }
@@ -80,6 +82,12 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
     saving.value = true;
     error.value = "";
     try {
+      const mine = await chat.settled();
+      if (mine === false) {
+        close(); // the change was the previous user's
+        return false;
+      }
+      if (!mine || !signedIn.value) throw new Error("not signed in");
       const r = await api.setAgent(nextMode, nextPaused);
       const s = chat.session.value;
       if (s) chat.session.value = { ...s, agentMode: r.agentMode, paused: r.paused };
