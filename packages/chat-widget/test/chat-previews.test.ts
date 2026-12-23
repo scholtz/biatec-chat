@@ -349,7 +349,8 @@ describe("another user signs in (BCHAT-065)", () => {
   const alice = user("key-a", "alice@example.com");
 
   /** Alice has a card whose confirm asks for a new sign-in, an open Activity sheet and an unsent draft; then `next` is what the session says. */
-  async function signInAgain(next: SessionState | null, confirms: ConfirmResult[] = [result("sign_in_required")]) {
+  async function signInAgain(next: SessionState | null, status?: WidgetServices["auth"]["status"]) {
+    const confirms = [result("sign_in_required")];
     let now: SessionState | null = alice;
     const list = vi.fn(async () => [
       { conversationId: `conversation-of-${now?.userKey}`, createdAt: "2026-10-19T10:00:00Z", lastMessageAt: "2026-10-19T10:00:00Z", current: true, evidenceEntries: 1 },
@@ -363,7 +364,7 @@ describe("another user signs in (BCHAT-065)", () => {
       return { authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" };
     });
     // The first answer comes while the old session is gone and the new cookie is not here yet: not a failure.
-    svc.auth.status = vi.fn(async () => "Complete" as const).mockResolvedValueOnce("Failed" as never);
+    svc.auth.status = status ?? vi.fn(async () => "Complete" as const).mockResolvedValueOnce("Failed" as never);
     const w = await chat(svc);
     await w.get("[data-testid=activity-toggle]").trigger("click");
     await confirmClick(w);
@@ -386,6 +387,23 @@ describe("another user signs in (BCHAT-065)", () => {
     expect(w.html()).toContain("bob@example.com");
     expect(list).toHaveBeenCalled(); // read again for the new user
     expect(keepalive.release.mock.calls.length).toBeGreaterThanOrEqual(keepalive.hold.mock.calls.length);
+  });
+
+  it.each([
+    ["two polls read as failed", "Failed" as const],
+    ["the time to wait ran out", "Pending" as const],
+  ])("also when the new cookie arrives late: %s", async (_name, answer) => {
+    const { w } = await signInAgain({ ...user("key-b", "bob@example.com"), sessionId: "s-bob" }, async () => answer);
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
+    expect(w.html()).not.toContain("ALICEADDRESS");
+    expect(w.get("[data-testid=announcer]").text()).toContain("bob@example.com");
+    expect(w.find(".bc-signin-status").exists()).toBe(false);
+  });
+
+  it("a sign-in that really failed is reported as failed and leaves the signed-in user's chat", async () => {
+    const { w } = await signInAgain(alice, async () => "Failed" as const);
+    expect(w.get(".bc-signin-status").text()).toContain("did not complete");
+    expect(w.html()).toContain("ALICEADDRESS");
   });
 
   it("the same user keeps the conversation, the card and the draft", async () => {

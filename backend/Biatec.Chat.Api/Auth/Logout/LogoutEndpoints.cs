@@ -24,6 +24,28 @@ public static class LogoutRegistration
 
 public static class LogoutEndpoints
 {
+    private const string Name = "Logout";
+
+    /// <summary>True when routing chose the logout endpoint.</summary>
+    internal static bool IsLogout(HttpContext ctx) => ctx.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == Name;
+
+    /// <summary>
+    /// Logout while the tenant itself cannot be read (database down, <see cref="TenantMiddleware"/>): the browser still forgets the cookie.
+    /// Nothing is looked up or revoked, the session and its vault entry stay for the sweeper.
+    /// </summary>
+    internal static IResult WithoutTenant(HttpContext ctx)
+    {
+        AuthEndpoints.Harden(ctx);
+        if (!AuthEndpoints.NavigationAllowed(ctx.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        ForgetCookie(ctx);
+        return Results.NoContent();
+    }
+
+    private static void ForgetCookie(HttpContext ctx) => ctx.Response.Cookies.Delete(SessionPolicy.CookieName, new CookieOptions
+    {
+        HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/", Domain = null,
+    });
+
     /// <summary>
     /// GET /auth/logout is a top-level navigation, like /auth/login: the ID token must reach the browser only as the
     /// <c>id_token_hint</c> of the redirect to the end-session endpoint (the spec's RP-initiated logout), never in a
@@ -36,9 +58,7 @@ public static class LogoutEndpoints
         app.MapGet("/auth/logout", async (HttpContext ctx, ChatDbContext db, ITokenVault vault, IRevocationService revocation,
             IOidcMetadataProvider metadata, ILogger<AuthEndpoints.AuthLog> log) =>
         {
-            ctx.Response.Headers.CacheControl = "no-store";
-            ctx.Response.Headers.Append("Vary", "Cookie");
-            ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+            AuthEndpoints.Harden(ctx);
             if (!AuthEndpoints.NavigationAllowed(ctx.Request)) return Results.StatusCode(StatusCodes.Status403Forbidden);
 
             var tenant = ctx.GetTenant()!;
@@ -76,10 +96,7 @@ public static class LogoutEndpoints
                 }
             }
 
-            ctx.Response.Cookies.Delete(SessionPolicy.CookieName, new CookieOptions
-            {
-                HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = "/", Domain = null,
-            });
+            ForgetCookie(ctx);
 
             if (string.IsNullOrEmpty(idToken)) return Results.NoContent();
             try
@@ -93,7 +110,7 @@ public static class LogoutEndpoints
                 log.LogWarning("Could not build the end-session URL: {ErrorType}", ex.GetType().Name);
                 return Results.NoContent();
             }
-        }).WithName("Logout");
+        }).WithName(Name);
 
         return app;
     }

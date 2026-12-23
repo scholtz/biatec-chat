@@ -1025,6 +1025,27 @@ export function useChat(svc: ChatServices) {
       announce(t("chat.signInCancelled"));
       return false;
     };
+    /**
+     * The flow is reported as failed or ran out of time, but it may have completed all the same: the answer that brings the new cookie can be
+     * slow. The session is read once, so that another user who did sign in never sees the previous one's chat. A new session id tells a
+     * completed sign-in from a failed one of a user who was, and still is, signed in.
+     */
+    const finishFailed = async (): Promise<boolean> => {
+      try {
+        popup.close();
+      } catch {
+        /* already closed */
+      }
+      if (disposed) return false;
+      await refreshSession();
+      if (disposed) return false;
+      if (!opts.scope && tier.value === "Authenticated" && session.value?.sessionId !== before) {
+        phase.value = "idle";
+        announceSignedIn();
+        return true;
+      }
+      return fail();
+    };
     let cookieOk = true;
     if (!opts.scope) {
       cookieOk = await svc.transport.retryOnSignIn();
@@ -1040,6 +1061,7 @@ export function useChat(svc: ChatServices) {
     }
     // The user pressed Cancel while the flow was still opening: do not send the popup to the login page.
     if (mine.cancelled) return finishCancelled();
+    const before = session.value?.sessionId;
     popup.location.href = started.loginUrl;
     phase.value = "waiting";
 
@@ -1065,10 +1087,10 @@ export function useChat(svc: ChatServices) {
       }
       // Asked twice: while the sign-in completes the old session is gone and the cookie of the new one not here yet, which reads as a failure.
       if (status !== "Failed") failures = 0;
-      else if (++failures > 1) return fail();
+      else if (++failures > 1) return finishFailed();
     }
     if (mine.cancelled) return finishCancelled();
-    return fail();
+    return finishFailed();
   }
 
   /**

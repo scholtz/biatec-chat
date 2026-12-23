@@ -310,6 +310,31 @@ public sealed class LogoutTests : IAsyncLifetime
         Assert.NotEmpty(_vault.Items); // its refresh token was not revoked, so it is not dropped either
     }
 
+    [Fact]
+    public async Task Sweeper_Logout_DatabaseDownAndTheTenantNoLongerCached_StillClearsTheCookie()
+    {
+        // The production store: 10 seconds into an outage its row is gone, and the lookup throws before the endpoint runs.
+        _factory.Dispose();
+        BuildFactory(s => { s.RemoveAll<ITenantStore>(); s.AddSingleton<ITenantStore, DbTenantStore>(); });
+        var cookie = await NewSessionAsync();
+        Vault(cookie);
+        await AdminAsync($"DROP DATABASE \"{_dbName}\" WITH (FORCE)"); // this test's own database
+        _factory.Services.GetRequiredService<ITenantStore>().Invalidate(Host);
+
+        var foreign = await GetAsync("/auth/logout", cookie, r => r.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site"));
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.False(foreign.Headers.Contains("Set-Cookie"));
+
+        var res = await GetAsync("/auth/logout", cookie);
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        AssertCookieCleared(res);
+        Assert.Equal("no-store", res.Headers.CacheControl?.ToString());
+        Assert.NotEmpty(_vault.Items);
+
+        // Only logout goes without its tenant; nothing else is served from a stale row.
+        await Assert.ThrowsAnyAsync<Exception>(() => GetAsync("/session/probe", cookie));
+    }
+
     /// <summary>The browser goes away while the refresh token is being revoked.</summary>
     private sealed class AbortingRevocation(IHttpContextAccessor http) : IRevocationService
     {

@@ -40,10 +40,14 @@ public class VaultTests
     private sealed class CountingRefresher(TimeSpan delay, bool rotates = true) : ITokenRefresher
     {
         private int _calls;
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Calls => _calls;
+        /// <summary>Completes when a refresh has read the entry and is at the identity provider. The lock alone is taken earlier, before the entry is read.</summary>
+        public Task Started => _started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         public async Task<TokenRefreshResult> RefreshAsync(string sessionId, string refreshToken, CancellationToken ct)
         {
             var n = Interlocked.Increment(ref _calls);
+            _started.TrySetResult();
             await Task.Delay(delay, ct);
             return new TokenRefreshResult
             {
@@ -97,12 +101,6 @@ public class VaultTests
     private const string Rotated = "refresh-1-from-SECRET-REFRESH-TOKEN";
 
     private static TokenVaultEntry Expired() => Entry(DateTimeOffset.UtcNow.AddHours(8), accessExp: DateTimeOffset.UtcNow.AddSeconds(-5));
-
-    /// <summary>Waits until the refresh started by the test holds the lock, so the interleaving does not depend on timing.</summary>
-    private static async Task RefreshHoldsLockAsync(IConnectionMultiplexer mux, string sid)
-    {
-        for (var i = 0; i < 100 && !await mux.GetDatabase().KeyExistsAsync("biatec:vault:lock:" + sid); i++) await Task.Delay(5);
-    }
 
     [Fact]
     public async Task Vault_crypto_round_trips_and_binds_to_session()
@@ -270,7 +268,7 @@ public class VaultTests
         try
         {
             var refresh = vault.GetAccessTokenAsync(sid); // takes the lock and spends 500 ms in the refresher
-            await Task.Delay(100);
+            await refresher.Started;
             string? seenRefreshToken = null;
             var replaced = await vault.ReplaceAsync(sid, current =>
             {
@@ -312,11 +310,12 @@ public class VaultTests
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
         var retirement = new RecordingRetirement();
-        var vault = NewVault(mux, new CountingRefresher(TimeSpan.FromMilliseconds(500)), retirement: retirement);
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(500));
+        var vault = NewVault(mux, refresher, retirement: retirement);
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Expired());
         var refresh = vault.GetAccessTokenAsync(sid);
-        await RefreshHoldsLockAsync(mux, sid);
+        await refresher.Started;
         await vault.DeleteAsync(sid);
 
         await Assert.ThrowsAsync<VaultRefreshException>(() => refresh);
@@ -331,11 +330,12 @@ public class VaultTests
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
         var retirement = new RecordingRetirement();
-        var vault = NewVault(mux, new CountingRefresher(TimeSpan.FromMilliseconds(400)), retirement: retirement);
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(400));
+        var vault = NewVault(mux, refresher, retirement: retirement);
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Expired());
         var refresh = vault.GetAccessTokenAsync(sid);
-        await RefreshHoldsLockAsync(mux, sid);
+        await refresher.Started;
 
         var retired = new List<string>();
         var ended = await vault.EndAsync(sid, async e =>
@@ -357,11 +357,12 @@ public class VaultTests
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
         var retirement = new RecordingRetirement();
-        var vault = NewVault(mux, new CountingRefresher(TimeSpan.FromMilliseconds(1500)), retirement: retirement, endWait: TimeSpan.FromMilliseconds(100));
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(1500));
+        var vault = NewVault(mux, refresher, retirement: retirement, endWait: TimeSpan.FromMilliseconds(100));
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Expired());
         var refresh = vault.GetAccessTokenAsync(sid);
-        await RefreshHoldsLockAsync(mux, sid);
+        await refresher.Started;
 
         var retired = new List<string>();
         await vault.EndAsync(sid, e => { retired.Add(e.RefreshToken); return Task.CompletedTask; });
@@ -433,14 +434,15 @@ public class VaultTests
     public async Task Vault_refresh_whose_caller_goes_away_still_stores_the_rotated_token()
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
-        var vault = NewVault(mux, new CountingRefresher(TimeSpan.FromMilliseconds(300)));
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(300));
+        var vault = NewVault(mux, refresher);
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Expired());
         try
         {
             using var cts = new CancellationTokenSource();
             var refresh = vault.GetAccessTokenAsync(sid, cts.Token);
-            await RefreshHoldsLockAsync(mux, sid);
+            await refresher.Started;
             cts.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
 
@@ -455,11 +457,12 @@ public class VaultTests
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
         var retirement = new RecordingRetirement();
-        var vault = NewVault(mux, new CountingRefresher(TimeSpan.FromMilliseconds(300), rotates: false), retirement: retirement);
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(300), rotates: false);
+        var vault = NewVault(mux, refresher, retirement: retirement);
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Expired());
         var refresh = vault.GetAccessTokenAsync(sid);
-        await RefreshHoldsLockAsync(mux, sid);
+        await refresher.Started;
         await vault.DeleteAsync(sid);
         await Assert.ThrowsAsync<VaultRefreshException>(() => refresh);
         Assert.Null(await vault.GetAsync(sid));
@@ -471,12 +474,13 @@ public class VaultTests
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
         var log = new CapturingLog();
-        var vault = NewVault(mux, new CountingRefresher(TimeSpan.FromMilliseconds(500)), retirement: new RecordingRetirement { Fails = true },
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(500));
+        var vault = NewVault(mux, refresher, retirement: new RecordingRetirement { Fails = true },
             endWait: TimeSpan.FromMilliseconds(50), log: log);
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Expired());
         var refresh = vault.GetAccessTokenAsync(sid);
-        await RefreshHoldsLockAsync(mux, sid);
+        await refresher.Started;
         await vault.EndAsync(sid, _ => Task.CompletedTask);
 
         var ex = await Assert.ThrowsAsync<VaultRefreshException>(() => refresh);

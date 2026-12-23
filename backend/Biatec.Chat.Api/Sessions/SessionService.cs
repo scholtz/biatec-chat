@@ -143,8 +143,24 @@ public interface ISessionService
 }
 
 public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEvidenceRecorder? evidence = null,
-    SessionCreationLimiter? creationLimiter = null, IHttpContextAccessor? http = null) : ISessionService
+    SessionCreationLimiter? creationLimiter = null, IHttpContextAccessor? http = null, ILogger<SessionService>? log = null) : ISessionService
 {
+    private static readonly TimeSpan SignInEvidenceTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Records an evidence entry of a sign-in without letting a key service that hangs hold the callback: until it answers, the browser has
+    /// neither the old session nor the cookie of the new one. An entry that takes longer is given up and logged, like one that fails.
+    /// </summary>
+    internal static async Task WithinSignInLimitAsync(Func<CancellationToken, Task> record, string kind, ILogger? log)
+    {
+        using var limit = new CancellationTokenSource(SignInEvidenceTimeout);
+        try { await record(limit.Token); }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            log?.LogError("Could not record evidence {Kind} of a sign-in in time.", kind);
+        }
+    }
+
     public static string NewToken() => Base64Url(RandomNumberGenerator.GetBytes(SessionPolicy.TokenBytes));
 
     public static Guid IdFromToken(string token) => new(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(token)).AsSpan(0, 16));
@@ -256,7 +272,7 @@ public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEviden
             await db.Conversations.Where(c => c.Id == old.ConversationId && c.EndedAt == null && !db.ChatSessions.Any(s => s.ConversationId == c.Id))
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.EndedAt, now), ct);
         await tx.CommitAsync(ct);
-        if (otherUser) await RecordStartedAsync(next, now, ct);
+        if (otherUser) await WithinSignInLimitAsync(limit => RecordStartedAsync(next, now, limit), EvidenceKinds.SessionStarted, log);
         return new SessionHandle(next, token, false) { Replaced = otherUser ? old : null };
     }
 

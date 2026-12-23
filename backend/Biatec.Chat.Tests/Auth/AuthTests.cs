@@ -530,6 +530,11 @@ public sealed class AuthTests : IAsyncLifetime
             Assert.Equal(s, (await db.ActionSteps.SingleAsync(x => x.PreviewId == id)).Status);
         }
         var cancelled = await db.EvidenceEntries.AsNoTracking().Where(e => e.Kind == "preview_cancelled").ToListAsync();
+        for (var i = 0; i < 100 && cancelled.Count < 2; i++) // recorded after the callback has answered
+        {
+            await Task.Delay(50);
+            cancelled = await db.EvidenceEntries.AsNoTracking().Where(e => e.Kind == "preview_cancelled").ToListAsync();
+        }
         Assert.Equal(2, cancelled.Count);
         Assert.All(cancelled, e => Assert.Equal(conv, e.ConversationId));
         Assert.All(cancelled, e => Assert.Equal("account_switched", System.Text.Json.Nodes.JsonNode.Parse(e.Payload!)!["reason"]!.GetValue<string>()));
@@ -539,6 +544,36 @@ public sealed class AuthTests : IAsyncLifetime
             var r = await SendAsync(HttpMethod.Post, $"/chat/previews/{id}/cancel", b, m => m.Content = JsonContent.Create(new { groupHash = new string('a', 64) }));
             Assert.False(r.IsSuccessStatusCode);
         }
+    }
+
+    /// <summary>A key service that never answers: every evidence entry waits until its caller gives up.</summary>
+    private sealed class HangingRecorder : Biatec.Chat.Core.Evidence.IEvidenceRecorder
+    {
+        public bool Hangs;
+        public Task RecordAsync(Guid conversationId, string kind, System.Text.Json.Nodes.JsonObject payload, CancellationToken ct = default) =>
+            Hangs ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task SignIn_OfAnotherUser_WhileTheKeyServiceHangs_StillCancelsThePreviews_AndDeliversTheCookieSoon()
+    {
+        var recorder = new HangingRecorder();
+        _factory = _factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            s.RemoveAll<Biatec.Chat.Core.Evidence.IEvidenceRecorder>();
+            s.AddSingleton<Biatec.Chat.Core.Evidence.IEvidenceRecorder>(recorder);
+        }));
+        var (a, _) = await SignInAsync(await NewSessionAsync(), "sub-a");
+        var conv = (await SessionOfAsync(a)).ConversationId;
+        for (var i = 0; i < 4; i++) await SeedPreviewAsync(conv, ActionPreviewStatus.Proposed, StepStatus.Pending);
+
+        recorder.Hangs = true;
+        var (b, _) = await SignInAsync(a, "sub-b").WaitAsync(TimeSpan.FromSeconds(20)); // the entries of the four previews alone would take 40
+
+        Assert.Equal("sub-b", (await SessionOfAsync(b)).OidcSub);
+        await using var db = NewContext();
+        Assert.All(await db.ActionPreviews.ToListAsync(), p => Assert.Equal(ActionPreviewStatus.Cancelled, p.Status));
+        Assert.All(await db.ActionSteps.ToListAsync(), s => Assert.Equal(StepStatus.Cancelled, s.Status));
     }
 
     [Fact]
