@@ -157,13 +157,14 @@ public sealed class ConsentOrchestrator(
     }
 
     /// <summary>What the database says now, for a caller that did not end the consent itself. A pure read: it records nothing.</summary>
-    private async Task<ConsentAdvance> StoredAsync(ChatSession session, Guid previewId, CancellationToken ct, bool justPolled = false)
+    /// <param name="settled">The caller did the work itself and is done: nobody else is still settling it, so what is stored is reported at once.</param>
+    private async Task<ConsentAdvance> StoredAsync(ChatSession session, Guid previewId, CancellationToken ct, bool justPolled = false, bool settled = false)
     {
         var (preview, step, request) = await LoadAsync(session, previewId, ct);
-        return Describe(preview, step, request, justPolled);
+        return Describe(preview, step, request, justPolled, settled);
     }
 
-    private ConsentAdvance Describe(ActionPreview preview, ActionStep step, ConsentRequest? request, bool justPolled = false)
+    private ConsentAdvance Describe(ActionPreview preview, ActionStep step, ConsentRequest? request, bool justPolled = false, bool settled = false)
     {
         if (request is null) return new ConsentAdvance(StatusOf(preview.Id, step.Id, ConsentState.NotRequired, null, null), null);
         var state = step.Status switch
@@ -181,10 +182,12 @@ public sealed class ConsentOrchestrator(
             pollAfter = elapsed < interval ? interval - elapsed : TimeSpan.Zero;
         }
         var outcome = ConfirmService.StoredOutcome(preview, step, request.Status);
-        // Submitted is stored BEFORE the group is handed on, so it is not yet an outcome either: the network side may still refuse it.
         // The decided request is not polled again, so its last poll is when the decision arrived.
-        var settling = state != ConsentState.Pending && (outcome is null || step.Status == StepStatus.Submitted)
+        var settling = !settled && state != ConsentState.Pending && (outcome is null || step.Status == StepStatus.Submitted)
             && request.LastPolledAt is { } decided && clock.GetUtcNow() < decided + SettleWait;
+        // Submitted is stored BEFORE the group is handed on, so it is not yet an outcome: the network side may still refuse it. But it is held back
+        // only inside the consent window: the widget looks a last time soon after it, and must then learn of a transaction that may still land.
+        if (step.Status == StepStatus.Submitted && clock.GetUtcNow() >= request.ExpiresAt) settling = false;
         return new ConsentAdvance(StatusOf(preview.Id, step.Id, state, request.BindingCode, request.ExpiresAt), settling ? null : outcome, pollAfter, settling);
     }
 
@@ -229,7 +232,7 @@ public sealed class ConsentOrchestrator(
             catch (PreviewException) { /* the step moved on (cancelled, or already handed to the network): the stored outcome is the answer, not a failure */ }
             catch (Exception endEx) { log.LogError("The approved action could not be ended: {ErrorType}", endEx.GetType().Name); }
             if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
-            if (ended is null) return await StoredAsync(session, previewId, CancellationToken.None);
+            if (ended is null) return await StoredAsync(session, previewId, CancellationToken.None, settled: true);
             result = ended;
         }
         // The approval could not be used and one new round was started (ConfirmService allows exactly one): the consent is pending again, under the new request.

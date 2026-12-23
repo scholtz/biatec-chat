@@ -180,7 +180,8 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
     private sealed class FakeConfirmer : ITransactionConfirmer
     {
         public Task<TxConfirmation> WaitAsync(string network, string txId, ulong lastValid, CancellationToken ct = default) =>
-            Task.FromResult(new TxConfirmation(TxConfirmationState.Confirmed, 4242));
+            Throws ? throw new HttpRequestException("algod down") : Task.FromResult(new TxConfirmation(TxConfirmationState.Confirmed, 4242));
+        public bool Throws;
     }
 
     private sealed class FakeEvidence : IEvidenceLog
@@ -202,6 +203,7 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
     private readonly Account _user = new();
     private readonly MemoryVault _vault = new();
     private readonly FakeMcp _mcp = new();
+    private readonly FakeConfirmer _confirmer = new();
     private readonly FakeEvidence _evidence = new();
     private readonly MockConsentServer _server = new();
     private readonly FakeMetadata _metadata = new();
@@ -276,7 +278,7 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
     }
 
     private ConfirmService NewConfirm(ChatDbContext db) =>
-        new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _wallet, _mcp, new FakeConfirmer(), _evidence, _clock,
+        new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _wallet, _mcp, _confirmer, _evidence, _clock,
             NullLogger<ConfirmService>.Instance);
 
     private ConsentReceiptService NewReceipts() =>
@@ -512,6 +514,43 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
         Assert.True(after.Terminal);
         Assert.Equal("action_failed", after.Result!.ErrorCode);
         Assert.Empty(after.Result.TxIds);
+    }
+
+    // Tracking fails after the group was handed on: the caller that did the work is told so at once, nobody else is settling it.
+    [Fact]
+    public async Task AResumeThatThrowsAfterTheSubmit_ReportsSubmittedWithItsTxIds()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _confirmer.Throws = true;
+        _server.State = "approved";
+        var r = await AdvanceAsync(b.PreviewId);
+        Assert.Single(_mcp.Submits);
+        Assert.True(r.Terminal);
+        Assert.Equal(ConfirmOutcome.Submitted, r.Result!.Outcome);
+        Assert.Equal(b.Group.TxIds, r.Result.TxIds);
+        Assert.Equal(StepStatus.Submitted, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "consent_expired");
+    }
+
+    // The widget asks a last time 10 seconds after the consent window: a transaction that may still land is never held back from that poll.
+    [Fact]
+    public async Task ALateApprovalLeftSubmitted_IsReportedToTheLastPollAfterTheWindow()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        var end = (await LoadAsync(b.PreviewId)).Consent.ExpiresAt;
+        _clock.Now = end.AddSeconds(-30);
+        _confirmer.Throws = true;
+        _server.State = "approved";
+        await AdvanceAsync(b.PreviewId, afterSeconds: 0);
+
+        Assert.False((await AdvanceAsync(b.PreviewId, afterSeconds: 10)).Terminal); // another follower, inside the window: still being settled
+        _clock.Now = end.AddSeconds(10);
+        var last = await AdvanceAsync(b.PreviewId, afterSeconds: 0);
+        Assert.True(last.Terminal);
+        Assert.Equal(ConfirmOutcome.Submitted, last.Result!.Outcome);
+        Assert.Equal(b.Group.TxIds, last.Result.TxIds);
     }
 
     // The denial is claimed first and its receipt fetched before the step ends: a follower in between waits for the result, but not for ever.
