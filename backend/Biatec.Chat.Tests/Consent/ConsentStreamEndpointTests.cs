@@ -117,10 +117,9 @@ public sealed class ConsentStreamEndpointTests : IAsyncLifetime
         return r;
     }
 
-    /// <summary>Opens the stream of a consent that is waiting for the phone, applies the change after the first status, and returns the rest of the stream.</summary>
-    private async Task<string> StreamAsync(Func<ChatDbContext, Task> change)
+    /// <summary>A signed-in session whose preview is waiting for the phone.</summary>
+    private async Task<(string Cookie, Guid PreviewId)> SeedAsync(HttpClient client)
     {
-        using var client = _factory.CreateClient();
         var opened = await client.SendAsync(Req(HttpMethod.Get, "/session", null));
         var cookie = opened.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith(SessionPolicy.CookieName + "="))[(SessionPolicy.CookieName.Length + 1)..].Split(';')[0];
         var sessionId = SessionService.IdFromToken(cookie);
@@ -136,15 +135,65 @@ public sealed class ConsentStreamEndpointTests : IAsyncLifetime
             db.ConsentRequests.Add(new ConsentRequest { Id = Guid.NewGuid(), StepId = step.Id, SubjectHash = step.SubjectHash, AuthReqId = "ar_1", BindingCode = "482193", ExpiresAt = exp, Status = ConsentStatus.Pending, PollIntervalSeconds = 1 });
             await db.SaveChangesAsync();
         }
+        return (cookie, previewId);
+    }
+
+    /// <summary>Opens the stream of a consent that is waiting for the phone, applies the change after the first status, and returns the rest of the stream.</summary>
+    private async Task<string> StreamAsync(Func<ChatDbContext, Task> change)
+    {
+        using var client = _factory.CreateClient();
+        var (cookie, previewId) = await SeedAsync(client);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20)); // the stream must end by itself well before this
         using var res = await client.SendAsync(Req(HttpMethod.Post, $"/chat/previews/{previewId}/consent/stream", cookie), HttpCompletionOption.ResponseHeadersRead, cts.Token);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(cts.Token));
         Assert.Equal("event: consent_status", await reader.ReadLineAsync(cts.Token));
-        Assert.Contains("482193", await reader.ReadLineAsync(cts.Token));
+        var first = await reader.ReadLineAsync(cts.Token);
+        Assert.Contains("482193", first);
+        Assert.Contains("\"state\":\"Pending\"", first);
         await using (var db = NewContext()) await change(db);
         return await reader.ReadToEndAsync(cts.Token);
+    }
+
+    // BCHAT-060: what the widget reads after it lost the answer to its confirm. Without the hash the endpoint answers as before.
+    [Fact]
+    public async Task Reconcile_WithTheGroupHash_AnswersForAnyStateOfTheStep()
+    {
+        using var client = _factory.CreateClient();
+        var (cookie, previewId) = await SeedAsync(client);
+        async Task<(HttpStatusCode Code, string Body)> ReconcileAsync(object? body)
+        {
+            var req = Req(HttpMethod.Post, $"/chat/previews/{previewId}/reconcile", cookie);
+            req.Content = body is null ? null : JsonContent.Create(body);
+            using var res = await client.SendAsync(req);
+            return (res.StatusCode, await res.Content.ReadAsStringAsync());
+        }
+        var hash = new { groupHash = new string('a', 64) };
+
+        var (code, text) = await ReconcileAsync(hash);
+        Assert.Equal(HttpStatusCode.Accepted, code);
+        Assert.Contains("\"status\":\"consent_pending\"", text);
+        Assert.Contains("\"state\":\"Pending\"", text); // spelled as in the contract: the widget drops any other
+        Assert.Contains("482193", text);
+
+        await using (var db = NewContext())
+        {
+            await db.ConsentRequests.ExecuteDeleteAsync();
+            await db.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Pending));
+        }
+        (code, text) = await ReconcileAsync(hash); // confirmed and being signed right now
+        Assert.Equal(HttpStatusCode.Accepted, code);
+        Assert.Contains("\"status\":\"in_progress\"", text);
+
+        await using (var db = NewContext()) await db.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.Proposed));
+        (code, text) = await ReconcileAsync(hash);
+        Assert.Equal(HttpStatusCode.OK, code);
+        Assert.Contains("\"status\":\"awaiting_confirmation\"", text);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await ReconcileAsync(new { groupHash = new string('b', 64) })).Code);
+        Assert.Equal(HttpStatusCode.Conflict, (await ReconcileAsync(new { })).Code);
+        Assert.Equal(HttpStatusCode.Conflict, (await ReconcileAsync(null)).Code);
     }
 
     // BCHAT-057
@@ -165,7 +214,7 @@ public sealed class ConsentStreamEndpointTests : IAsyncLifetime
             await db.ConsentRequests.ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentStatus.Approved).SetProperty(c => c.LastPolledAt, DateTimeOffset.UtcNow.AddMinutes(-10)));
             await db.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Signed));
         });
-        Assert.Contains("\"state\":\"approved\"", rest, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"state\":\"Approved\"", rest);
         Assert.DoesNotContain("confirm_result", rest);
         Assert.DoesNotContain("event: error", rest);
     }

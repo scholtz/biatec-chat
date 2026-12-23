@@ -34,6 +34,10 @@ public enum ConfirmOutcome
     Failed,
     /// <summary>The user set the agent to analyze only or paused it; nothing was touched and the preview stays valid.</summary>
     AgentRestricted,
+    /// <summary>Only from reconcile: the step still waits for the user's Confirm, so nothing of it was submitted.</summary>
+    AwaitingConfirmation,
+    /// <summary>Only from reconcile: a confirm or an approval is being worked on, and nobody knows yet how it ends.</summary>
+    InProgress,
 }
 
 public sealed record ConfirmResult(
@@ -508,15 +512,50 @@ public sealed class ConfirmService(
     /// Lazy reconciliation: a step left Submitted (the wait timed out, or the submit outcome was unknown) is checked
     /// on chain again; it moves to Landed with an <c>action_receipt</c>, or to Failed if the network rejected it.
     /// </summary>
-    public async Task<ConfirmResult> ReconcileAsync(ChatSession session, Guid previewId, CancellationToken ct)
+    /// <param name="groupHash">
+    /// The step asked about, for a caller that lost the answer to its confirm or consent (BCHAT-059, BCHAT-060): whatever became of that step is
+    /// reported, also when it was never confirmed, still waits for the phone or has ended. Without it only a submitted or completed preview has an answer.
+    /// </param>
+    public async Task<ConfirmResult> ReconcileAsync(ChatSession session, Guid previewId, CancellationToken ct, string? groupHash = null)
     {
         var snap = await previews.GetAsync(session.ConversationId, previewId, session.AbsoluteExpiresAt, ct);
+        if (!string.IsNullOrWhiteSpace(groupHash))
+        {
+            var wanted = groupHash.Trim().ToLowerInvariant();
+            var asked = snap.Steps.FirstOrDefault(s => string.Equals(s.SubjectHash, wanted, StringComparison.Ordinal))
+                ?? throw new PreviewException(PreviewError.HashMismatch, "The hash is not the hash of a step of this preview.");
+            return asked.Status == StepStatus.Submitted && asked.TxIds.Length > 0
+                ? await TrackAsync(session, snap.Preview, asked, asked.TxIds, false, ct)
+                : await StateOfStepAsync(snap.Preview, asked, ct);
+        }
         var step = snap.Steps.FirstOrDefault(s => s.Status == StepStatus.Submitted && s.TxIds.Length > 0);
         if (step is null)
             return snap.Preview.Status == ActionPreviewStatus.Completed
                 ? new ConfirmResult(ConfirmOutcome.Landed, "The transaction is confirmed on chain.", snap.Steps.SelectMany(s => s.TxIds).ToArray())
                 : throw new PreviewException(PreviewError.InvalidState, "The preview has no submitted step to reconcile.");
         return await TrackAsync(session, snap.Preview, step, step.TxIds, false, ct);
+    }
+
+    /// <summary>What is stored on a step that is not waiting for the chain. A pure read.</summary>
+    private async Task<ConfirmResult> StateOfStepAsync(ActionPreview preview, ActionStep step, CancellationToken ct)
+    {
+        var request = await db.ConsentRequests.AsNoTracking().Where(c => c.StepId == step.Id)
+            .OrderByDescending(c => c.Status == Biatec.Chat.Core.Data.ConsentStatus.Pending).ThenByDescending(c => c.ExpiresAt).FirstOrDefaultAsync(ct);
+        return step.Status switch
+        {
+            StepStatus.Pending when preview.Status == ActionPreviewStatus.Proposed =>
+                new ConfirmResult(ConfirmOutcome.AwaitingConfirmation, "The action still waits for your confirmation. Nothing was submitted.", []),
+            // Lost with the answer to the confirm: the phone is asking, and without this the user never sees the binding code.
+            StepStatus.AwaitingConsent when request is { Status: Biatec.Chat.Core.Data.ConsentStatus.Pending } =>
+                new ConfirmResult(ConfirmOutcome.ConsentPending, "Waiting for approval on your phone.", [], Consent: new Contracts.ConsentStatus
+                {
+                    PreviewId = preview.Id.ToString(), StepId = step.Id.ToString(), State = ConsentState.Pending,
+                    BindingCode = request.BindingCode, ExpiresAt = request.ExpiresAt,
+                }),
+            StepStatus.Expired when request is null =>
+                new ConfirmResult(ConfirmOutcome.Failed, "The preview expired. Nothing was submitted; it must be rebuilt.", [], ErrorCode: "preview_expired"),
+            _ => StoredOutcome(preview, step, request?.Status ?? Biatec.Chat.Core.Data.ConsentStatus.Cancelled),
+        } ?? new ConfirmResult(ConfirmOutcome.InProgress, "The action is still being worked on, so its outcome is not known yet. Check again shortly.", []);
     }
 
     /// <summary>
@@ -766,6 +805,9 @@ public sealed class ConfirmService(
                 await RecordAsync(session, "submission_failed", new JsonObject { ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = "expired" }, ct);
                 return new ConfirmResult(ConfirmOutcome.Failed, "The transaction did not land before it expired. Nothing moved; the preview must be rebuilt.", txIds, ErrorCode: "expired");
             case TxConfirmationState.Confirmed:
+                // The confirm and a reconcile often follow the same step at the same time: the receipt is recorded once.
+                if (await db.ActionSteps.AsNoTracking().AnyAsync(s => s.Id == step.Id && s.Status == StepStatus.Confirmed, ct))
+                    return await SettledElsewhereAsync(preview, step, txIds);
                 await previews.MarkStepLandedAsync(session.ConversationId, preview.Id, step.Seq, txIds, IsFinalStep(preview, step), ct);
                 await NotifyLandedAsync(session, preview, step, tracked);
                 await RecordAsync(session, "action_receipt", new JsonObject

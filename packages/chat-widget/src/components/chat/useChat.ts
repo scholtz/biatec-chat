@@ -1,5 +1,5 @@
 import { reactive, ref, computed, onBeforeUnmount } from "vue";
-import type { ActionPreview, ChatEvent, ConsentStatus, DataCardEvent, SafeCard, SessionState, SessionTier, Suggestion } from "@biatec/chat-protocol";
+import type { ActionPreview, ActionStep, ChatEvent, ConsentStatus, DataCardEvent, SafeCard, SessionState, SessionTier, Suggestion } from "@biatec/chat-protocol";
 import { t } from "../../i18n";
 import { SESSION_EXPIRED, TransportError, type TransportManager } from "../../transport";
 import type { AuthClient } from "./auth";
@@ -87,6 +87,27 @@ function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Resolves when the tab is visible, or as soon as `signal` aborts. */
+function untilVisible(signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted || typeof document === "undefined" || document.visibilityState !== "hidden") return resolve();
+    const done = () => {
+      if (!signal.aborted && document.visibilityState === "hidden") return;
+      document.removeEventListener("visibilitychange", done);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", done);
+    signal.addEventListener("abort", done);
+  });
+}
+
+/**
+ * Pauses before each question about an outcome that is not known (or only "submitted"). The backend itself waits up to 20 seconds for the chain in
+ * each answer. After the last one the user can still ask with "Check again".
+ */
+const OUTCOME_CHECK_MS = [0, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
+
 // Following a phone approval (T-237).
 /** The stream is retried this often while the single-poll fallback is running. */
 const STREAM_RETRY_MS = 60_000;
@@ -112,6 +133,11 @@ const CODE_TEXT: Record<string, string> = {
   unproven_client_blocked: "consent.unprovenClientBlocked",
   consent_unsupported: "consent.consentUnsupported",
   too_many_pending: "consent.tooManyPending",
+  action_cancelled: "consent.actionCancelled",
+  action_failed: "consent.actionFailed",
+  expired: "chat.previewNotLanded",
+  network_rejected: "chat.previewNetworkRejected",
+  submit_failed: "chat.previewSubmitFailed",
 };
 const codeText = (code: string | null | undefined): string | null => (code && Object.prototype.hasOwnProperty.call(CODE_TEXT, code) ? t(CODE_TEXT[code]!) : null);
 /** Preview statuses after which nothing is pending any more. */
@@ -136,8 +162,23 @@ const REPLY_ERRORS = new Map([
   ["reply_incomplete", "chat.replyIncomplete"],
   ["model_unavailable", "chat.errorGeneric"],
 ]);
-/** Confirm outcomes that say nothing is wrong with the action itself: the card stays confirmable. */
-const RECOVERABLE = ["sign_in_required", "sign_in_unavailable", "agent_paused", "agent_analyze_only"];
+/**
+ * Outcomes that, at the end of a consent, ended the action although nothing is wrong with it: the backend cancelled the step, so a Confirm would only be
+ * refused. (From the confirm call itself the same outcomes leave the card confirmable.)
+ */
+const STOPPED_AFTER_CONSENT: Record<string, string> = {
+  sign_in_required: "consent.sessionEnded",
+  agent_paused: "consent.agentPaused",
+  agent_analyze_only: "consent.agentAnalyzeOnly",
+};
+/** Failures the backend stored that are an end without a failure: the card's status for them. */
+const ENDED_AS: Record<string, "Cancelled" | "Expired"> = {
+  action_cancelled: "Cancelled",
+  consent_denied: "Cancelled",
+  consent_expired: "Expired",
+  preview_expired: "Expired",
+  receipt_invalid: "Expired",
+};
 const jitter = (ms: number): number => ms + Math.random() * ms * 0.2;
 /** The binding code is shown only while the consent is pending; it is dropped from memory the moment it ends. */
 const noCodeUnlessPending = (c: ConsentStatus): ConsentStatus => (c.state === "Pending" ? c : { ...c, bindingCode: null });
@@ -214,8 +255,9 @@ export function useChat(svc: ChatServices) {
       reply.streaming = false;
       busy.value = false;
       if (abort === ctl) abort = null;
-      if (gen === generation) announce(reply.error ?? (reply.text || reply.signIn?.description || safeSummary(reply) || dataSummary(reply) || previewSummary(reply)));
-
+      // A reply that was cut off has both: the user hears what was said, then why it stopped.
+      const said = reply.text || reply.signIn?.description || safeSummary(reply) || dataSummary(reply) || previewSummary(reply);
+      if (gen === generation) announce([said, reply.error].filter(Boolean).join(" "));
     }
   }
 
@@ -321,7 +363,9 @@ export function useChat(svc: ChatServices) {
     if (existing) {
       const before = existing.preview.status;
       existing.preview = preview;
-      if (preview.status !== "AwaitingConfirmation") existing.note = "";
+      stopOutcomeCheck(preview.previewId);
+      if (preview.status !== "AwaitingConfirmation" || existing.unknown) existing.note = "";
+      existing.unknown = null; // the backend said where the action stands
       syncKeepalive(existing);
       // A card the backend says is awaiting the phone (a reload, a restored session): one poll, then the stream. A consent
       // this widget ended on its own clock does not stand against it: the poll asks the backend what really happened.
@@ -332,6 +376,7 @@ export function useChat(svc: ChatServices) {
         // The card moved on (settled, cancelled, expired, back to confirmable): nothing is left to follow.
         stopFollower(preview.previewId);
         if (ENDED_PREVIEW.includes(preview.status)) consentState.delete(preview.previewId);
+        followSubmitted(existing);
         if (preview.status === "AwaitingConfirmation" && svc.consent) {
           // Asked once, but again when the card comes back with another value (the old answer was for the old one).
           const s = stateOf(preview.previewId);
@@ -359,9 +404,11 @@ export function useChat(svc: ChatServices) {
       if (fresh.consent && consentEnded(fresh.consent)) finishConsent(fresh, fresh.consent, null);
       else followConsent(preview.previewId, true);
     } else if (preview.status === "AwaitingConfirmation") void loadPrediction(preview.previewId);
+    else followSubmitted(fresh);
   }
 
   function isPending(e: PreviewEntry): boolean {
+    if (e.unknown) return false; // nothing here waits for the user, and it may never be known
     return e.submitting || PENDING_STATUSES.includes(e.preview.status) || e.consent?.state === "Pending";
   }
   function syncKeepalive(e: PreviewEntry): void {
@@ -386,26 +433,27 @@ export function useChat(svc: ChatServices) {
     e.preview = { ...e.preview, steps, status };
   }
 
+  /** Changes the step with this group hash only. */
+  function changeStep(e: PreviewEntry, groupHash: string, change: Partial<ActionStep>): void {
+    const at = e.preview.steps.findIndex((s) => s.groupHash === groupHash);
+    e.preview = { ...e.preview, steps: e.preview.steps.map((s, i) => (i === at ? { ...s, ...change } : s)) };
+  }
+
   /**
    * A confirm settles only the step whose group hash was sent, and the txIds belong to that step. The preview turns
    * into a receipt only when no step is still waiting for the user; otherwise the card stays open for the next step.
    */
   function settleStep(e: PreviewEntry, groupHash: string, status: ActionPreview["status"], txIds: string[]): void {
-    let hit = false;
-    const steps = e.preview.steps.map((s) => {
-      if (hit || s.groupHash !== groupHash) return s;
-      hit = true;
-      return { ...s, status, transactionId: txIds[0] ?? s.transactionId };
-    });
-    const stillOpen = steps.some((s) => OPEN_STEP_STATUSES.includes(s.status));
-    e.preview = { ...e.preview, steps, status: stillOpen ? "AwaitingConfirmation" : status };
+    changeStep(e, groupHash, { status, ...(txIds[0] ? { transactionId: txIds[0] } : {}) });
+    const stillOpen = e.preview.steps.some((s) => OPEN_STEP_STATUSES.includes(s.status));
+    e.preview = { ...e.preview, status: stillOpen ? "AwaitingConfirmation" : status };
     if (stillOpen) refreshPrediction(e); // the one made for the whole action no longer applies
   }
 
   /** Confirm posts the group hash the card showed; every ConfirmResponse.status has its own outcome. */
   async function confirmPreview(previewId: string, retried = false): Promise<void> {
     const entry = findPreview(previewId);
-    if (!entry || entry.submitting || !svc.previews) return;
+    if (!entry || entry.submitting || entry.unknown || !svc.previews) return;
     const hash = decisionHash(entry.preview);
     entry.submitting = true;
     entry.note = "";
@@ -413,15 +461,15 @@ export function useChat(svc: ChatServices) {
     syncKeepalive(entry);
     let elevate = false;
     try {
-      let r;
-      try {
-        r = await svc.previews.confirm(previewId, hash);
-      } catch {
-        entry.note = t("chat.previewConfirmFailed");
+      resetRounds(previewId);
+      const r = await svc.previews.confirm(previewId, hash).catch(() => null);
+      // No answer, or one that cannot tell (a proxy's error page): the action may have been signed and submitted (BCHAT-060). A preview that is no
+      // longer awaiting confirmation was confirmed or ended elsewhere (another tab, an answer that was lost earlier): ask what became of it too.
+      if (!r || r.status === "unknown" || r.status === "error:InvalidState") {
+        if (findPreview(previewId) === entry) markUnknown(entry, hash, t("chat.previewOutcomeUnknown"));
         return;
       }
       svc.onConfirmResponse?.(r.raw);
-      resetRounds(previewId);
       elevate = settleResult(entry, previewId, hash, r, retried);
       // consent_pending with a consent that has already ended: there is nothing to follow, the card closes now.
       if (entry.preview.status === "AwaitingApproval" && entry.consent && consentEnded(entry.consent)) finishConsent(entry, entry.consent, null);
@@ -446,6 +494,7 @@ export function useChat(svc: ChatServices) {
       case "submitted":
         settleStep(entry, hash, "Submitted", r.txIds);
         svc.onConfirmed?.(previewId);
+        watchOutcome(previewId, hash, 1);
         break;
       case "consent_pending":
         entry.consent = r.consent ? noCodeUnlessPending(r.consent) : entry.consent;
@@ -469,10 +518,166 @@ export function useChat(svc: ChatServices) {
       case "agent_paused":
       case "agent_analyze_only":
         break; // shown through core.agent.reportRefusal with Resume / Change mode
+      case "refused":
+        entry.note = r.message || t("chat.previewConfirmFailed");
+        break;
       default:
         entry.note = codeText(r.errorCode) ?? (r.message || t("chat.previewFailed"));
     }
     return false;
+  }
+
+  // ---- Outcomes that are not known (BCHAT-059, BCHAT-060) ----
+  /** The running question about an outcome, per preview; aborting it stops its request and its timer. */
+  const outcomeChecks = new Map<string, AbortController>();
+
+  /** The step whose outcome is still open: the one the widget lost track of, else the one that was submitted and not seen on chain. */
+  function openOutcome(e: PreviewEntry): string | null {
+    return e.unknown ?? e.preview.steps.find((s) => s.status === "Submitted")?.groupHash ?? null;
+  }
+
+  /** It is not known whether the step was signed or landed: the card says so, offers no Confirm, and the backend is asked. */
+  function markUnknown(entry: PreviewEntry, hash: string, note: string, ask = true): void {
+    entry.consent = null;
+    changeStep(entry, hash, { status: "Signing" });
+    entry.preview = { ...entry.preview, status: "Signing" };
+    entry.unknown = hash;
+    entry.note = note;
+    syncKeepalive(entry);
+    if (ask) watchOutcome(entry.preview.previewId, hash);
+  }
+
+  function stopOutcomeCheck(previewId: string): void {
+    outcomeChecks.get(previewId)?.abort();
+    outcomeChecks.delete(previewId);
+    const entry = findPreview(previewId);
+    if (entry) entry.checking = false;
+  }
+
+  function stopOutcomeChecks(): void {
+    for (const ctl of outcomeChecks.values()) ctl.abort();
+    outcomeChecks.clear();
+  }
+
+  function followSubmitted(entry: PreviewEntry): void {
+    const hash = openOutcome(entry);
+    if (hash) watchOutcome(entry.preview.previewId, hash, 1);
+  }
+
+  /** Asks the backend what became of the step until it knows, a few times with growing pauses. `from` skips the first pauses. */
+  function watchOutcome(previewId: string, hash: string, from = 0): void {
+    const previews = svc.previews;
+    if (!previews?.reconcile || disposed) return;
+    stopOutcomeCheck(previewId);
+    const ctl = new AbortController();
+    outcomeChecks.set(previewId, ctl);
+    const open = (): PreviewEntry | null => {
+      const entry = ctl.signal.aborted || disposed ? undefined : findPreview(previewId);
+      return entry && openOutcome(entry) === hash ? entry : null;
+    };
+    const run = async (): Promise<void> => {
+      for (const ms of OUTCOME_CHECK_MS.slice(from)) {
+        await sleepUnlessAborted(jitter(ms), ctl.signal);
+        await untilVisible(ctl.signal);
+        const entry = open();
+        if (!entry) return;
+        entry.checking = true;
+        const r = await previews.reconcile!(previewId, hash, ctl.signal).catch(() => null);
+        const now = open();
+        if (!now) return;
+        now.checking = false;
+        if (r && takeOutcome(now, hash, r)) return;
+      }
+    };
+    void run()
+      .catch(() => {
+        /* a subscriber threw while an answer was applied: the card already shows it */
+      })
+      .finally(() => {
+        if (outcomeChecks.get(previewId) === ctl) stopOutcomeCheck(previewId);
+      });
+  }
+
+  /** The card's "Check again". */
+  function checkPreview(previewId: string): void {
+    const entry = findPreview(previewId);
+    const hash = entry && !entry.checking ? openOutcome(entry) : null;
+    if (!hash) return;
+    resetRounds(previewId);
+    watchOutcome(previewId, hash);
+  }
+
+  /** One answer about an outcome that was not known. True when there is nothing more to ask; false leaves the card as it is. */
+  function takeOutcome(entry: PreviewEntry, hash: string, r: ConfirmResult): boolean {
+    const previewId = entry.preview.previewId;
+    const lost = entry.unknown === hash;
+    if (r.status === "sign_in_required") {
+      if (!lost) return true;
+      entry.needsSignIn = true;
+      entry.note = t("consent.sessionLost");
+      return true;
+    }
+    if (lost && entry.needsSignIn) {
+      entry.needsSignIn = false;
+      entry.note = t("chat.previewOutcomeUnknown");
+    }
+    /** The outcome is known: the card leaves the unknown state. */
+    const known = (): void => {
+      entry.unknown = null;
+      entry.note = "";
+    };
+    const done = (): true => {
+      syncKeepalive(entry);
+      svc.onEvent?.({ type: "preview_card", preview: entry.preview });
+      return true;
+    };
+    switch (r.status) {
+      case "submitted":
+        if (!lost) return false; // not on chain yet: ask again
+        known();
+        settleResult(entry, previewId, hash, r); // starts asking anew for the submitted transaction
+        return done();
+      case "landed":
+        // An earlier step of an action whose next step the user is already deciding on: only that step changes.
+        if (!lost && entry.preview.status !== "Submitted") {
+          changeStep(entry, hash, { status: "Completed" });
+          return true;
+        }
+        if (lost) known();
+        settleResult(entry, previewId, hash, r);
+        return done();
+      case "consent_pending":
+        // The confirm did arrive, and the phone is asking: show the code and follow the approval. Counted as a round, so it ends.
+        if (!lost || r.consent?.state !== "Pending") return !lost;
+        known();
+        entry.consent = r.consent;
+        changeStep(entry, hash, { status: "AwaitingApproval" });
+        entry.preview = { ...entry.preview, status: "AwaitingApproval" };
+        svc.onConfirmed?.(previewId);
+        syncKeepalive(entry);
+        followConsent(previewId, false, true);
+        return true;
+      case "awaiting_confirmation":
+        if (!lost) return true;
+        known();
+        changeStep(entry, hash, { status: "AwaitingConfirmation" });
+        returnToConfirmable(entry, t("chat.previewNotConfirmed"));
+        return true;
+      case "failed": {
+        const code = r.errorCode ?? "";
+        const to = ENDED_AS[code] ?? "Failed";
+        const earlierSigned = entry.preview.steps.some((s) => s.groupHash !== hash && (s.status === "Completed" || s.status === "Submitted"));
+        const why = code === "consent_denied" ? (earlierSigned ? "consent.partial" : "consent.denied") : code === "consent_expired" ? (earlierSigned ? "consent.partial" : "consent.timedOut") : null;
+        entry.unknown = null;
+        changeStep(entry, hash, { status: to, ...(r.txIds[0] ? { transactionId: r.txIds[0] } : {}) });
+        cancelOpenSteps(entry, to);
+        entry.note = why ? t(why) : (codeText(code) ?? (r.message || t("chat.previewFailed")));
+        return done();
+      }
+      default:
+        // in_progress or an answer that cannot tell: ask again. A typed refusal (the preview is gone) will not change.
+        return r.status.startsWith("error:") && r.status !== "error:InvalidState";
+    }
   }
 
   /** Runs the elevate popup for the scope, then retries the confirm once. Also the card's Authorize button. */
@@ -623,7 +828,7 @@ export function useChat(svc: ChatServices) {
   }
 
   /** Everything that follows a consent that ended without a signature: the card stops waiting and says why. */
-  function closeWithoutSignature(entry: PreviewEntry, to: "Cancelled" | "Expired" | "Failed", note: string, keepNote = false): void {
+  function closeWithoutSignature(entry: PreviewEntry, to: "Cancelled" | "Expired" | "Failed", note: string, keepNote = false, byUser = true): void {
     // A multi-step action whose earlier steps already landed must not be told "nothing was signed". The plain "not approved"
     // case says so for the step; a note that names its own reason or makes no claim (`keepNote`) is kept as it is.
     const earlierSigned = entry.preview.steps.some((s) => s.status === "Completed" || s.status === "Submitted");
@@ -631,7 +836,7 @@ export function useChat(svc: ChatServices) {
     entry.note = earlierSigned && !keepNote ? t("consent.partial") : note;
     syncKeepalive(entry);
     // Denied on the phone is the user's own action: Activity records it as theirs, before the card's change is logged.
-    if (to === "Cancelled" && !earlierSigned) svc.onCancelled?.(entry.preview.previewId);
+    if (to === "Cancelled" && byUser && !earlierSigned) svc.onCancelled?.(entry.preview.previewId);
     // With earlier steps signed the preview's status is theirs ("Completed"): that is not an event of this close.
     if (!earlierSigned) svc.onEvent?.({ type: "preview_card", preview: entry.preview });
   }
@@ -646,17 +851,25 @@ export function useChat(svc: ChatServices) {
     svc.onEvent?.({ type: "preview_card", preview: entry.preview });
   }
 
-  /** The consent can no longer be followed and what became of it is not known: the card stops waiting and makes no claim about signing. */
-  function abandonConsent(entry: PreviewEntry, to: "Expired" | "Failed" = "Expired"): void {
-    entry.consent = null;
-    closeWithoutSignature(entry, to, t("consent.lost"), true);
+  /** The group hash of the step a consent is about. */
+  function consentHash(entry: PreviewEntry, stepId = entry.consent?.stepId): string {
+    return entry.preview.steps.find((s) => s.stepId === stepId)?.groupHash ?? decisionHash(entry.preview);
+  }
+
+  /**
+   * The consent can no longer be followed and what became of it is not known: the card stops waiting and makes no claim about signing (BCHAT-059).
+   * `ask: false` is for a backend that keeps answering with a consent that cannot be followed: only the user's own check asks it again.
+   */
+  function abandonConsent(entry: PreviewEntry, ask = true): void {
+    markUnknown(entry, consentHash(entry), t("consent.lost"), ask);
   }
 
   /** The consent ended: apply the backend's outcome (or the bare consent state when no outcome came with it). */
   function finishConsent(entry: PreviewEntry, consent: ConsentStatus, result: ConfirmResult | null): void {
+    if (result?.status === "unknown") return abandonConsent(entry); // an outcome that cannot be read is not a failure
     if (result) {
       svc.onConfirmResponse?.(result.raw);
-      const hash = entry.preview.steps.find((s) => s.stepId === consent.stepId)?.groupHash ?? decisionHash(entry.preview);
+      const hash = consentHash(entry, consent.stepId);
       const elevate = settleResult(entry, entry.preview.previewId, hash, result, false);
       svc.onEvent?.({ type: "preview_card", preview: entry.preview });
       // The approval could not be used because signing needs one more permission: ask for it, then confirm again.
@@ -664,16 +877,23 @@ export function useChat(svc: ChatServices) {
       // A new round of consent (the approval could not be used): the follower goes on with the new one.
       if (result.status === "consent_pending") {
         // The new round must bring a pending consent of its own; without one the card would wait for nothing.
-        if (result.consent?.state !== "Pending") abandonConsent(entry);
+        if (result.consent?.state !== "Pending") abandonConsent(entry, false);
         return;
       }
       // The outcome moved the card on (landed, submitted, a scope to elevate): nothing more to do.
       if (entry.preview.status !== "AwaitingApproval") return;
-      // Not a failure of the action: sign-in lost, or the agent paused. The card goes back to where Confirm would leave it.
-      if (RECOVERABLE.includes(result.status)) {
+      // Biatec OIDC was out of reach after the approval: the backend put the preview back to awaiting confirmation.
+      if (result.status === "sign_in_unavailable") {
         returnToConfirmable(entry);
         return;
       }
+      const stopped = STOPPED_AFTER_CONSENT[result.status];
+      if (stopped) {
+        closeWithoutSignature(entry, "Cancelled", t(stopped), true, false);
+        return;
+      }
+      // Cancelled here or in another tab, not on the phone: the card must not say it was rejected there.
+      if (result.errorCode === "action_cancelled") entry.consent = null;
     }
     // Nothing was signed: the card leaves the waiting state, with the reason.
     const known = codeText(result?.errorCode);
@@ -694,9 +914,9 @@ export function useChat(svc: ChatServices) {
   /** The backend says this consent cannot be followed (sign-in gone, preview or consent not there any more). */
   function lostConsent(entry: PreviewEntry, status: number): void {
     if (status === 401) {
-      // Same as a confirm that answers sign_in_required: the card goes back to where Confirm would leave it.
+      // The step still waits for the phone, or was signed just before the session ended: a Confirm would be refused, and the outcome is not known here.
+      markUnknown(entry, consentHash(entry), t("consent.sessionLost"), false);
       entry.needsSignIn = true;
-      returnToConfirmable(entry, t("chat.previewSignInRequired"));
       return;
     }
     abandonConsent(entry);
@@ -717,7 +937,7 @@ export function useChat(svc: ChatServices) {
     if (newRound) {
       if (s.rounds + 1 > MAX_CONSENT_ROUNDS) {
         // The backend keeps asking again: stop following and say so, rather than leave the card waiting for nothing.
-        abandonConsent(entry);
+        abandonConsent(entry, false);
         return;
       }
       s.rounds++;
@@ -732,7 +952,7 @@ export function useChat(svc: ChatServices) {
         const stuck = findPreview(previewId);
         if (!stuck || disposed || ctl.signal.aborted || !isWaitingForPhone(stuck)) return;
         try {
-          abandonConsent(stuck, "Failed");
+          abandonConsent(stuck);
         } catch {
           /* nothing more can be done for this card */
         }
@@ -743,7 +963,7 @@ export function useChat(svc: ChatServices) {
         if (runningFollowers() === 0) watchVisibility(false);
         // A card that has left the consent states keeps no record: nothing more will be followed or predicted for it.
         const left = findPreview(previewId);
-        if (mine && !mine.follower && left && !OPEN_STEP_STATUSES.includes(left.preview.status)) consentState.delete(previewId);
+        if (mine && !mine.follower && left && !left.unknown && !OPEN_STEP_STATUSES.includes(left.preview.status)) consentState.delete(previewId);
         // The outcome was a new round of consent: follow that one too.
         const again = findPreview(previewId);
         if (!ctl.signal.aborted && !disposed && again && isWaitingForPhone(again)) followConsent(previewId, false, true);
@@ -816,8 +1036,8 @@ export function useChat(svc: ChatServices) {
 
     const timeOutIfWaiting = (entry: PreviewEntry): true => {
       if (entry.consent?.state === "Approved" || entry.consent?.state === "NotRequired") {
-        // Approved (or never needed), but the outcome never reached this tab: do not claim a time-out that did not happen.
-        abandonConsent(entry, "Failed");
+        // Approved (or never needed), but the outcome never reached this tab, or this clock runs ahead of the server's: it may still land.
+        abandonConsent(entry);
       } else timeOut(entry);
       return true;
     };
@@ -1122,6 +1342,7 @@ export function useChat(svc: ChatServices) {
     abort = null;
     messages.splice(0, messages.length);
     stopAllFollowers();
+    stopOutcomeChecks();
     for (const reason of held) svc.keepalive?.release(reason);
     held.clear();
     announcement.value = "";
@@ -1132,9 +1353,10 @@ export function useChat(svc: ChatServices) {
     disposed = true;
     abort?.abort();
     stopAllFollowers();
+    stopOutcomeChecks();
     for (const reason of held) svc.keepalive?.release(reason);
     held.clear();
   });
 
-  return { confirmPreview, authorizePreview, cancelPreview, messages, session, tier, busy, phase, announcement, start, send, signIn, cancelSignIn, signOut, refreshSession, resetConversation };
+  return { confirmPreview, authorizePreview, cancelPreview, checkPreview, messages, session, tier, busy, phase, announcement, start, send, signIn, cancelSignIn, signOut, refreshSession, resetConversation };
 }

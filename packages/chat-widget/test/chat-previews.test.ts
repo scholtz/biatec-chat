@@ -253,13 +253,108 @@ describe("preview cards in the conversation", () => {
     }
   });
 
-  it("a network error on confirm shows a note and nothing is confirmed", async () => {
-    const { svc, confirm } = setup([card(preview())], []);
-    confirm.mockRejectedValueOnce(new Error("offline"));
+  // BCHAT-060: no answer, or a proxy's error page, says nothing about whether the action was signed.
+  it.each([
+    ["a network error", () => Promise.reject(new TypeError("connection reset"))],
+    ["a proxy timeout page", async () => new Response("<html>", { status: 504 })],
+    ["a server error without our body", async () => new Response(JSON.stringify({ title: "error", status: 500 }), { status: 500 })],
+    ["an answer that was cut off", async () => new Response('{"status":"lan', { status: 200 })],
+  ])("%s on confirm is shown as an unknown outcome, with no Confirm", async (_name, reply) => {
+    const { svc } = setup([card(preview())], []);
+    svc.previews = new PreviewClient({ ...base, fetch: (async (u: string) => (u.endsWith("/confirm") ? reply() : new Response("{}", { status: 404 }))) as unknown as typeof fetch });
     const w = await chat(svc);
     await confirmClick(w);
-    expect(w.get(".bc-preview-note").text()).toContain("Nothing was signed");
+    const note = w.get(".bc-preview-note").text();
+    expect(note).toContain("not known whether this action went through");
+    expect(note).toContain("latest transactions in your wallet");
+    expect(note).not.toMatch(/Nothing was signed|try again|fresh preview/);
+    expect(w.get("article.bc-card").attributes("data-status")).toBe("unknown");
+    expect(w.get("article.bc-card").text()).toContain("Outcome not known");
+    expect(w.find("[data-test=confirm]").exists()).toBe(false);
+    expect(w.find("[data-testid=check-outcome]").exists()).toBe(true);
     expect(sharedCore()!.activity.entries.some((e) => e.title === "confirmed")).toBe(false);
+  });
+
+  describe("after a confirm whose answer was lost", () => {
+    async function lost(...answers: (ConfirmResult | Error)[]) {
+      const s = setup([card(preview())], []);
+      s.confirm.mockRejectedValueOnce(new Error("offline"));
+      const reconcile = vi.fn(async (_id: string, _hash: string) => {
+        const a = answers.shift() ?? new Error("offline");
+        if (a instanceof Error) throw a;
+        return a;
+      });
+      s.svc.previews = { confirm: s.confirm, reconcile };
+      const w = await chat(s.svc);
+      await confirmClick(w);
+      await vi.waitFor(() => expect(reconcile).toHaveBeenCalled());
+      await flushPromises();
+      return { ...s, w, reconcile };
+    }
+
+    it("landed shows the receipt, and Activity logs the confirmation", async () => {
+      const { w, reconcile } = await lost(result("landed", { txIds: ["TX5"] }));
+      expect(reconcile.mock.calls[0]!.slice(0, 2)).toEqual(["p1", "HASH-SHOWN"]);
+      expect(w.get("[data-test=tx-id]").text()).toBe("TX5");
+      expect(w.find(".bc-preview-note").exists()).toBe(false);
+      expect(sharedCore()!.activity.entries.some((e) => e.title === "confirmed")).toBe(true);
+    });
+
+    it("a confirm that never arrived can be reviewed and confirmed again", async () => {
+      const { w, confirm } = await lost(result("awaiting_confirmation"));
+      expect(w.get(".bc-preview-note").text()).toContain("nothing was submitted");
+      confirm.mockResolvedValueOnce(result("landed", { txIds: ["TX6"] }));
+      await confirmClick(w);
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(w.get("[data-test=tx-id]").text()).toBe("TX6");
+    });
+
+    it("a consent the user never saw shows its binding code", async () => {
+      const { w } = await lost(result("consent_pending", { consent: { previewId: "p1", stepId: "s1", state: "Pending", bindingCode: "4821" } }));
+      expect(w.get("[data-test=binding-code]").text()).toBe("4821");
+    });
+
+    it("a stored failure closes the card with its reason", async () => {
+      const { w } = await lost(result("failed", { errorCode: "expired", message: "x" }));
+      expect(w.get("article.bc-card").attributes("data-status")).toBe("failed");
+      expect(w.get(".bc-preview-note").text()).toContain("did not go through before it expired");
+      expect(w.find("[data-testid=check-outcome]").exists()).toBe(false);
+    });
+
+    it("a lost session asks to sign in, and still makes no claim", async () => {
+      const { w } = await lost(result("sign_in_required"));
+      expect(w.get(".bc-preview-note").text()).toContain("cannot be shown here whether this action went through");
+      expect(w.find("[data-test=confirm]").exists()).toBe(false);
+    });
+
+    it("Check again asks at once", async () => {
+      const { w, reconcile } = await lost(new Error("offline"), result("landed", { txIds: ["TX7"] }));
+      expect(w.get("article.bc-card").attributes("data-status")).toBe("unknown");
+      await w.get("[data-testid=check-outcome]").trigger("click");
+      await vi.waitFor(() => expect(w.find("[data-test=tx-id]").exists()).toBe(true));
+      expect(reconcile).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("a confirm of a preview that is no longer awaiting confirmation asks what became of it", async () => {
+    const { svc, confirm } = setup([card(preview())], [result("error:InvalidState", { message: "The preview is Completed, not awaiting confirmation." })]);
+    const reconcile = vi.fn(async () => result("landed", { txIds: ["TX8"] }));
+    svc.previews = { confirm, reconcile };
+    const w = await chat(svc);
+    await confirmClick(w);
+    await vi.waitFor(() => expect(w.find("[data-test=tx-id]").exists()).toBe(true));
+    expect(w.get("[data-test=tx-id]").text()).toBe("TX8");
+  });
+
+  it("a submitted action can be checked, and one that never landed says so", async () => {
+    const { svc, confirm } = setup([card(preview())], [result("submitted", { txIds: ["TX9"] })]);
+    svc.previews = { confirm, reconcile: vi.fn(async () => result("failed", { errorCode: "expired", txIds: ["TX9"] })) };
+    const w = await chat(svc);
+    await confirmClick(w);
+    expect(w.get("[data-testid=submitted-note]").text()).toContain("may still complete");
+    await w.get("[data-testid=check-outcome]").trigger("click");
+    await vi.waitFor(() => expect(w.get("article.bc-card").attributes("data-status")).toBe("failed"));
+    expect(w.get(".bc-preview-note").text()).toContain("nothing moved");
   });
 
   it("cancel posts the group hash and the card shows Cancelled", async () => {
@@ -333,6 +428,14 @@ describe("PreviewClient", () => {
     expect(r.reauthorizeScope).toBe("sign");
   });
 
+  it("reconcile posts the group hash of the step", async () => {
+    const f = vi.fn(async (_u: string, _i: RequestInit) => new Response(JSON.stringify({ status: "in_progress", message: "", txIds: [] }), { status: 202 }));
+    const r = await new PreviewClient({ ...base, fetch: f as unknown as typeof fetch }).reconcile("a b", "H");
+    expect(f.mock.calls[0]![0]).toBe("https://chat.biatec.io/chat/previews/a%20b/reconcile");
+    expect(JSON.parse(f.mock.calls[0]![1].body as string)).toEqual({ groupHash: "H" });
+    expect(r.status).toBe("in_progress");
+  });
+
   it("maps a bare 401 to sign_in_required and an error body to a failure", async () => {
     const mk = (body: unknown, status: number) =>
       new PreviewClient({ ...base, fetch: (async () => new Response(body === null ? "" : JSON.stringify(body), { status })) as unknown as typeof fetch });
@@ -340,5 +443,8 @@ describe("PreviewClient", () => {
     const gone = await mk({ error: "Expired", message: "Preview expired." }, 410).confirm("p", "h");
     expect(gone.status).toBe("error:Expired");
     expect(gone.message).toBe("Preview expired.");
+    expect((await mk(null, 403).confirm("p", "h")).status).toBe("refused"); // turned away before anything was done
+    expect((await mk({ status: "Service Unavailable" }, 503).confirm("p", "h")).status).toBe("unknown");
+    expect((await mk({ status: "sign_in_unavailable" }, 503).confirm("p", "h")).status).toBe("sign_in_unavailable");
   });
 });

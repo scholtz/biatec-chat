@@ -31,6 +31,8 @@ const props = defineProps<{
   sessionExpiresAt?: string | null;
   /** True while the confirm call is in flight; locks Confirm. */
   submitting?: boolean;
+  /** It is not known whether the confirmed action was signed or landed: the card says so and offers nothing to confirm or cancel. */
+  outcomeUnknown?: boolean;
   /** Test hook and host override for the clock (epoch ms). */
   nowMs?: number;
 }>();
@@ -61,9 +63,9 @@ const expanded = ref(false);
 /** The prediction was made for a card still awaiting confirmation; once the card moves on it no longer applies. */
 const shownPrediction = computed(() => (props.preview.status === "AwaitingConfirmation" ? props.prediction : null));
 const activeConsent = computed(() => consentFor(props.preview, props.consent));
-const key = computed(() => statusKey(props.preview.status, activeConsent.value?.state));
+const key = computed(() => props.outcomeUnknown ? "unknown" : statusKey(props.preview.status, activeConsent.value?.state));
 const waitingForPhone = computed(
-  () => activeConsent.value?.state === "Pending" || (!activeConsent.value && props.preview.status === "AwaitingApproval"),
+  () => !props.outcomeUnknown && (activeConsent.value?.state === "Pending" || (!activeConsent.value && props.preview.status === "AwaitingApproval")),
 );
 const remaining = computed(() => remainingSeconds(props.preview.expiresAt, props.sessionExpiresAt, now.value));
 const previewRemaining = computed(() => remainingSeconds(props.preview.expiresAt, null, now.value));
@@ -80,7 +82,7 @@ const dashed = computed(() => !confirmed.value && ["awaitingConfirmation", "awai
 const net = computed(() => networkLabel(props.preview));
 const fall = computed(() => downside(props.preview));
 const multi = computed(() => props.preview.steps.length > 1);
-const live = computed(() => !["completed", "failed", "cancelled", "expired", "rejected", "timedOut"].includes(key.value));
+const live = computed(() => !["completed", "failed", "cancelled", "expired", "rejected", "timedOut", "unknown"].includes(key.value));
 const countdownShown = computed(() => live.value && !waitingForPhone.value);
 
 const confirmLabel = computed(() => {
@@ -101,11 +103,12 @@ const hint = computed(() => {
   return "";
 });
 
-// A confirm that ends (submitting back to false) while the preview still awaits confirmation failed: allow a retry.
+// A confirm that ends (submitting back to false) while the preview still awaits confirmation failed, and a card can come back to awaiting
+// confirmation later (an outage after the approval, a confirm that turned out never to have arrived): allow a retry.
 watch(
-  () => props.submitting,
-  (now, was) => {
-    if (was && !now && props.preview.status === "AwaitingConfirmation") confirmed.value = false;
+  () => !props.submitting && props.preview.status === "AwaitingConfirmation",
+  (open) => {
+    if (open) confirmed.value = false;
   },
 );
 
@@ -166,7 +169,7 @@ function onConfirm() {
       <li v-for="s in preview.steps" :key="s.stepId" class="bc-step" :data-status="stepStatusKey(s)">
         <span class="bc-step-n bc-num">{{ t("cards.preview.step", { n: Number(s.index) + 1 }) }}</span>
         <span class="bc-step-title">{{ s.title }}</span>
-        <StatusBadge :status="stepStatusKey(s)" />
+        <StatusBadge :status="outcomeUnknown && s.status === 'Signing' ? 'unknown' : stepStatusKey(s)" />
         <template v-if="s.transactionId">
           <a v-if="safeUrl(s.explorerUrl)" class="bc-link bc-num bc-break" :href="safeUrl(s.explorerUrl)!" target="_blank" rel="noopener noreferrer">{{ s.transactionId }}</a>
           <span v-else class="bc-num bc-break">{{ s.transactionId }}</span>

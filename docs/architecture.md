@@ -136,7 +136,9 @@ sequenceDiagram
 After sign-in the widget streams turns from `POST /chat/messages` (SSE; a visitor whose cookie does not come back uses
 `POST /public/chat` with continuation tokens). A tool call that moves funds produces a preview; the user confirms it with
 `POST /chat/previews/{previewId}/confirm`, the backend signs at Biatec OIDC and submits, and a consent challenge is followed
-through `POST /chat/previews/{previewId}/consent` and `.../consent/stream`. The full flow is in
+through `POST /chat/previews/{previewId}/consent` and `.../consent/stream`. When an answer is lost the
+widget says that the outcome is not known; for that, and for a transaction that is submitted but not confirmed, it asks
+`POST /chat/previews/{previewId}/reconcile`. The full flow is in
 [the spec](../PRODUCT-DESCRIPTION.md#security-model-authorization-without-tokens-in-the-browser); the wire contract is
 [packages/chat-protocol/openapi.json](../packages/chat-protocol/openapi.json).
 

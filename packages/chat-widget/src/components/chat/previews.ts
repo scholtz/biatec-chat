@@ -15,6 +15,13 @@ export interface PreviewEntry {
   needsSignIn: boolean;
   /** Scope the backend asked to elevate (scope_required). */
   scope: string | null;
+  /**
+   * Set while it is not known whether the confirmed step was signed or landed: the group hash of that step. The card then offers no Confirm and
+   * claims nothing; the backend is asked what became of the step (reconcile). The preview's own status is "Signing" meanwhile.
+   */
+  unknown?: string | null;
+  /** True while the backend is being asked about the outcome. */
+  checking?: boolean;
   /** The backend's one-line prediction about phone approval (GET .../consent/prediction), shown before Confirm. */
   prediction?: string | null;
 }
@@ -60,7 +67,11 @@ export function previewValueEur(p: ActionPreview): string | null {
 
 /** Same shape as the backend's ConfirmResponse; any other JSON body (409, 410, 404) carries `error` and `message`. */
 export interface ConfirmResult {
-  /** landed, submitted, consent_pending, scope_required, sign_in_required, sign_in_unavailable, failed, agent_paused, ... */
+  /**
+   * landed, submitted, consent_pending, scope_required, sign_in_required, sign_in_unavailable, failed, agent_paused, agent_analyze_only; from
+   * reconcile also awaiting_confirmation and in_progress. The widget's own: `error:<code>` (a typed refusal), refused (a 4xx without our
+   * body) and unknown (anything else: what happened to the action cannot be told from this answer).
+   */
   status: string;
   message: string;
   txIds: string[];
@@ -72,14 +83,28 @@ export interface ConfirmResult {
   raw: unknown;
 }
 
+const CONFIRM_STATUSES = [
+  "landed", "submitted", "consent_pending", "scope_required", "sign_in_required", "sign_in_unavailable", "failed",
+  "agent_paused", "agent_analyze_only", "awaiting_confirmation", "in_progress",
+];
+
+/** What an answer says about the action. Only the backend's own body can say that it failed (BCHAT-060). */
+function confirmStatus(j: Record<string, unknown> | null, httpStatus: number): string {
+  const status = str(j?.status);
+  if (CONFIRM_STATUSES.includes(status)) return status;
+  if (httpStatus === 401) return "sign_in_required";
+  // A proxy's timeout or error page, a server error, or an answer that was cut off: the backend may have signed and submitted before it.
+  if (httpStatus < 400 || httpStatus >= 500 || httpStatus === 408) return "unknown";
+  return str(j?.error) ? `error:${str(j?.error)}` : "refused";
+}
+
 /**
  * The widget's view of a ConfirmResponse body, from the confirm call and from the consent stream's `confirm_result`.
- * A 401 without our body means the session is gone; other bodies without `status` carry an `error` code.
+ * A 401 without our body means the session is gone; other refusals without `status` carry an `error` code.
  */
 export function toConfirmResult(j: Record<string, unknown> | null, httpStatus: number): ConfirmResult {
-  const status = str(j?.status) || (httpStatus === 401 ? "sign_in_required" : str(j?.error) ? `error:${str(j?.error)}` : "failed");
   return {
-    status,
+    status: confirmStatus(j, httpStatus),
     message: str(j?.message),
     txIds: Array.isArray(j?.txIds) ? (j.txIds as unknown[]).filter((x): x is string => typeof x === "string") : [],
     consent: isConsentStatus(j?.consent) ? (j!.consent as ConsentStatus) : null,
@@ -92,10 +117,16 @@ export function toConfirmResult(j: Record<string, unknown> | null, httpStatus: n
 export interface PreviewApi {
   /** POST /chat/previews/{id}/confirm { groupHash }. Rejects only on a network error. */
   confirm(previewId: string, groupHash: string): Promise<ConfirmResult>;
+  /**
+   * POST /chat/previews/{id}/reconcile { groupHash }: what became of a confirmed step. It never signs or submits. Rejects only on a network error.
+   * Optional so injected test services can leave it out; an unknown outcome is then not followed up.
+   */
+  reconcile?(previewId: string, groupHash: string, signal?: AbortSignal): Promise<ConfirmResult>;
 }
 
 export const PREVIEW_PATHS = {
   confirm: (previewId: string) => `/chat/previews/${encodeURIComponent(previewId)}/confirm`,
+  reconcile: (previewId: string) => `/chat/previews/${encodeURIComponent(previewId)}/reconcile`,
 } as const;
 
 /** Calls the backend with the HttpOnly session cookie and the CSRF headers; it never sees a token. */
@@ -105,12 +136,21 @@ export class PreviewClient implements PreviewApi {
     this.f = cfg.fetch ?? ((...a) => fetch(...a));
   }
 
-  async confirm(previewId: string, groupHash: string): Promise<ConfirmResult> {
-    const res = await this.f(this.cfg.backendUrl + PREVIEW_PATHS.confirm(previewId), {
+  confirm(previewId: string, groupHash: string): Promise<ConfirmResult> {
+    return this.post(PREVIEW_PATHS.confirm(previewId), groupHash);
+  }
+
+  reconcile(previewId: string, groupHash: string, signal?: AbortSignal): Promise<ConfirmResult> {
+    return this.post(PREVIEW_PATHS.reconcile(previewId), groupHash, signal);
+  }
+
+  private async post(path: string, groupHash: string, signal?: AbortSignal): Promise<ConfirmResult> {
+    const res = await this.f(this.cfg.backendUrl + path, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", ...sessionCallHeaders(this.cfg) },
       body: JSON.stringify({ groupHash }),
+      ...(signal ? { signal } : {}),
     });
     const j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     return toConfirmResult(j, res.status);
