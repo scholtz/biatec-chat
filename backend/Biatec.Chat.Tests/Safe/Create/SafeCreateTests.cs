@@ -35,7 +35,7 @@ namespace Biatec.Chat.Tests.Safe.Create;
 internal static class SidecarFixture
 {
     public static JsonElement Load([CallerFilePath] string here = "") =>
-        JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", "sidecar-safe-create.json"))).RootElement.Clone();
+        TestGenesis.OnTestnet(File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", "sidecar-safe-create.json")));
 
     public static BuildResult Result(JsonElement step) => new(
         step.GetProperty("transactions").EnumerateArray().Select(t => t.GetString()!).ToList(),
@@ -76,6 +76,21 @@ public sealed class SafeCreateBuilderTests
         Assert.Equal("deploy", p.GetProperty("step").GetString());
         Assert.Equal("Team Safe", p.GetProperty("name").GetString());
         Assert.True(p.GetProperty("simulate").GetBoolean());
+    }
+
+    [Theory]
+    [MemberData(nameof(TestGenesis.Foreign), MemberType = typeof(TestGenesis))]
+    public async Task SafeCreate_builder_refuses_a_group_whose_genesis_id_or_hash_is_another_networks(string genesisId, string genesisHash)
+    {
+        foreach (var step in new[] { "deploy", "bootstrap" })
+        {
+            var honest = SidecarFixture.Result(Fx.GetProperty(step));
+            var builder = new SafeBuilder(new OneShot((_, _) => honest with { Transactions = TestGenesis.Stamp(honest.Transactions, genesisId, new Digest(Convert.FromBase64String(genesisHash))) }));
+            var ex = await Assert.ThrowsAsync<SafeBuildException>(() => step == "deploy"
+                ? builder.BuildDeployAsync("testnet", Alice, "Team Safe")
+                : builder.BuildBootstrapAsync("testnet", Alice, 778, "Signers", [Alice, Bob], 2));
+            Assert.Contains("different network", ex.Message);
+        }
     }
 
     [Fact]

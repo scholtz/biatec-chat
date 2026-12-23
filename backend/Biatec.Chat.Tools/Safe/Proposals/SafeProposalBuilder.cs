@@ -35,6 +35,8 @@ public sealed record BiatecDexApps(ulong ConfigAppId, ulong IdentityAppId, ulong
 {
     /// <summary>addLiquidity(uint64,uint64,txn,txn,uint64,uint64,uint64)uint64 of the Biatec CLAMM pool.</summary>
     public static readonly byte[] AddLiquidity = Convert.FromHexString("0440fa8f");
+    /// <summary>removeLiquidity(uint64,uint64,axfer,uint64,uint64,uint64)uint256 of the Biatec CLAMM pool.</summary>
+    public static readonly byte[] RemoveLiquidity = Convert.FromHexString("549a90a4");
     /// <summary>noop(uint64)void of the Biatec pool provider (the call clammAddLiquidityTxs puts before the deposit).</summary>
     public static readonly byte[] ProviderNoop = Convert.FromHexString("1b8ca919");
 
@@ -217,6 +219,7 @@ public sealed class SafeProposalBuilder(IBuildersClient builders) : ISafeProposa
             throw new SafeBuildException("The built call is from a different sender.");
         if (tx.RekeyTo is { } r && r.Bytes.Any(b => b != 0))
             throw new SafeBuildException("The built call rekeys the sender.");
+        if (!AlgorandGenesis.Matches(tx, network)) throw new SafeBuildException("The built call belongs to a different network.");
         if (tx.Fee > maxFee) throw new SafeBuildException("The built call pays an unexpectedly high fee.");
         return (result, tx, preview);
     }

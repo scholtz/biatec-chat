@@ -103,7 +103,7 @@ The consent side (CIBA, receipts, device enrollment) exists only at the mock Bia
 | Model calls go from the backend to Bedrock only, in `eu-central-1`, Claude 4.5 models, `maxTokens` always set, prompt caching on the static system prompt, jittered backoff on throttling | `Model/BedrockModelClient.cs`, `Config/Options.cs` (region and model id are validated) | built |
 | Tier and scope gates are enforced server-side, whatever the model says | `Core/Capabilities/ToolGate.cs`, called by `Orchestration/ConversationOrchestrator.cs`; agent mode (analyze or prepare, plus pause) in `Agent/` | built |
 | Signing goes from the backend straight to Biatec OIDC `POST /wallet/{network}/{address}/sign`; MCP `signTransaction` is never called | `Chat/Confirm/ConfirmService.cs`, `Tools/Signing/WalletSigningClient.cs`; `ValuationBasis` and sign scopes live in the capability registry | built |
-| The backend never hand-assembles transaction groups | builders are Biatec MCP and the sidecar (CLAMM, algo-safe, x402); `Tools/Algod/AlgorandGroup.cs` only assigns a missing group id; built groups are checked before a preview (for example `Tools/Dex/Swap/SwapGroupVerifier.cs`) | built |
+| The backend never hand-assembles transaction groups | builders are Biatec MCP and the sidecar (CLAMM, algo-safe, x402); `Tools/Algod/AlgorandGroup.cs` only assigns a missing group id; built groups are checked before a preview (for example `Tools/Dex/Liquidity/LiquidityGroupVerifier.cs`), for the requested network, and against pools confirmed by the backend's own algod | built |
 | Tokens are encrypted in the vault, never logged or recorded | `Vault/` | built |
 
 ## Request lifecycle: sign-in and elevation

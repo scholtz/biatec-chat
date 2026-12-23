@@ -714,7 +714,8 @@ public sealed partial class SafeProposalService(
                 var listing = await pools.ListPoolsAsync(network, null, null, app, null, ct);
                 if (listing.Pools.Any(x => x.AppId == app)) found.Add(app);
             }
-            catch (Exception e) when (e is Builders.BuilderException or HttpRequestException) { }
+            // An app the chain does not know as a pool gets no extra fee; a pool that cannot be checked now stops the execution.
+            catch (Exception e) when (e is Builders.BuilderException or HttpRequestException or LiquidityBuildException and not PoolUnconfirmedException) { }
         }
         return found;
     }
