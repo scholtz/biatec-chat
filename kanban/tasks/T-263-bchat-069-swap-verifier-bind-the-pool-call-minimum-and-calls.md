@@ -1,7 +1,7 @@
 ---
 id: T-263
 title: "Swap verifier: bind the pool call, minimum and calls; show the fee (BCHAT-069, BCHAT-003)"
-status: in-progress
+status: review
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -61,3 +61,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:47 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 17:13 · coordinator · in-progress → review · PR open, in code review
