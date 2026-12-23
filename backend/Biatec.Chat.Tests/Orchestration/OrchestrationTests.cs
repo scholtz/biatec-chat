@@ -595,6 +595,126 @@ public sealed class OrchestrationTests : IAsyncLifetime
         }
     }
 
+    /// <summary>The events with their stop replaced by another reason (null: the stream ends without a stop), and the message the Bedrock client then builds: text only.</summary>
+    private static IEnumerable<ModelStreamEvent> StoppedWith(string? reason, IEnumerable<ModelStreamEvent> events, string? text = null)
+    {
+        foreach (var e in events.Where(e => e is not ModelMessageStop)) yield return e;
+        if (reason is not null)
+            yield return new ModelMessageStop(reason, string.IsNullOrWhiteSpace(text) ? null
+                : new ModelMessage { Role = ConversationRole.Assistant, Content = [new ContentBlock { Text = text }] });
+    }
+
+    // BCHAT-066: a complete tool call is only a proposal until the model stops with tool_use.
+    [Theory]
+    [InlineData("max_tokens", null, "reply_truncated")]
+    [InlineData("max_tokens", "I will look it up.", "reply_truncated")]
+    [InlineData("max_tokens", "\n\n", "reply_truncated")]
+    [InlineData("model_context_window_exceeded", null, "reply_truncated")]
+    [InlineData("content_filtered", null, "reply_blocked")]
+    [InlineData("guardrail_intervened", "I can't share that response.", "reply_blocked")]
+    [InlineData("stop_sequence", "Looking", "reply_incomplete")]
+    [InlineData("end_turn", null, "reply_incomplete")]
+    [InlineData("malformed_tool_use", null, "reply_incomplete")]
+    [InlineData("", null, "reply_incomplete")]
+    [InlineData(null, "Looking", "reply_incomplete")]
+    [InlineData(null, null, "reply_incomplete")]
+    public async Task Orchestration_AToolCallAfterAnotherStopReason_IsNotRunOrStored_AndTheNextTurnIsValid(string? reason, string? text, string code)
+    {
+        var exec = new FakeExecutor("kb.search", _ => new ToolExecutionResult("found"));
+        var model = new ScriptedModel(_ => StoppedWith(reason, ToolCall("tu-1", "kb_search", """{"query":"x"}""", text), text), _ => Text("fine"));
+        using var f = Factory(model, exec);
+
+        var first = await PostChatAsync(f, new { message = "one" });
+        var cookie = CookieOf(first);
+        var events = Parse(await first.Content.ReadAsStringAsync());
+
+        Assert.Equal(0, exec.Calls);
+        Assert.Single(model.Requests);
+        Assert.Equal(text is null ? ["error"] : ["text_delta", "error"], events.Select(e => e.Type));
+        Assert.Equal(code, events[^1].Data.GetProperty("code").GetString());
+        await using (var db = NewContext())
+        {
+            var rows = await db.Messages.AsNoTracking().OrderBy(m => m.Seq).ToListAsync();
+            Assert.Equal([MessageRole.User, MessageRole.Assistant], rows.Select(m => m.Role));
+            Assert.Equal(text ?? "", rows[1].Content);
+            Assert.Null(rows[1].ToolCalls);
+        }
+
+        await (await PostChatAsync(f, new { message = "two" }, cookie)).Content.ReadAsStringAsync();
+        var next = model.Requests[1];
+        AssertAlternating(next);
+        var blocks = next.Messages.SelectMany(m => m.Content).ToList();
+        Assert.Equal(string.IsNullOrWhiteSpace(text) ? ["one", "two"] : ["one", text, "two"], blocks.Select(c => c.Text));
+    }
+
+    /// <summary>A call cut off mid-input never becomes a ModelToolUse, so only the stop reason tells that the reply is unfinished.</summary>
+    [Theory]
+    [InlineData("max_tokens", "reply_truncated")]
+    [InlineData("guardrail_intervened", "reply_blocked")]
+    [InlineData("tool_use", "reply_incomplete")]
+    [InlineData(null, "reply_incomplete")]
+    [InlineData("end_turn", null)]
+    [InlineData("stop_sequence", null)]
+    public async Task Orchestration_AReplyWithoutToolCalls_TellsTheUserOnlyWhenItDidNotFinish(string? reason, string? code)
+    {
+        var model = new ScriptedModel(_ => StoppedWith(reason, Text("Let me"), "Let me"));
+        using var f = Factory(model);
+
+        var events = Parse(await (await PostChatAsync(f, new { message = "hi" })).Content.ReadAsStringAsync());
+
+        Assert.Equal("Let me", events[0].Data.GetProperty("text").GetString());
+        Assert.Equal(code, events.Count == 1 ? null : events[1].Data.GetProperty("code").GetString());
+    }
+
+    /// <summary>What the Bedrock client does when the stream ends without a stop: the call was handed out, then it throws.</summary>
+    [Fact]
+    public async Task Orchestration_AToolCallBeforeABrokenStream_IsNotRunOrStored_AndTheNextTurnIsValid()
+    {
+        static IEnumerable<ModelStreamEvent> Broken()
+        {
+            yield return new ModelTextDelta("Looking");
+            yield return new ModelToolUse("tu-1", "kb_search", """{"query":"x"}""");
+            throw new ModelStreamIncompleteException("model");
+        }
+        var exec = new FakeExecutor("kb.search", _ => new ToolExecutionResult("found"));
+        var model = new ScriptedModel(_ => Broken(), _ => Text("fine"));
+        using var f = Factory(model, exec);
+
+        var first = await PostChatAsync(f, new { message = "one" });
+        var cookie = CookieOf(first);
+        var events = Parse(await first.Content.ReadAsStringAsync());
+        await (await PostChatAsync(f, new { message = "two" }, cookie)).Content.ReadAsStringAsync();
+
+        Assert.Equal(0, exec.Calls);
+        Assert.Equal("model_unavailable", events[^1].Data.GetProperty("code").GetString());
+        AssertAlternating(model.Requests[1]);
+        Assert.Equal(["one", "Looking", "two"], model.Requests[1].Messages.SelectMany(m => m.Content).Select(c => c.Text));
+    }
+
+    [Fact]
+    public async Task Orchestration_ACutOffAfterAToolRound_KeepsTheEarlierRound_AndTheNextTurnIsValid()
+    {
+        var exec = new FakeExecutor("kb.search", _ => new ToolExecutionResult("found"));
+        var model = new ScriptedModel(
+            _ => ToolCall("tu-1", "kb_search", """{"query":"x"}""", "\n\n"),
+            _ => StoppedWith("max_tokens", ToolCall("tu-2", "kb_search", """{"query":"y"}""")),
+            _ => Text("fine"));
+        using var f = Factory(model, exec);
+
+        var first = await PostChatAsync(f, new { message = "one" });
+        var cookie = CookieOf(first);
+        await first.Content.ReadAsStringAsync();
+        await (await PostChatAsync(f, new { message = "two" }, cookie)).Content.ReadAsStringAsync();
+
+        Assert.Equal(1, exec.Calls);
+        var next = model.Requests[2];
+        AssertAlternating(next);
+        var blocks = next.Messages.SelectMany(m => m.Content).ToList();
+        Assert.Equal("tu-1", Assert.Single(blocks, c => c.ToolUse is not null).ToolUse.ToolUseId);
+        Assert.Equal("tu-1", Assert.Single(blocks, c => c.ToolResult is not null).ToolResult.ToolUseId);
+        Assert.DoesNotContain(blocks, c => c.Text is not null && string.IsNullOrWhiteSpace(c.Text));
+    }
+
     private sealed class ThrowingRedactor : IMessageRedactor
     {
         public string Redact(MessageRole role, string? toolName, string content) => throw new InvalidOperationException("db password hunter2");
