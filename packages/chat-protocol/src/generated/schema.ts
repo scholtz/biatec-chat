@@ -729,6 +729,9 @@ export interface components {
             context?: null | components["schemas"]["HostContext"];
             widgetVersion?: null | string;
         };
+        ReconcileRequest: {
+            groupHash?: null | string;
+        };
         SafeCard: {
             source: components["schemas"]["SafeCardSource"];
             network: string;
@@ -1163,7 +1166,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ReconcileRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

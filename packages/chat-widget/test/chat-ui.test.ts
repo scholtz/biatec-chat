@@ -437,6 +437,20 @@ describe("sign-in transport and announcements", () => {
     w.unmount();
   });
 
+  it("announces the text and the error of a reply that was cut off", async () => {
+    const svc = services();
+    svc.transport.send = vi.fn(async function* () {
+      yield { type: "text_delta", text: "Your balance is 5." } as ChatEvent;
+      yield { type: "error", code: "x", message: "Boom" } as ChatEvent;
+    });
+    const w = await open(svc);
+    await w.get("textarea").setValue("hi");
+    await w.get("textarea").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(w.get("[data-testid=announcer]").text()).toBe("Your balance is 5. Boom");
+    w.unmount();
+  });
+
   it("re-announces an identical consecutive error", async () => {
     const svc = services();
     svc.transport.send = vi.fn(async function* () {

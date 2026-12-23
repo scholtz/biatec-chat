@@ -1,7 +1,7 @@
 ---
 id: T-269
 title: "Widget: an unknown outcome is never shown as failed or \"nothing was signed\" (BCHAT-059, BCHAT-060)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -14,7 +14,7 @@ owner: "worker-T-269"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-269 · Widget: an unknown outcome is never shown as failed or "nothing was signed" (BCHAT-059, BCHAT-060)
@@ -62,8 +62,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-24 00:36 · approve · PR #499 merged into main @ 6c5453f (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:57 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 17:36 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-24 00:36 · user · review → done · PR #499 merged into main @ 6c5453f (synced by kanban-sync)

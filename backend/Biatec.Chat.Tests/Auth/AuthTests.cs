@@ -171,8 +171,9 @@ public sealed class AuthTests : IAsyncLifetime
     private void AssertNoSecretsInBrowser()
     {
         var all = string.Join("\n", _browserBodies);
-        foreach (var secret in new[] { _oidc.AccessToken, _oidc.RefreshToken, "ACCESS-TOKEN-SECRET", "REFRESH-TOKEN-SECRET", "code-", MockOidc.ClientSecret, "eyJ" })
+        foreach (var secret in new[] { _oidc.AccessToken, _oidc.RefreshToken, "ACCESS-TOKEN-SECRET", "REFRESH-TOKEN-SECRET", "code-", MockOidc.ClientSecret })
             Assert.DoesNotContain(secret, all);
+        JwtLeak.AssertNone(all);
     }
 
     [Fact]

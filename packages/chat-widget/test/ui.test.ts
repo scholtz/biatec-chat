@@ -67,6 +67,7 @@ describe("StatusBadge", () => {
     awaitingApproval: "Waiting for approval on your phone",
     signing: "Approved · signing",
     submitted: "Submitted · waiting for confirmation",
+    unknown: "Outcome not known",
     completed: "Completed",
     rejected: "Rejected on your phone",
     failed: "Failed",

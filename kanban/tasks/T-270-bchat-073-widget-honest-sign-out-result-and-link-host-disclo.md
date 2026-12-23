@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: []
 area: ["packages/chat-widget/src/components/**"]
 parallel: no
-conflicts_with: [T-269]
+conflicts_with: [T-269, T-288]
 issue: "#461"
 branch: ""
 owner: ""

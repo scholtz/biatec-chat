@@ -102,6 +102,7 @@ public sealed class ActionPreviewService(ChatDbContext db, TimeProvider clock, I
         var status = db.Entry(preview).Property(p => p.Status);
         status.CurrentValue = ActionPreviewStatus.Confirmed;
         status.OriginalValue = ActionPreviewStatus.Confirmed; // already persisted by the bulk update
+        status.IsModified = false; // equal values alone leave it marked, and a later save would write it again
         return Snapshot(preview, steps, sessionAbsoluteExpiry);
     }
 

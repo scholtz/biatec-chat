@@ -1,4 +1,4 @@
-import { Ban, CircleAlert, CircleCheck, CircleDashed, Clock, ShieldCheck, Timer, X } from "lucide-vue-next";
+import { Ban, CircleAlert, CircleCheck, CircleDashed, CircleQuestionMark, Clock, ShieldCheck, Timer, X } from "lucide-vue-next";
 import type { Component } from "vue";
 
 /** The design's fixed status set (docs/design/README.md "Preview status mapping"). Colour + icon + word, never colour alone. */
@@ -8,6 +8,7 @@ export type StatusKey =
   | "awaitingApproval"
   | "signing"
   | "submitted"
+  | "unknown"
   | "completed"
   | "rejected"
   | "failed"
@@ -30,6 +31,7 @@ export const STATUS: Record<StatusKey, StatusSpec> = {
   awaitingApproval: { tone: "warning", icon: Clock, dashed: true },
   signing: { tone: "brand", icon: ShieldCheck, dashed: false },
   submitted: { tone: "info", icon: CircleDashed, dashed: false },
+  unknown: { tone: "warning", icon: CircleQuestionMark, dashed: false },
   completed: { tone: "success", icon: CircleCheck, dashed: false },
   rejected: { tone: "neutral", icon: X, dashed: false },
   failed: { tone: "danger", icon: CircleAlert, dashed: false },

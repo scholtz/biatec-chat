@@ -8,6 +8,10 @@ version may change the public API. Releases are tagged `chat-widget-v<version>`.
 - When a different user signs in, the widget clears the previous user's messages, cards, Activity, conversation list and unsent draft. The same user signing in again keeps them. A sign-in that completes after the widget stopped waiting for it is recognised too.
 - The bundled `vue-i18n` is 11.4.29 (was 11.4.16), which fixes GHSA-9qc3-h48f-7h96, GHSA-7356-3q55-jvxm and GHSA-786j-gfwp-vhm5. The widget does not use the affected function (HTML messages with `escapeParameter`), and nothing changes for host pages; the bundles grow by about 3 to 4 kB gzipped.
 - While the widget waits for a sign-in, scope elevation or sign-out in the popup, the header shows a Cancel button. The widget no longer treats a closed popup (`popup.closed`) as a cancel, so the identity provider can send `Cross-Origin-Opener-Policy: same-origin` on its pages; a wait ends by the status poll, the timeout or Cancel. Cancel is not reported as a failure: the widget returns to idle with a neutral announcement, and a sign-in or sign-out that completed just before the press is reported as it really ended.
+- An action whose outcome is not known (a lost confirm answer, an approval whose result did not arrive) is shown as "Outcome not known" with where to look and a Check again button, never as failed or "nothing was signed". The widget asks the backend what became of it, and does the same for a submitted transaction that is not confirmed yet.
+- A step of a multi-step action that is not built yet is shown as "Not prepared yet" and offers no Confirm; the card says what to do next.
+- Only the backend says that a phone approval timed out. With a computer clock that runs ahead, the card keeps waiting while the phone can still approve.
+- After the agent was paused or the session ended during a phone approval, the card is closed with the reason instead of offering a Confirm that would be refused.
 
 ## 0.1.0 (2026-10-20, first npm publish)
 
