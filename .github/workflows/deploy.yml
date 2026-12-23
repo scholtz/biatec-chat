@@ -221,9 +221,10 @@ jobs:
           if [ "$state" = absent ]; then
             # Create, not apply: if the secret exists after all, the API server refuses (AlreadyExists) instead of replacing the keys.
             kubectl create secret generic biatec-chat-generated -n "$NAMESPACE" --save-config "${values[@]}"
-          else
-            kubectl create secret generic biatec-chat-generated -n "$NAMESPACE" "${values[@]}" --dry-run=client -o yaml | kubectl apply -f -
           fi
+          # Also after a create: it brings the bookkeeping annotation of `kubectl apply` into its final form. Left to the second deploy, that would
+          # be a new version of an unchanged secret and restart the pods (see the apply step).
+          kubectl create secret generic biatec-chat-generated -n "$NAMESPACE" "${values[@]}" --dry-run=client -o yaml | kubectl apply -f -
 
       # The tenant's Biatec OIDC client secret, from the environment's GitHub secrets.
       - name: Sync biatec-chat-secrets
@@ -282,7 +283,8 @@ jobs:
           [ "$total" -ge 2 ] && [ "$(grep -c "newTag: $TAG$" "$OVERLAY/kustomization.yaml")" = "$total" ]
           kubectl kustomize "$OVERLAY" > "$RUNNER_TEMP/rendered.yaml"
           # The digest pinned above must be what is rendered: a kustomize change or an overlay entry that drops it would deploy by tag again.
-          for d in $(yq -r '.images[].digest // ""' "$OVERLAY/kustomization.yaml"); do
+          digests="$(yq -r '.images[].digest // ""' "$OVERLAY/kustomization.yaml")"
+          for d in $digests; do
             grep -q "@$d" "$RUNNER_TEMP/rendered.yaml" || { echo "::error::The rendered overlay does not deploy the pinned digest '$d'."; exit 1; }
           done
           demo_host="$(yq -r 'select(.kind == "Ingress" and .metadata.name == "biatec-chat-demo") | .spec.rules[0].host' "$RUNNER_TEMP/rendered.yaml")"
@@ -299,8 +301,9 @@ jobs:
           [ "$(wc -l < "$RUNNER_TEMP/backend-config.env")" -eq "$(yq -r 'select(.kind == "ConfigMap" and .metadata.name == "biatec-chat-backend") | .data | keys | length' "$RUNNER_TEMP/rendered.yaml")" ] \
             || { echo "::error::A value in the biatec-chat-backend ConfigMap spans several lines; the mount reader of this deploy supports one line per key."; exit 1; }
           # .NET configuration keys are case-insensitive, so are these; an entry is any index that has any Hosting__Mounts__N__ key.
-          awk -F= '{ k = tolower($1); sub(/^[^=]*=/, ""); print k "=" $0 }' "$RUNNER_TEMP/backend-config.env" \
-            | grep '^hosting__mounts__' > "$RUNNER_TEMP/mounts.env" || true
+          # One command, no pipe: no mounts is an empty file, a failing awk stops the deploy instead of looking like that.
+          awk -F= '{ k = tolower($1); sub(/^[^=]*=/, ""); if (k ~ /^hosting__mounts__/) print k "=" $0 }' "$RUNNER_TEMP/backend-config.env" > "$RUNNER_TEMP/mounts.env" \
+            || { echo "::error::Could not read the mounted hosts from the biatec-chat-backend ConfigMap."; exit 1; }
           # Two spellings of one key (Host and HOST) would bind to whichever the backend's providers resolve last.
           dup="$(cut -d= -f1 "$RUNNER_TEMP/mounts.env" | sort | uniq -d | awk 'NR==1')"
           [ -z "$dup" ] || { echo "::error::Hosting__Mounts__ key '$dup' is defined twice (keys are case-insensitive)."; exit 1; }
@@ -322,6 +325,33 @@ jobs:
             [ -z "${seen_ids[$id]:-}" ] || { echo "::error::Mounted hosts ${seen_ids[$id]} and $host would share the tenant id $id."; exit 1; }
             seen_ids[$id]="$host"
           done
+          # Pods read their secrets at start, so a changed secret must change the pod template, or a deploy of the running version leaves the
+          # old pods, and a removed administrator, in place (BCHAT-054). The annotation is a hash of the uid and resourceVersion that the API
+          # server gave the secrets, never of their values: a hash of ADMINS could be guessed offline. An apply that changes nothing keeps the
+          # version, so nothing restarts; an edit made directly in the cluster changes it, also when the steps above have just undone that edit.
+          # Added here and not in k8s/, so the manifests of an older promoted version get it too. Tested by infra/ci/test-secret-restart.sh.
+          versions="$(kubectl get secret biatec-chat-generated biatec-chat-secrets biatec-chat-aws -n "$NAMESPACE" --request-timeout=30s --no-headers -o=custom-columns=N:.metadata.name,U:.metadata.uid,V:.metadata.resourceVersion)" || versions=""
+          [ "$(awk 'NF == 3 && !/<none>/ { print $1 }' <<<"$versions" | sort -u | wc -l)" -eq 3 ] \
+            || { echo "::error::Could not read the versions of the three cluster secrets, so it is unknown whether the pods must restart. The secrets are written, the overlay is not applied. Run the deploy again."; exit 1; }
+          # Every workload of the overlay with the secrets its pods read (env, envFrom, volumes), one "name secret secret ..." per line.
+          yq -N -r 'select(.spec.template.spec) | .metadata.name + " " + ([.spec.template.spec | .. | select(tag == "!!map") | (.secretKeyRef.name, .secretRef.name, .secret.secretName, .secret.name) | select(. != null)] | unique | join(" "))' \
+            "$RUNNER_TEMP/rendered.yaml" > "$RUNNER_TEMP/secret-readers"
+          grep -q '^biatec-chat-backend biatec-chat-' "$RUNNER_TEMP/secret-readers" || { echo "::error::Could not read from the rendered $OVERLAY which secrets the backend uses."; exit 1; }
+          while read -r workload secrets; do
+            # Postgres reads its password only when its volume is first initialised: a restart would be an outage without an effect.
+            if [ -z "$secrets" ] || [ "$workload" = biatec-chat-postgres ]; then continue; fi
+            used=""
+            for s in $secrets; do
+              v="$(awk -v s="$s" '$1 == s { print $1, $2, $3 }' <<<"$versions")"
+              if [ -n "$v" ]; then used+="$v"$'\n'; else echo "$workload also reads $s, which the deploy does not manage: restart it by hand after changing that secret (docs/cicd.md)."; fi
+            done
+            [ -n "$used" ] || continue
+            hash="$(printf '%s' "$used" | sha256sum | cut -d' ' -f1)"
+            WORKLOAD="$workload" HASH="$hash" yq -i '(select(.spec.template.spec and .metadata.name == strenv(WORKLOAD)) | .spec.template.metadata.annotations."checksum/secrets") = strenv(HASH)' "$RUNNER_TEMP/rendered.yaml"
+            [ "$(WORKLOAD="$workload" yq -N -r 'select(.spec.template.spec and .metadata.name == strenv(WORKLOAD)) | .spec.template.metadata.annotations."checksum/secrets"' "$RUNNER_TEMP/rendered.yaml")" = "$hash" ] \
+              || { echo "::error::Could not add the secret versions to $workload."; exit 1; }
+            echo "$workload: secret versions $hash (restarts if this changed)"
+          done < "$RUNNER_TEMP/secret-readers"
           kubectl apply -f "$RUNNER_TEMP/rendered.yaml"
 
       - name: Wait for databases

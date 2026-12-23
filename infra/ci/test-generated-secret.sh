@@ -94,6 +94,8 @@ step() {
 stopped() { [ $rc -ne 0 ] && [ ! -s "$WRITES" ] && [ "$before" = "$after" ] && [ $leaked -eq 0 ] && grep -q '^::error::' "$TMP/out"; }
 passed() { [ $rc -eq 0 ] && [ -s "$WRITES" ] && [ $leaked -eq 0 ]; }
 stored() { base64 -d < "$STORE/$1"; }
+# The writes of a first deploy: a create, which cannot replace an existing secret, then the apply that every later deploy repeats.
+CREATED=$'create\napply'
 from() { grep -c ": from $1\$" "$TMP/out"; }
 
 for OPTS in "-e" "-eo pipefail"; do
@@ -101,7 +103,7 @@ for OPTS in "-e" "-eo pipefail"; do
   no_secret; step
   first="$after"
   check "first deploy: a secret that does not exist is created with generated keys" \
-    'passed && [ "$(cat "$WRITES")" = create ] && [ "$(from generated)" = 5 ] && [ "$(stored vault-master-key | base64 -d | wc -c)" -eq 32 ] && [ "$(stored evidence-master-key | base64 -d | wc -c)" -ge 32 ]'
+    'passed && [ "$(cat "$WRITES")" = "$CREATED" ] && [ "$(from generated)" = 5 ] && [ "$(stored vault-master-key | base64 -d | wc -c)" -eq 32 ] && [ "$(stored evidence-master-key | base64 -d | wc -c)" -ge 32 ]'
   masked=1; for k in $KEYS; do grep -qxF "::add-mask::$(cat "$STORE/$k")" "$TMP/out" || masked=0; done
   check "the base64 of every value is masked in the log" '[ $masked = 1 ]'
   step
@@ -138,7 +140,7 @@ for OPTS in "-e" "-eo pipefail"; do
     'passed && [ "$(stored redis-password)" = rotated-value ] && [ "$(stored evidence-master-key)" = "$EVIDENCE" ] && [ "$(stored vault-master-key)" = "$VAULT" ]'
   no_secret; step VAULT_MASTER_KEY="$NEW"
   check "first deploy with one GitHub secret: that value is used, the others are generated" \
-    'passed && [ "$(cat "$WRITES")" = create ] && [ "$(stored vault-master-key)" = "$NEW" ] && [ "$(from generated)" = 4 ]'
+    'passed && [ "$(cat "$WRITES")" = "$CREATED" ] && [ "$(stored vault-master-key)" = "$NEW" ] && [ "$(from generated)" = 4 ]'
   for start in no_secret full_secret; do
     $start; step FAKE_GET=timeout POSTGRES_PASSWORD=pinned-pg REDIS_PASSWORD=pinned-redis BUILDERS_INTERNAL_SECRET=pinned-builders VAULT_MASTER_KEY="$NEW" EVIDENCE_MASTER_KEY="$NEW"
     check "with all five GitHub secrets the cluster secret is not read ($start)" 'passed && [ "$(from "GitHub secret")" = 5 ] && [ "$(stored evidence-master-key)" = "$NEW" ]'
