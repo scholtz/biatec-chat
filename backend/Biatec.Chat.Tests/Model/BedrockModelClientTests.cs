@@ -71,6 +71,44 @@ public class BedrockModelClientTests
     }
 
     [Fact]
+    public async Task The_meter_counts_attempts_without_usage_but_not_refused_ones()
+    {
+        var meter = new ModelCallMeter();
+        var source = new FakeSource(
+            [new ThrottlingException("slow down")],
+            // Truncated inside a tool call: nothing was handed out, so it is retried, but the model ran.
+            [new ContentBlockStartEvent { ContentBlockIndex = 0, Start = new ContentBlockStart { ToolUse = new ToolUseBlockStart { ToolUseId = "tu-1", Name = "t" } } },
+             new ContentBlockDeltaEvent { ContentBlockIndex = 0, Delta = new ContentBlockDelta { ToolUse = new ToolUseBlockDelta { Input = "12345" } } }],
+            TextAnswer);
+
+        await Collect(Client(source).StreamAsync(Request() with { Meter = meter }));
+
+        Assert.Equal(3, source.Calls);
+        Assert.Equal((1, 5L), meter.Unreported(lastReported: true));
+        Assert.Equal((2, 10L), meter.Unreported(lastReported: false));
+    }
+
+    [Fact]
+    public async Task The_meter_counts_an_attempt_the_caller_aborts_before_the_first_event()
+    {
+        var meter = new ModelCallMeter();
+        using var cts = new CancellationTokenSource();
+        var source = new FakeSource(TextAnswer) { OnOpen = () => { cts.Cancel(); return Task.Delay(Timeout.Infinite); } };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Collect(Client(source).StreamAsync(Request() with { Meter = meter }, cts.Token)));
+
+        Assert.Equal((1, 0L), meter.Unreported(lastReported: false));
+    }
+
+    [Fact]
+    public async Task The_meter_stays_empty_for_a_rejected_request()
+    {
+        var meter = new ModelCallMeter();
+        await Assert.ThrowsAsync<ValidationException>(() => Collect(Client(new FakeSource([new ValidationException("no")])).StreamAsync(Request() with { Meter = meter })));
+        Assert.Equal((0, 0L), meter.Unreported(lastReported: false));
+    }
+
+    [Fact]
     public void Cache_points_follow_persona_and_catalogue()
     {
         var r = Client(new FakeSource()).BuildRequest(Request());
