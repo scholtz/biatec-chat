@@ -67,7 +67,7 @@ public static class BitcoinTransferCard
                     StepId = step.Id.ToString(), Index = 0, Title = "Send Bitcoin", Status = TransferCard.StepState(step.Status), GroupHash = step.SubjectHash,
                     From = r.From, To = r.To,
                     Assets = [new Contracts.AssetAmount { AssetId = "BTC", Symbol = "BTC", Amount = r.Sats.ToString(CultureInfo.InvariantCulture), Decimals = 8 }],
-                    FeeAmount = intent.FeeSats.ToString(CultureInfo.InvariantCulture),
+                    FeeAmount = Btc(intent.FeeSats) + " BTC",
                     SimulationSummary = summary,
                     TransactionId = step.TxIds.Length > 0 ? step.TxIds[0] : null,
                 },

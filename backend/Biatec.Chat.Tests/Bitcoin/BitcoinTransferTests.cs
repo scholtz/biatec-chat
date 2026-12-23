@@ -299,7 +299,7 @@ public sealed class BitcoinTransferTests : IClassFixture<BitcoinTransferTests.Db
         Assert.Equal("bitcoin", card.Network);
         Assert.Contains("0.001 BTC", card.Intent);
         var step = Assert.Single(card.Steps);
-        Assert.Equal("1000", step.FeeAmount);
+        Assert.Equal("0.00001 BTC", step.FeeAmount);
         Assert.Equal(64, step.GroupHash.Length);
         Assert.Contains("Inputs: bc1qw5...v8f3t4 0.0015 (c37af3...8cb670:1)", step.SimulationSummary);
         Assert.Contains("bc1qr5...7vyzyg 0.001", step.SimulationSummary);
