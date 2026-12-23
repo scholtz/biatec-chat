@@ -1,7 +1,7 @@
 ---
 id: T-257
 title: "npm publish: a failed publish fails the run (BCHAT-089)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: [".github/workflows/publish-widget.yml"]
 parallel: yes
 conflicts_with: []
 issue: "#477"
-branch: ""
-owner: ""
+branch: "task/T-257"
+owner: "worker-T-257"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -59,3 +59,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 15:37 · coordinator · backlog → in-progress · dispatched to worker
