@@ -13,7 +13,7 @@ changes and the fallback for each is in [required-changes-biatec-oidc.md](requir
 | --- | --- |
 | Specification, JSON Schemas, signed test vectors | Built: `packages/consent-protocol/{spec,schemas,vectors}` |
 | Mock Biatec OIDC covering both entry points, receipts and enrollment | Built: `packages/consent-protocol/mock-oidc` |
-| Conformance test suite that runs against a mock or a real endpoint | Built: `packages/consent-protocol/conformance` ([README](../packages/consent-protocol/conformance/README.md)); not run in CI |
+| Conformance test suite that runs against a mock or a real endpoint | Built: `packages/consent-protocol/conformance` ([README](../packages/consent-protocol/conformance/README.md)); runs against the mock in CI |
 | Real Biatec OIDC consent endpoints | Not available. Above-threshold signing cannot be enabled against real OIDC until they ship |
 | Dynamic registration of confidential clients | Not available. An operator reviews and registers your client |
 | Authenticator app | Built against the mock (enrollment, approvals, receipts, push, settings); never run on a device |

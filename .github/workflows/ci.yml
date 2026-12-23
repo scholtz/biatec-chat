@@ -42,8 +42,9 @@ jobs:
           fi
           CHANGED="$(git diff --name-only HEAD^1 HEAD)"
           echo "$CHANGED"
-          # The app, the consent protocol and mock Biatec OIDC its tests talk to, the documents the MASVS matrix check reads, and this workflow.
-          if echo "$CHANGED" | grep -Eq '^(apps/biatec_authenticator/|packages/consent-protocol/|docs/(AUTHENTICATOR-|threat-model\.md|required-changes-biatec-oidc\.md)|\.github/workflows/ci\.yml)'; then
+          # The app, the consent protocol and mock Biatec OIDC its tests talk to, the documents the MASVS matrix check reads, the runner of the
+          # contract tests, and this workflow.
+          if echo "$CHANGED" | grep -Eq '^(apps/biatec_authenticator/|packages/consent-protocol/|docs/(AUTHENTICATOR-|threat-model\.md|required-changes-biatec-oidc\.md)|infra/ci/authenticator_contract\.mjs|\.github/workflows/ci\.yml)'; then
             echo "authenticator=true" >> "$GITHUB_OUTPUT"
           else
             echo "authenticator=false" >> "$GITHUB_OUTPUT"
@@ -102,6 +103,7 @@ jobs:
         run: |
           pnpm --filter @biatec/chat-widget typecheck
           pnpm --filter builders typecheck
+          pnpm --filter e2e typecheck
       - name: Test
         run: |
           pnpm --filter @biatec/chat-widget test
@@ -110,6 +112,7 @@ jobs:
           pnpm --filter mock-oidc test
           pnpm --filter @biatec/consent-protocol conformance
           pnpm --filter evidence-verifier test
+          pnpm --filter e2e test
       - name: Build builders
         run: pnpm --filter builders build
       # The demo site (apps/demo) typechecks and builds against the widget's dist; its tests run axe on the page.
@@ -227,6 +230,43 @@ jobs:
           path: apps/biatec_authenticator/build/symbols.tar.gz.gpg
           retention-days: 7
           if-no-files-found: error
+
+  # The app's contract tests against the mock Biatec OIDC of this repository (BCHAT-090). Its own job, so it does not wait for the release
+  # build. The script starts the mock, prints its log on a failure, and fails when a test was skipped or none ran.
+  authenticator-contract:
+    needs: changes
+    if: needs.changes.outputs.authenticator == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MOCK_OIDC_URL: http://127.0.0.1:8089
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      # No pnpm cache: this job installs a few packages only and must not save that store under the key the other jobs share.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - name: Install the mock and the app's packages
+        run: |
+          pnpm install --frozen-lockfile --filter mock-oidc...
+          cd apps/biatec_authenticator && flutter pub get
+      - name: Self-test of the runner
+        run: node infra/ci/authenticator_contract.mjs --self-test
+      - name: Contract tests
+        run: node infra/ci/authenticator_contract.mjs
+      # Enrollment does not send the proof yet (BCHAT-076): the mock's refusal "device proof: missing" of the recovery code is reported as
+      # "not yet"; any other failure fails this step. So does a pass: then the value here must become "required" (T-279).
+      - name: Contract tests with device proofs required
+        if: ${{ !cancelled() }}
+        env:
+          MOCK_DEVICE_PROOF: "1"
+          ENROLLMENT_WITH_PROOF: not-yet
+        run: node infra/ci/authenticator_contract.mjs
 
   # The checks that keep docs/AUTHENTICATOR-SECURITY.md true (T-230). Separate from the build job so a failing release build still reports them.
   authenticator-security:
@@ -381,3 +421,7 @@ jobs:
       - name: Check the restart after a secret change
         if: ${{ !cancelled() }}
         run: bash infra/ci/test-secret-restart.sh
+      # The AWS scripts (Roles Anywhere certificates and revocation, teardown) against a fake aws: no AWS account, no credentials (BCHAT-044).
+      - name: Check the AWS scripts
+        if: ${{ !cancelled() }}
+        run: bash infra/aws/test-scripts.sh
