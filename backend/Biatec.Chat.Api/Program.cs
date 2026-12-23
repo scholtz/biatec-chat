@@ -75,6 +75,8 @@ await app.SeedTenantsAsync();
 Biatec.Chat.Api.Public.ClientAddress.UseClientAddress(app);
 // Every request body is bounded before anything reads it (Limits:MaxRequestBodyBytes).
 Biatec.Chat.Api.Security.RequestLimits.UseRequestBodyLimit(app);
+// 503 instead of an unexplained 500 where an endpoint needs an evidence signature and the key does not match (BCHAT-053).
+Biatec.Chat.Api.Evidence.Keys.EvidenceKeyGuard.UseEvidenceKeyMismatchResponse(app);
 // Before tenancy: a host mounted under a path prefix is resolved and routed without the prefix (Hosting:Mounts).
 Biatec.Chat.Api.Hosting.HostMountRegistration.UseHostMounts(app);
 // The administrator dashboard and the operator API exist only on Admin:Hosts; after the mounts, so it sees the path routing sees.
@@ -85,7 +87,7 @@ app.UseTenancy();
 app.UseOnboardingBodyLimit();
 app.UseRateLimiter();
 
-// 200 Healthy when Redis and PostgreSQL answer, 503 Unhealthy otherwise. The body is the status only. The checks are cached for a few seconds and the
+// 200 Healthy when Redis and PostgreSQL answer, 503 Unhealthy otherwise. The body is the status only; "Degraded" (still 200) means that the evidence key does not match. The checks are cached for a few seconds and the
 // endpoint is rate limited per IP: it is unauthenticated and reachable through the ingress (Limits:Health*).
 app.MapHealthChecks("/health").RequireRateLimiting(Biatec.Chat.Api.Security.RequestLimits.HealthRateLimitPolicy);
 // Liveness only: runs no dependency checks, so a Redis or PostgreSQL outage never restarts the pods.

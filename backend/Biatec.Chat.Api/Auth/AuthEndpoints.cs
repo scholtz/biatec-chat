@@ -236,7 +236,8 @@ public static class AuthEndpoints
                     await db.PopupAuthRequests.Where(p => p.Id == pending.PopupId && p.ConversationId == replaced.ConversationId)
                         .ExecuteUpdateAsync(u => u.SetProperty(p => p.ConversationId, rotated.Session.ConversationId), ct);
                     popupConversation = rotated.Session.ConversationId;
-                    await ctx.RequestServices.GetRequiredService<CancelService>().CancelOpenAsync(replaced, "account_switched", ct);
+                    _ = await ctx.RequestServices.GetRequiredService<CancelService>().CancelOpenAsync(replaced, "account_switched",
+                        ctx.RequestServices.GetRequiredService<IServiceScopeFactory>(), ct); // the evidence of it follows; the cookie does not wait for that
                 }
 
                 if (tokens.Scopes is null) log.LogWarning("The token response has no scope; the session is limited to openid. The OIDC server should return the granted scope.");
@@ -259,11 +260,11 @@ public static class AuthEndpoints
                     .ExecuteUpdateAsync(u => u.SetProperty(c => c.OidcSub, identity.Subject), ct) != 1)
                     throw new InvalidOperationException("The conversation belongs to another user.");
                 if (ctx.RequestServices.GetService<Biatec.Chat.Core.Evidence.IEvidenceRecorder>() is { } recorder)
-                    await recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
+                    await SessionService.WithinSignInLimitAsync(limit => recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
                     {
                         ["from"] = rotated.Session.Tier.ToString(), ["to"] = nameof(Core.Data.SessionTier.Authenticated), ["reason"] = "sign_in",
                         ["tenantId"] = tenant.Id, ["at"] = now.ToString("O"),
-                    }, ct);
+                    }, limit), Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, log);
 
                 SessionEndpoints.WriteCookie(ctx.Response, rotated.NewToken!, rotated.Session.AbsoluteExpiresAt, now);
                 await SetStatusAsync(db, pending.PopupId, rotated.Session.ConversationId, PopupAuthStatus.Completed, ct);
