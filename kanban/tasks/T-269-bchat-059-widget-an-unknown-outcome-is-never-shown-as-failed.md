@@ -37,6 +37,8 @@ The findings above can be retested as fixed.
 - In, found in the reviews of T-258 (PR #482, read its response table) and T-266: after `sign_in_required` or `agent_paused` the card must not offer a
   confirm that answers 409; texts for `action_cancelled` and `action_failed`; an `Approved` consent without a result is "outcome unknown", not failed; reconcile
   after `submitted`; the screen-reader announcer reads the error instead of the text when a reply has both.
+- In, from review round 3 of PR #482: an `Approved` consent without a result must never tell the user to ask for a fresh preview, also when the browser clock is
+  more than 10 s ahead of the server (the last poll then comes before the server reports `submitted`).
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
