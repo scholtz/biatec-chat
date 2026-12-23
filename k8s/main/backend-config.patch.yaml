@@ -13,6 +13,9 @@ data:
   ForwardedHeaders__KnownNetworks__0: 10.0.0.0/8
   ForwardedHeaders__KnownNetworks__1: 172.16.0.0/12
   ForwardedHeaders__KnownNetworks__2: 192.168.0.0/16
+  # The only hosts of the administrator dashboard (/admin/) and the operator API (docs/admin-dashboard.md): both reach every tenant's data,
+  # so only a Biatec-owned host that ingress.yaml routes belongs here, never a tenant's one. Without it both answer 404.
+  Admin__Hosts__0: chat.biatec.io
   # Where evidence bundles tell verifiers to fetch the signing keys. Without it the URL is built from the request, which is
   # plain http behind the TLS-terminating ingress (BCHAT-015).
   Evidence__PublicBaseUrl: https://chat.biatec.io

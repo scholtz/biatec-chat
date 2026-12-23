@@ -1,7 +1,7 @@
 ---
 id: T-273
 title: "Evidence verifier: escape bundle strings in the output (BCHAT-056)"
-status: backlog
+status: review
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["packages/evidence-verifier/**"]
 parallel: no
 conflicts_with: [T-272]
 issue: "#444"
-branch: ""
-owner: ""
+branch: "task/T-273"
+owner: "worker-T-273"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -58,3 +58,5 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 15:48 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:10 · coordinator · in-progress → review · PR open, in code review

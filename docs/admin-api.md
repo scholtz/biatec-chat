@@ -44,8 +44,10 @@ Code: `backend/Biatec.Chat.Api/Admin/`. Tests: `backend/Biatec.Chat.Tests/Admin/
   the admin evidence chain.
 - Biatec OIDC has no operator claim or group yet; named keys are the fallback. The intended OIDC-based alternative is
   recorded in [required-changes-biatec-oidc.md, row 23](required-changes-biatec-oidc.md#23-operator-identity-claim-for-the-admin-api-t-097).
-- Requests go to any registered tenant host (the tenant middleware resolves every request by `Host`), for example
-  `https://chat.biatec.io`. The operator acts on any tenant by id; the host used for the call does not scope it.
+- Requests go to a host listed in `Admin:Hosts` (`https://chat.biatec.io` in production, `https://stage.chat.biatec.io` on stage;
+  [admin-dashboard.md](admin-dashboard.md#which-hosts-serve-it)). On every other host, and while the list is empty, every
+  operator route answers `404` before the key is checked: the operator acts on any tenant by id, and a tenant that proxies its own host could read
+  a key sent there. Never send an operator key to a tenant's host.
 
 ### Browser and CSRF posture
 

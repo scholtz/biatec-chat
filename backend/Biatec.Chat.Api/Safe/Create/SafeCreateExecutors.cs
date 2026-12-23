@@ -505,6 +505,23 @@ public sealed class SafeDeployLandedObserver(Biatec.Chat.Core.Data.ChatDbContext
     }
 }
 
+/// <summary>Logs a warning at startup for the networks whose safe validator application the operator has not pinned (BCHAT-010).</summary>
+public sealed class SafeDeploymentStartupCheck(IOptions<SafeDeploymentOptions> options, ILogger<SafeDeploymentStartupCheck> log) : IHostedService
+{
+    private static readonly string[] Networks = ["mainnet", "testnet"];
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        var open = Networks.Where(n => options.Value.For(n).ValidatorAppId is null).ToList();
+        if (open.Count > 0)
+            log.LogWarning("Safe:Deployment:Pins sets no ValidatorAppId for {Networks}: safe.create accepts the validator application id the builder sidecar chooses " +
+                "(the pinned algo-safe program still refuses, on chain, a validator with other code). Set the id of the validator you reviewed.", string.Join(", ", open));
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
 public static class SafeCreateRegistration
 {
     /// <summary>
@@ -521,6 +538,7 @@ public static class SafeCreateRegistration
         services.TryAddSingleton<ISafeChainReader, AlgodSafeChainReader>();
         services.AddOptions<SafeDeploymentOptions>().BindConfiguration(SafeDeploymentOptions.Section)
             .Validate(SafeDeploymentOptions.Valid, "Safe:Deployment:Pins: a pin must set at least one of ApprovalSha256, ClearSha256 or ValidatorAppId.").ValidateOnStart();
+        services.AddHostedService<SafeDeploymentStartupCheck>();
         services.TryAddSingleton<ISafeBuilder, SafeBuilder>();
         services.AddScoped<SafeCreateService>();
         services.AddScoped<Biatec.Chat.Api.Chat.Confirm.IStepLandedObserver, SafeDeployLandedObserver>();

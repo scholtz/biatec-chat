@@ -26,6 +26,41 @@ public sealed record ModelRequest
 
     /// <summary>Overrides Bedrock:MaxTokens for this call; it can only lower the configured value.</summary>
     public int? MaxTokens { get; init; }
+
+    /// <summary>Filled by the client with what the call used, for a caller that must account for it without a usage event.</summary>
+    public ModelCallMeter? Meter { get; init; }
+}
+
+/// <summary>
+/// What a call used that no <see cref="ModelUsage"/> reports: Bedrock sends usage last, so an aborted, stalled or
+/// truncated attempt has none. Every attempt sent to the model counts, except those it refused to run.
+/// </summary>
+public sealed class ModelCallMeter
+{
+    private readonly Lock _lock = new();
+    private int _attempts;
+    private long _earlierBytes, _lastBytes;
+
+    public void AttemptSent()
+    {
+        lock (_lock)
+        {
+            _attempts++;
+            _earlierBytes += _lastBytes;
+            _lastBytes = 0;
+        }
+    }
+
+    /// <summary>The last attempt failed without running the model (throttled, rejected, not connected).</summary>
+    public void AttemptRefused() { lock (_lock) _attempts--; }
+
+    public void Output(int utf8Bytes) { lock (_lock) _lastBytes += utf8Bytes; }
+
+    /// <summary>Attempts without a usage event and the UTF-8 bytes they produced; usage always belongs to the last attempt.</summary>
+    public (int Attempts, long OutputBytes) Unreported(bool lastReported)
+    {
+        lock (_lock) return lastReported ? (Math.Max(0, _attempts - 1), _earlierBytes) : (_attempts, _earlierBytes + _lastBytes);
+    }
 }
 
 public abstract record ModelStreamEvent;

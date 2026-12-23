@@ -1,7 +1,7 @@
 ---
 id: T-258
 title: "Consent stream reads fresh state and never overwrites an ended step (BCHAT-048, BCHAT-057, BCHAT-061, BCHAT-011, BCHAT-038)"
-status: in-progress
+status: review
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -67,3 +67,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 15:10 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 15:47 · coordinator · in-progress → review · PR open, in code review

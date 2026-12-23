@@ -1,7 +1,7 @@
 ---
 id: T-266
 title: "Run tools only after the stop reason tool_use (BCHAT-066)"
-status: backlog
+status: review
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Api/Orchestration/**", "backend/Biatec.Chat.Tests/Or
 parallel: yes
 conflicts_with: []
 issue: "#454"
-branch: ""
-owner: ""
+branch: "task/T-266"
+owner: "worker-T-266"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -59,3 +59,5 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 15:48 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:22 · coordinator · in-progress → review · PR open, in code review

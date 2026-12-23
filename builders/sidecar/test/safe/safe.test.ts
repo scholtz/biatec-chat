@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import algosdk from "algosdk";
-import { ACT_ALL, ACT_PAY, PRIV_GROUP, PRIV_POLICY, PT_ADMIN, PT_TRANSACTION_GROUP, ZERO_ADDR, createAppCallSafeTxn, createAssetSafeTxn, createPaymentSafeTxn, toSafeTxnGroup } from "algo-safe";
+import { ACT_ALL, ACT_PAY, PRIV_GROUP, PRIV_POLICY, PT_ADMIN, PT_TRANSACTION_GROUP, VALIDATOR_APPROVAL_SHA256_HEX, ZERO_ADDR, createAppCallSafeTxn, createAssetSafeTxn, createPaymentSafeTxn, toSafeTxnGroup } from "algo-safe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp, type BuildContext } from "../../src/app.js";
 import { loadConfig } from "../../src/config.js";
@@ -243,6 +244,20 @@ describe("safe.create", () => {
     expect(t.applicationCall!.appIndex).toBe(0n);
     expect(t.sender.toString()).toBe(alice);
     expect(r.preview).toMatchObject({ kind: "safe.create", step: "deploy", name: "Team Safe", valueMicroAlgo: "0", validatorAppId: "4242" });
+  });
+
+  it("deploys the algo-safe release the backend pins", async () => {
+    const r = await b()["safe.create"]!({ sender: alice, name: "Team Safe" }, ctx());
+    const call = decode(r.transactions[0]!).applicationCall!;
+    const pins = readFileSync(new URL("../../../../backend/Biatec.Chat.Tools/Safe/Create/SafeDeploymentOptions.cs", import.meta.url), "utf8");
+    const pin = (name: string) => new RegExp(`const string ${name} = "([0-9a-f]{64})"`).exec(pins)?.[1];
+    const sha256 = (program: Uint8Array) => createHash("sha256").update(program).digest("hex");
+    const hint = "the algo-safe package changed the contract: review the release, then update AlgoSafeRelease in SafeDeploymentOptions.cs and the fixture sidecar-safe-create.json";
+    expect(sha256(call.approvalProgram!), hint).toBe(pin("ApprovalSha256"));
+    expect(sha256(call.clearProgram!), hint).toBe(pin("ClearSha256"));
+    // Creating a safe with a validator of other code fails on chain: the approval program holds the reviewed validator's hash.
+    expect(Buffer.from(call.approvalProgram!).includes(Buffer.from(VALIDATOR_APPROVAL_SHA256_HEX, "hex"))).toBe(true);
+    expect(algosdk.bytesToBigInt(call.appArgs![2]!)).toBe(4242n);
   });
 
   it("builds bootstrap for a fresh safe, and a grouped bootstrap with finalize", async () => {

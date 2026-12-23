@@ -20,6 +20,7 @@ using Biatec.Chat.Tools.Mcp;
 using Biatec.Chat.Tools.Safe.Create;
 using Biatec.Chat.Tools.Signing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -180,6 +181,117 @@ public sealed class SafeCreateBuilderTests
         await mainnetOnly.BuildDeployAsync("testnet", Alice, "Team Safe");
     }
 
+    /// <summary>The captured deploy step with its transaction and the validator the preview states (null: none) changed.</summary>
+    private static BuildResult Tampered(Action<ApplicationCreateTransaction> change, string? statedValidator = "4242")
+    {
+        var node = JsonNode.Parse(Fx.GetProperty("deploy").GetRawText())!;
+        var tx = (ApplicationCreateTransaction)Transaction.FromBase64String(node["transactions"]![0]!.GetValue<string>());
+        change(tx);
+        node["transactions"]![0] = Convert.ToBase64String(AlgoEncoder.EncodeToMsgPackOrdered(tx));
+        if (statedValidator is null) node["preview"]!.AsObject().Remove("validatorAppId");
+        else node["preview"]!["validatorAppId"] = statedValidator;
+        return SidecarFixture.Result(JsonDocument.Parse(node.ToJsonString()).RootElement);
+    }
+
+    private static Action<ApplicationCreateTransaction> Validator(ulong id) => tx =>
+    {
+        var arg = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(arg, id);
+        var args = tx.ApplicationArgs.ToList();
+        args[2] = arg;
+        tx.ApplicationArgs = args;
+    };
+
+    private static Task<SafeBuild> Deploy(BuildResult answer, SafeDeploymentPin? pin = null)
+    {
+        var options = new SafeDeploymentOptions();
+        if (pin is not null) options.Pins["testnet"] = pin;
+        return new SafeBuilder(new OneShot((_, _) => answer), Microsoft.Extensions.Options.Options.Create(options)).BuildDeployAsync("testnet", Alice, "Team Safe");
+    }
+
+    [Fact]
+    public async Task SafeCreate_the_validator_is_read_from_the_signed_bytes_and_a_different_description_is_refused()
+    {
+        // BCHAT-067: the call names another validator while the description keeps the pinned one, or no longer names one.
+        foreach (var pin in new[] { null, new SafeDeploymentPin { ValidatorAppId = 4242 } })
+        {
+            foreach (var stated in new[] { "4242", "04242", null })
+            {
+                var e = await Assert.ThrowsAsync<SafeBuildException>(() => Deploy(Tampered(Validator(666666), stated), pin));
+                Assert.Contains("validator", e.Message);
+            }
+            var lied = await Assert.ThrowsAsync<SafeBuildException>(() => Deploy(Tampered(_ => { }, "666666"), pin));
+            Assert.Contains("validator", lied.Message);
+        }
+
+        // Bytes and description agree: without a pin that validator is reported, with one it is refused.
+        var both = Tampered(Validator(666666), "666666");
+        Assert.Equal(666666UL, (await Deploy(both)).ValidatorAppId);
+        var pinned = await Assert.ThrowsAsync<SafeBuildException>(() => Deploy(both, new SafeDeploymentPin { ValidatorAppId = 4242 }));
+        Assert.Contains("pinned", pinned.Message);
+        Assert.Equal(ulong.MaxValue, (await Deploy(Tampered(Validator(ulong.MaxValue), ulong.MaxValue.ToString()))).ValidatorAppId);
+    }
+
+    [Fact]
+    public async Task SafeCreate_without_configuration_only_the_reviewed_algo_safe_release_is_accepted()
+    {
+        // BCHAT-010: nothing is configured, yet another program is refused. The unchanged call is accepted.
+        await Deploy(Tampered(_ => { }));
+        await new SafeBuilder(new OneShot((_, _) => Tampered(_ => { }))).BuildDeployAsync("testnet", Alice, "Team Safe");
+
+        var other = Tampered(tx => tx.ApprovalProgram = new TEALProgram([.. tx.ApprovalProgram.Bytes, 0x43]));
+        Assert.Contains("approval program", (await Assert.ThrowsAsync<SafeBuildException>(() => Deploy(other))).Message);
+        Assert.Contains("approval program", (await Assert.ThrowsAsync<SafeBuildException>(() => new SafeBuilder(new OneShot((_, _) => other)).BuildDeployAsync("testnet", Alice, "Team Safe"))).Message);
+        // A pin of the validator alone, or a blank hash, does not switch the program check off.
+        Assert.Contains("approval program", (await Assert.ThrowsAsync<SafeBuildException>(() => Deploy(other, new SafeDeploymentPin { ApprovalSha256 = " ", ValidatorAppId = 4242 }))).Message);
+        var clear = Tampered(tx => tx.ClearStateProgram = new TEALProgram([0x0b, 0x81, 0x00, 0x43]));
+        Assert.Contains("clear-state program", (await Assert.ThrowsAsync<SafeBuildException>(() => Deploy(clear))).Message);
+
+        // An operator can accept another release by its hash.
+        var tx = (ApplicationCreateTransaction)Transaction.FromBase64String(other.Transactions[0]);
+        await Deploy(other, new SafeDeploymentPin { ApprovalSha256 = Sha(tx.ApprovalProgram.Bytes) });
+    }
+
+    private sealed class Warnings : Microsoft.Extensions.Logging.ILogger<SafeDeploymentStartupCheck>
+    {
+        public readonly List<string> Lines = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? e, Func<TState, Exception?, string> format)
+        {
+            if (level == Microsoft.Extensions.Logging.LogLevel.Warning) Lines.Add(format(state, e));
+        }
+    }
+
+    [Theory]
+    [InlineData(null, null, "mainnet, testnet")]
+    [InlineData("1", null, "for testnet:")]
+    [InlineData("1", "2", null)]
+    public async Task SafeCreate_configured_pins_are_read_and_a_network_without_a_validator_pin_is_warned_about_at_start(string? mainnet, string? testnet, string? warned)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Builders:BaseAddress"] = "http://localhost:1",
+            ["Builders:InternalSecret"] = "test-secret-0123456789",
+            ["Safe:Deployment:Pins:mainnet:ValidatorAppId"] = mainnet,
+            ["Safe:Deployment:Pins:testnet:ValidatorAppId"] = testnet,
+        }.Where(x => x.Value is not null)).Build();
+        var log = new Warnings();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton<Microsoft.Extensions.Logging.ILogger<SafeDeploymentStartupCheck>>(log);
+        services.AddSafeCreateTools(configuration);
+        await using var sp = services.BuildServiceProvider();
+
+        var pin = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SafeDeploymentOptions>>().Value.For("mainnet");
+        Assert.Equal(mainnet, pin.ValidatorAppId?.ToString());
+        Assert.Equal((AlgoSafeRelease.ApprovalSha256, AlgoSafeRelease.ClearSha256), (pin.ApprovalSha256, pin.ClearSha256));
+
+        await sp.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<SafeDeploymentStartupCheck>().Single().StartAsync(default);
+        if (warned is null) Assert.Empty(log.Lines);
+        else Assert.Contains(warned, Assert.Single(log.Lines));
+    }
+
     [Fact]
     public async Task SafeCreate_builder_refuses_a_group_built_for_another_network()
     {
@@ -234,7 +346,7 @@ public sealed class SafeCreateBuilderTests
         Assert.Equal(2UL, g.Threshold);
         Assert.Equal(7UL, g.AllowedActions);
         Assert.Equal("Signers", g.Name);
-        Assert.Equal("Team Safe", SafeAbi.DeployName(Transaction.FromBase64String(Fx.GetProperty("deploy").GetProperty("transactions")[0].GetString()!)));
+        Assert.Equal(("Team Safe", 4242UL), SafeAbi.DeployArgs(Transaction.FromBase64String(Fx.GetProperty("deploy").GetProperty("transactions")[0].GetString()!)));
     }
 }
 
@@ -361,7 +473,7 @@ public sealed class SafeCreateFlowTests : IAsyncLifetime
                     Seed(g0.GetProperty("name").GetString()!, (ulong)g0.GetProperty("threshold").GetInt32(), 3, (ulong)g0.GetProperty("allowedActions").GetInt32()),
                     MembersArg(g0.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("address").GetString()!).ToList()), new byte[8]]);
             }
-            else SetArgs(txns[0], [SafeAbi.CreateApplication, AbiString(p.GetProperty("name").GetString()!), new byte[8]]);
+            else SetArgs(txns[0], [SafeAbi.CreateApplication, AbiString(p.GetProperty("name").GetString()!), U64(4242)]);
             var grouped = Biatec.Chat.Tools.Algod.AlgorandGroup.Ensure(txns).Transactions;
             var preview = JsonNode.Parse(fx.GetProperty("preview").GetRawText())!.AsObject();
             if (step == "bootstrap")

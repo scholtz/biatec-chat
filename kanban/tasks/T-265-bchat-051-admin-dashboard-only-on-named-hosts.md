@@ -1,7 +1,7 @@
 ---
 id: T-265
 title: "Admin dashboard only on named hosts (BCHAT-051)"
-status: backlog
+status: done
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Api/Admin/**", "backend/Biatec.Chat.Api/Hosting/**",
 parallel: no
 conflicts_with: [T-276]
 issue: "#439"
-branch: ""
-owner: ""
+branch: "task/T-265"
+owner: "worker-T-265"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -55,6 +55,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 16:23 · approve · PR #485 merged into main @ 7b1ef85 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 15:37 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:06 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 16:23 · user · review → done · PR #485 merged into main @ 7b1ef85 (synced by kanban-sync)

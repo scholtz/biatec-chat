@@ -318,3 +318,7 @@ jobs:
           python3 k8s/rbac/check_role.py
           python3 k8s/rbac/check_role.py --self-test
           bash k8s/rbac/test-preflight.sh
+      # The deploy generates keys only when the cluster secret does not exist (BCHAT-053): the committed step against a fake kubectl.
+      - name: Check the generated-secret step of the deploy
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-generated-secret.sh

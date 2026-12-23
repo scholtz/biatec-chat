@@ -1,7 +1,7 @@
 ---
 id: T-262
 title: "Safe creation: read the validator from the signed bytes (BCHAT-067, BCHAT-010)"
-status: backlog
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Tools/Safe/Create/**", "backend/Biatec.Chat.Tests/Sa
 parallel: yes
 conflicts_with: []
 issue: "#455"
-branch: ""
-owner: ""
+branch: "task/T-262"
+owner: "worker-T-262"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -58,6 +58,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 16:14 · approve · PR #487 merged into main @ 2ddd2ba (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 15:42 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:04 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 16:14 · user · review → done · PR #487 merged into main @ 2ddd2ba (synced by kanban-sync)

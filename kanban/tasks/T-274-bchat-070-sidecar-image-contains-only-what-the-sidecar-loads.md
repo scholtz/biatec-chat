@@ -1,7 +1,7 @@
 ---
 id: T-274
 title: "Sidecar image contains only what the sidecar loads (BCHAT-070, BCHAT-044)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["builders/sidecar/**", "docs/security-notes-dependencies.md"]
 parallel: yes
 conflicts_with: []
 issue: "#458"
-branch: ""
-owner: ""
+branch: "task/T-274"
+owner: "worker-T-274"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -61,3 +61,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:22 · coordinator · backlog → in-progress · dispatched to worker
