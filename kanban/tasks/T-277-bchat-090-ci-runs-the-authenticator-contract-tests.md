@@ -5,9 +5,9 @@ status: backlog
 priority: P2
 epic: "Security"
 blocked_by: []
-area: [".github/workflows/ci.yml"]
+area: [".github/workflows/ci.yml", "docs/cicd.md"]
 parallel: no
-conflicts_with: [T-275, T-283]
+conflicts_with: [T-274, T-275, T-283]
 issue: "#478"
 branch: ""
 owner: ""
@@ -33,15 +33,18 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: Mock with two keys and JSON groups, and a second run with device proofs once BCHAT-076 is fixed.
+- In, the rest of BCHAT-044 (#297, found in the review of PR #492): run the offline `infra/aws/test-scripts.sh` in CI, and run the `e2e` suite there
+  against the mock, or write down in `docs/cicd.md` why it stays out.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
 
-Parallel work possible: **no**. Don't run it at the same time as T-275, T-283: they change the same files.
+Parallel work possible: **no**. Don't run it at the same time as T-274, T-275, T-283: they change the same files.
 
 ## Acceptance criteria
 
 - [ ] BCHAT-090: TEST-073 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
+- [ ] BCHAT-044: `infra/aws/test-scripts.sh` runs in CI; `e2e` runs in CI or its absence is explained in `docs/cicd.md`.
 - [ ] The existing test suites of the changed parts pass.
 
 ## Verification
