@@ -153,7 +153,7 @@ describe("Confirm the version on npm", () => {
     stub("npm", 'echo "sha512-other"');
     const r = run("Confirm the version on npm", env);
     expect(r.status).toBe(1);
-    expect(r.out).toContain("is not what this commit packs");
+    expect(r.out).toContain("differs from the tarball this run packed");
     expect(r.calls.match(/^npm /gm)).toHaveLength(1);
   });
 });

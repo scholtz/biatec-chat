@@ -157,8 +157,9 @@ not on npm.
 - Published, but the tag or release is missing (npm took too long to show the version, or GitHub failed): re-run the
   failed jobs. Re-running all jobs, or a tag or manual run (below), finishes the release too. The version is not
   published again, and an existing tag or release is kept.
-- "is not what this commit packs": npm has this version with other contents, so it was published from another commit.
-  Nothing is tagged. Run the workflow from the commit it was published from, or bump the version.
+- "differs from the tarball this run packed": npm has this version with other contents, so nothing is tagged. If an
+  earlier run published it, re-run that run's failed jobs (they reuse its tarball). Otherwise run the workflow from the
+  commit it was published from, or bump the version.
 
 ### Other ways to publish
 
@@ -207,8 +208,8 @@ publish waits for approval. The tag and the GitHub release are made by a separat
 
 1. **npm organization `biatec`** (reserves the `@biatec` scope): done by the scope owner (scholtz).
 2. **First publish**: done. `0.1.0` (dist-tag `latest`) and `0.0.0-stage` were published on 2026-10-20 by a manual
-   run of the earlier version of this workflow, which made no tag or GitHub release; those of `0.1.0` were made by
-   hand. `0.0.0-stage` is a prerelease and lower, so the version check ignores it. **The next release is
+   run of the earlier version of this workflow, which made no tag or GitHub release; `0.1.0` got
+   both separately. `0.0.0-stage` is a prerelease and lower, so the version check ignores it. **The next release is
    simply a version bump** (above).
 3. **Configure the trusted publisher** (if not done yet): npmjs.com → package `@biatec/chat-widget` → Settings → **Trusted Publisher** →
    GitHub Actions: Organization or user `scholtz`, Repository `biatec-chat`, Workflow filename `publish-widget.yml`,

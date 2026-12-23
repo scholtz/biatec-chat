@@ -68,7 +68,8 @@ env:
   CHANGELOG_AWK: '/^## / { if (found) exit; if ($2 == v) { found = 1; next } } found { print }'
 
 jobs:
-  # Decides what this run does. Reads only package.json, git history and the public npm registry (no auth).
+  # Decides what this run does. Reads only package.json, git history, the public npm registry (no auth) and,
+  # with the read-only token, whether the version has a GitHub release.
   check:
     runs-on: ubuntu-latest
     outputs:
@@ -410,7 +411,7 @@ jobs:
               exit 0
             fi
             if [ -n "$actual" ]; then
-              echo "::error::$PACKAGE@$VERSION on npm is not what this commit packs (npm: $actual, this run: sha512-$hash). It was published from other contents, so nothing is tagged or released here. Release the commit it was published from, or bump the version."
+              echo "::error::$PACKAGE@$VERSION on npm differs from the tarball this run packed (npm: $actual, this run: sha512-$hash), so nothing is tagged or released here. If an earlier run published it, re-run that run's failed jobs (they reuse its tarball); otherwise release the commit it was published from, or bump the version."
               exit 1
             fi
             echo "$PACKAGE@$VERSION is not visible on npm yet (attempt $i of $attempts)."
