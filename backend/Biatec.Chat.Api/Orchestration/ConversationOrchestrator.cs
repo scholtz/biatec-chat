@@ -35,7 +35,7 @@ public sealed record ChatTurn(
 
 /// <summary>
 /// The tool loop: model, then gate, then executor, then the result (wrapped as untrusted data) back to the model,
-/// until the model answers in text. Every tool call is checked by <see cref="ToolGate"/> regardless of what the model
+/// until the model answers in text. Tools run only after the stop reason tool_use. Every tool call is checked by <see cref="ToolGate"/> regardless of what the model
 /// was shown. Streams <see cref="ChatEvent"/>s and persists every message after redaction.
 /// </summary>
 public sealed class ConversationOrchestrator(
@@ -149,6 +149,16 @@ public sealed class ConversationOrchestrator(
                 yield break;
             }
 
+            // A tool call is only a proposal until the model stops with tool_use: after any other stop it may be cut off or
+            // blocked, so it is neither run nor stored (a stored call without its result would make the next request invalid).
+            var ending = Ending(stop?.StopReason, toolUses.Count);
+            if (ending is not null)
+            {
+                log.LogWarning("The model's reply for conversation {Conversation} did not end normally ({Reason}); {Dropped} proposed tool calls were not run",
+                    turn.ConversationId, stop?.StopReason ?? "no stop event", toolUses.Count);
+                toolUses.Clear();
+            }
+
             var storedCalls = toolUses.Select(t => new StoredToolCall(t.ToolUseId, ResolveName(t.Name, wireToCapability), t.InputJson)).ToList();
             // Tool arguments are redacted by the capability's input schema before they are stored or recorded.
             var storedForDb = storedCalls.Select(c => c with { Input = redactor.Redact(MessageRole.Assistant, c.Name, RedactBySchema(c.Name, c.Input, input: true)) }).ToList();
@@ -161,6 +171,7 @@ public sealed class ConversationOrchestrator(
             foreach (var c in storedForDb)
                 await RecordAsync(turn.ConversationId, EvidenceKinds.ToolCall, EvidencePayloads.ToolCall(c.Id, c.Name, c.Input), CancellationToken.None);
 
+            if (ending is not null) yield return ending;
             if (toolUses.Count == 0) yield break;
 
             messages.Add(stop?.Message ?? AssistantMessage(text.ToString(), storedCalls));
@@ -249,6 +260,21 @@ public sealed class ConversationOrchestrator(
         yield return new ErrorEvent("tool_loop_limit", "The assistant took too many steps. Please rephrase and try again.", false);
     }
 
+    /// <summary>
+    /// Null when the reply ended as it should: tool_use with tool calls (they may run), or a finished answer without any.
+    /// Else what the user is told; every reason not known here counts as incomplete. The widget translates by the code.
+    /// </summary>
+    private static ErrorEvent? Ending(string? stopReason, int toolCalls) => stopReason switch
+    {
+        "tool_use" when toolCalls > 0 => null,
+        "end_turn" or "stop_sequence" when toolCalls == 0 => null,
+        "max_tokens" or "model_context_window_exceeded" =>
+            new ErrorEvent("reply_truncated", "The reply was too long and was cut off before it was finished. Ask for a shorter answer or one step at a time.", false),
+        "content_filtered" or "guardrail_intervened" =>
+            new ErrorEvent("reply_blocked", "The reply was stopped by a content filter. Please rephrase your message.", false),
+        _ => new ErrorEvent("reply_incomplete", "The reply ended before it was finished. Please try again.", true),
+    };
+
     private Task RecordAsync(Guid conversationId, string kind, System.Text.Json.Nodes.JsonObject payload, CancellationToken ct) =>
         evidence is null ? Task.CompletedTask : evidence.RecordAsync(conversationId, kind, payload, ct);
 
@@ -313,7 +339,8 @@ public sealed class ConversationOrchestrator(
     private static ModelMessage AssistantMessage(string text, IReadOnlyList<StoredToolCall> calls)
     {
         var content = new List<ContentBlock>();
-        if (text.Length > 0) content.Add(new ContentBlock { Text = text });
+        // Bedrock rejects a whitespace-only text block.
+        if (!string.IsNullOrWhiteSpace(text)) content.Add(new ContentBlock { Text = text });
         foreach (var c in calls)
             content.Add(new ContentBlock { ToolUse = new ToolUseBlock { ToolUseId = c.Id, Name = PromptBuilder.WireName(c.Name), Input = DocumentJson.FromJson(string.IsNullOrWhiteSpace(c.Input) ? "{}" : c.Input) } });
         return new ModelMessage { Role = ConversationRole.Assistant, Content = content };
@@ -341,7 +368,7 @@ public sealed class ConversationOrchestrator(
                 case MessageRole.Assistant:
                 {
                     var calls = ParseCalls(r.ToolCalls);
-                    if (r.Content.Length == 0 && calls.Count == 0) break;
+                    if (string.IsNullOrWhiteSpace(r.Content) && calls.Count == 0) break;
                     AddMerged(result, AssistantMessage(r.Content, calls));
                     if (calls.Count == 0) break;
                     var stored = i + 1 < rows.Count && rows[i + 1].Role == MessageRole.Tool ? ParseResults(rows[i + 1].ToolResults) : [];

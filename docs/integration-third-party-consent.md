@@ -37,7 +37,10 @@ You already have the exact unsigned transaction group and want the consent in ha
 
 1. `POST /connect/ciba` with the group and an optional `binding_message`. Biatec OIDC decodes the group itself and builds the
    `authorization_details`. Your amounts and payees are never what is approved; the group is. A `binding_message` is one line of plain
-   text of at most 140 characters: line breaks, direction controls and invisible characters are refused with `400 invalid_request`.
+   text of at most 140 characters (code points), normalized to Unicode NFC, with no leading or trailing space and no repeated spaces.
+   Line breaks, direction controls, invisible characters and anything else that breaks the
+   [text rules](../packages/consent-protocol/spec/biatec-consent-protocol.md#15-text-rules) (section 15, relying-party profile) are
+   refused with `400 invalid_request`, never corrected.
 2. Show the returned `binding_code` to the user on your surface. They type it into the authenticator; the authenticator never
    displays it (number matching).
 3. Poll `POST /token` with `grant_type=urn:openid:params:grant-type:ciba` and the `auth_req_id` until you get the token

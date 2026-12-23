@@ -239,8 +239,7 @@ public sealed class SafeBuilder(IBuildersClient builders, Microsoft.Extensions.O
         if (group.Transactions.Any(t => t.RekeyTo is { } r && r.Bytes.Any(b => b != 0)))
             throw new SafeBuildException("The built group rekeys the sender.");
         // A group built for another chain is never previewed as this network's (BCHAT-010).
-        var genesis = network switch { "mainnet" => "mainnet-v1.0", "testnet" => "testnet-v1.0", _ => null };
-        if (genesis is null || group.Transactions.Any(t => t.GenesisId != genesis))
+        if (group.Transactions.Any(t => !AlgorandGenesis.Matches(t, network)))
             throw new SafeBuildException("The built group belongs to a different network.");
         if (group.Transactions.Any(t => GroupFees.TooHigh(t.Fee, t is ApplicationCallTransaction)) || GroupFees.GroupTooHigh(group.Transactions.Select(t => t.Fee)))
             throw new SafeBuildException("The built group pays an unexpectedly high fee.");

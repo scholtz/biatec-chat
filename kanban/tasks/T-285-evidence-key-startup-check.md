@@ -1,7 +1,7 @@
 ---
 id: T-285
 title: "Backend: report at start when the evidence key does not match the stored public key (BCHAT-053)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Api/Evidence/Keys/**", "backend/Biatec.Chat.Tests/Ev
 parallel: no
 conflicts_with: [T-276]
 issue: "#441"
-branch: ""
-owner: ""
+branch: "task/T-285"
+owner: "worker-T-285"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -55,3 +55,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:49 · coordinator · (new) → backlog · proposed by the worker and the reviewer of T-254; taken by scholtz
+- 2026-12-23 16:38 · coordinator · backlog → in-progress · dispatched to worker

@@ -14,6 +14,7 @@ still needs a reachable API server for discovery (even with `--validate=false`),
 `Oidc__Issuer`, `Oidc__McpResource`, `Mcp__Endpoint`, `Algod__Networks__*`) and `builders-env.patch.yaml` (`ALGOD_URL_*`).
 `main` uses `oidc.biatec.io` and `mcp.biatec.io/tools`; `stage` uses `stage.oidc.biatec.io` and `stage.mcp.biatec.io/tools`
 (per `docs/AWS-AGENTCORE-GUIDE.md`). Both use the public Nodely mainnet/testnet algod; change per overlay if stage needs other nodes.
+Liquidity (`dex.addLiquidity`, `dex.removeLiquidity`, liquidity proposals of a safe) is refused on a network without `Algod__Networks__<network>__Url`: pools are confirmed there.
 
 ## Client address behind the ingress
 

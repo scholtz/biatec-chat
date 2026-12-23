@@ -11,6 +11,8 @@ on:
       overlay: {type: string, required: true, description: "k8s/<overlay>: stage or main"}
       namespace: {type: string, required: true}
       tag: {type: string, required: true, description: "Image tag of all images in the overlay, already in the registry"}
+      # The steps below always come from the commit the calling workflow runs from; the files they deploy (overlay, migrations, k8s/rbac/preflight.sh) from this one.
+      ref: {type: string, required: false, default: "", description: "Full commit the images were built from, when it is not the caller's own (promotion). Empty on stage only"}
 
 permissions:
   contents: read
@@ -25,8 +27,17 @@ jobs:
       NAMESPACE: ${{ inputs.namespace }}
       OVERLAY: k8s/${{ inputs.overlay }}
       TAG: ${{ inputs.tag }}
+      PROMOTED_COMMIT: ${{ inputs.ref }}
     steps:
+      # Without a commit the checkout below would silently take the files of the dispatched branch (BCHAT-088).
+      - name: Require the promoted commit
+        if: inputs.overlay != 'stage'
+        run: |
+          [[ "$PROMOTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No full commit for $TAG (got '$PROMOTED_COMMIT'); only stage deploys the caller's own commit."; exit 1; }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
 
@@ -73,12 +84,20 @@ jobs:
             if [ "$IMAGE_SIGNING_REQUIRED" = true ]; then echo "::error::$1"; exit 1; fi
             echo "::warning::$1 (not enforced: IMAGE_SIGNING_REQUIRED is not true)"
           }
+          # A promotion deploys the files of PROMOTED_COMMIT, so an image that is not known to be built from it always stops the deploy.
+          mismatch() {
+            if [ -n "$PROMOTED_COMMIT" ]; then echo "::error::$1"; exit 1; fi
+            problem "$1"
+          }
           for name in $images; do
             raw="$(docker buildx imagetools inspect "$name:$TAG" --format '{{json .Manifest.Digest}}')" \
-              || { problem "Could not read the manifest of $name:$TAG (no such tag, or the registry refused)."; continue; }
+              || { mismatch "Could not read the manifest of $name:$TAG (no such tag, or the registry refused)."; continue; }
             digest="${raw//\"/}"
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { problem "Could not resolve $name:$TAG to a digest."; continue; }
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { mismatch "Could not resolve $name:$TAG to a digest."; continue; }
             revision="$(docker buildx imagetools inspect "$name@$digest" --format '{{ index .Image.Config.Labels "org.opencontainers.image.revision" }}' 2>/dev/null || true)"
+            if [ -n "$PROMOTED_COMMIT" ] && [ "$revision" != "$PROMOTED_COMMIT" ]; then
+              mismatch "$name:$TAG points at an image built from commit '${revision:-unknown}', not from the promoted $PROMOTED_COMMIT."
+            fi
             if [ -n "$tag_sha" ] && [ "${revision::7}" != "$tag_sha" ]; then
               problem "$name:$TAG points at an image built from commit '${revision:-unknown}', not from $tag_sha."
               continue
@@ -93,6 +112,42 @@ jobs:
             NAME="$name" DIGEST="$digest" yq -i '(.images[] | select(.name == strenv(NAME))).digest = strenv(DIGEST)' "$OVERLAY/kustomization.yaml"
           done
           yq -r '.images[] | .name + " -> " + (.digest // "by tag")' "$OVERLAY/kustomization.yaml"
+
+      # Promoting an older version: the migration step only adds migrations, it never takes one back, so the older backend would run on a
+      # schema it was never tested with. Refuse that before anything is written to the cluster (docs/cicd.md, "Promoting an older version").
+      # Tested by infra/ci/test-promotion.sh, like the other promotion steps.
+      - name: Refuse a database newer than the promoted version
+        if: inputs.ref != ''
+        run: |
+          known="$RUNNER_TEMP/known-migrations"; err="$RUNNER_TEMP/pvc-error"
+          sed -n 's/^ *\[Migration("\([^"]*\)")\].*/\1/p' backend/Biatec.Chat.Api/Migrations/*.cs > "$known"
+          [ -s "$known" ] || { echo "::error::Found no migrations in commit $PROMOTED_COMMIT."; exit 1; }
+          # No claim, or one that never got a volume: there is no database yet. Any other answer than these two and Bound stops the deploy.
+          rc=0
+          phase="$(kubectl get pvc data-biatec-chat-postgres-0 -n "$NAMESPACE" --request-timeout=30s -o 'jsonpath={.status.phase}' 2>"$err")" || rc=$?
+          if [ "$rc" -ne 0 ] && [ -z "$phase" ] && grep -qxF 'Error from server (NotFound): persistentvolumeclaims "data-biatec-chat-postgres-0" not found' "$err"; then phase=absent; fi
+          case "$rc $phase" in
+            "0 Bound") ;;
+            "0 Pending"|"1 absent") echo "No database yet (volume claim: $phase)."; exit 0 ;;
+            *) cat "$err" >&2; echo "::error::Could not read the volume claim of Postgres (exit $rc, phase '$phase'), so it is unknown which migrations the database has. Nothing was written."; exit 1 ;;
+          esac
+          # The last line proves that the list is complete; an empty or missing history table is a database without migrations.
+          applied="$(kubectl exec -i statefulset/biatec-chat-postgres -n "$NAMESPACE" -- psql -qtA -v ON_ERROR_STOP=1 -U biatec -d biatec_chat <<'SQL'
+          SELECT to_regclass('"__EFMigrationsHistory"') IS NOT NULL AS has_history \gset
+          \if :has_history
+          SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY "MigrationId";
+          \endif
+          SELECT 'end of list';
+          SQL
+          )" || applied=""
+          [ "$(tail -n1 <<<"$applied")" = "end of list" ] \
+            || { echo "::error::Could not read which migrations the production database has (is Postgres running?). Nothing was written."; exit 1; }
+          newer="$(sed '$d' <<<"$applied" | grep -vxFf "$known" || true)"
+          if [ -n "$newer" ]; then
+            echo "::error::The database already has migrations that $TAG does not know: $(tr '\n' ' ' <<<"$newer"). A deploy cannot undo them, so this version is not deployed and nothing was written. Promote a version that has them (docs/cicd.md)."
+            exit 1
+          fi
+          echo "Every migration of the database is part of commit $PROMOTED_COMMIT."
 
       # The random secrets (Postgres, Redis and builders passwords, the token-vault and evidence master keys). Each one is,
       # in this order: the environment's GitHub secret if set (to pin or rotate a value), else the value already in the
