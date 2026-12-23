@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: [T-263]
 area: ["backend/Biatec.Chat.Tools/Dex/Swap/**", "backend/Biatec.Chat.Tests/Dex/Swap/**"]
 parallel: no
-conflicts_with: [T-263]
+conflicts_with: []
 issue: "#500"
 branch: ""
 owner: ""
