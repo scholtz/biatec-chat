@@ -37,6 +37,7 @@ The findings above can be retested as fixed.
   during a confirm gives a plain error instead of the "sign-in unavailable" answer. Only a cancellation of the caller's own token may end the request.
 - In, noticed during T-267 (PR #498): `Admin/Dashboard/AdminLogin.cs` drops the refresh token it receives without revoking it. Revoke or park it like the other
   sign-ins do, and correct `docs/admin-dashboard.md`.
+- In, from the review of PR #490: the filter in `OidcClient.cs` (code exchange and refresh) has the same defect as `TokenVault.RefreshAsync` above.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
