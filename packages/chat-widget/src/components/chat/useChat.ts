@@ -146,6 +146,8 @@ const CODE_TEXT: Record<string, string> = {
   submit_failed: "chat.previewSubmitFailed",
 };
 const codeText = (code: string | null | undefined): string | null => (code && Object.prototype.hasOwnProperty.call(CODE_TEXT, code) ? t(CODE_TEXT[code]!) : null);
+/** Codes that end the step wherever they come from, also as the direct answer to a confirm. */
+const STEP_ENDS = ["preview_expired", "resume_failed", "action_failed", "expired", "network_rejected", "submit_failed"];
 /** Preview statuses after which nothing is pending any more. */
 const ENDED_PREVIEW: ActionPreview["status"][] = ["Submitted", "Completed", "Cancelled", "Expired", "Failed"];
 /** Longest delay setTimeout takes (about 24 days); longer waits are not armed. */
@@ -573,6 +575,7 @@ export function useChat(svc: ChatServices) {
         break;
       default:
         entry.note = codeText(r.errorCode) ?? (r.message || t("chat.previewFailed"));
+        if (STEP_ENDS.includes(r.errorCode ?? "") && hasEarlierStep(entry, hash)) entry.note = aboutThisStep(entry.note);
     }
     return false;
   }
@@ -732,12 +735,13 @@ export function useChat(svc: ChatServices) {
       case "failed": {
         const code = r.errorCode ?? "";
         const to = ENDED_AS[code] ?? "Failed";
-        const earlierSigned = entry.preview.steps.some((s) => s.groupHash !== hash && (s.status === "Completed" || s.status === "Submitted"));
+        const earlierSigned = hasEarlierStep(entry, hash);
         const why = code === "consent_denied" ? (earlierSigned ? "consent.partial" : "consent.denied") : code === "consent_expired" ? (earlierSigned ? "consent.partial" : "consent.timedOut") : null;
         entry.unknown = null;
         changeStep(entry, hash, { status: to, ...(r.txIds[0] ? { transactionId: r.txIds[0] } : {}) });
         cancelOpenSteps(entry, to);
         entry.note = why ? t(why) : (codeText(code) ?? (r.message || t("chat.previewFailed")));
+        if (!why && earlierSigned) entry.note = aboutThisStep(entry.note);
         return done();
       }
       default:
@@ -897,13 +901,27 @@ export function useChat(svc: ChatServices) {
     return true;
   }
 
+  /** Another step of the action has been handed to the network (or it is not known whether it was). */
+  function hasEarlierStep(e: PreviewEntry, hash: string): boolean {
+    return e.preview.steps.some((s) => s.groupHash !== hash && (s.status === "Completed" || s.status === "Submitted" || s.status === "Signing"));
+  }
+
+  /**
+   * A note about the end of a later step. Every such text (and the backend's messages) starts with the reason and goes on with "nothing was signed" or
+   * "ask for a fresh preview", which is about the whole action and wrong once an earlier step is on chain: only the reason is kept.
+   */
+  function aboutThisStep(note: string): string {
+    const end = note.indexOf(". ") + 1;
+    return `${end ? note.slice(0, end) : note} ${t("consent.stepEnded")}`;
+  }
+
   /** Everything that follows a consent that ended without a signature: the card stops waiting and says why. */
   function closeWithoutSignature(entry: PreviewEntry, to: "Cancelled" | "Expired" | "Failed", note: string, keepNote = false, byUser = true): void {
     // A multi-step action whose earlier steps already landed must not be told "nothing was signed". The plain "not approved"
-    // case says so for the step; a note that names its own reason or makes no claim (`keepNote`) is kept as it is.
+    // case says so for the step; of a note that names its own reason (`keepNote`) the reason is kept.
     const earlierSigned = entry.preview.steps.some((s) => s.status === "Completed" || s.status === "Submitted");
     cancelOpenSteps(entry, to);
-    entry.note = earlierSigned && !keepNote ? t("consent.partial") : note;
+    entry.note = !earlierSigned ? note : keepNote ? aboutThisStep(note) : t("consent.partial");
     syncKeepalive(entry);
     // Denied on the phone is the user's own action: Activity records it as theirs, before the card's change is logged.
     if (to === "Cancelled" && byUser && !earlierSigned) svc.onCancelled?.(entry.preview.previewId);

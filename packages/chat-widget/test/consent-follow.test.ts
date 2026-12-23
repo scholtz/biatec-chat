@@ -560,6 +560,62 @@ describe("following a phone approval", () => {
     expect(m.entry().note).not.toContain("was not approved");
   });
 
+  // "Nothing was submitted" and "ask for a fresh preview" are about the whole action: wrong once step 1 is on chain.
+  describe.each([
+    ["preview_expired", "The preview expired before the action was finished.", " Nothing was submitted. Ask for a fresh one."],
+    ["resume_failed", "The approval could not be used to complete the action.", " Nothing was submitted. Ask for a fresh preview."],
+    ["agent_stop", "Backend reason.", " Nothing was signed; ask again."], // a code without a text: the backend's message
+    ["code_failed", "The binding code was entered wrongly too many times on your phone.", " Nothing was signed."],
+    ["submit_failed", "The signed transaction could not be submitted, so nothing moved.", " Ask for a fresh preview to try again."],
+  ])("a step that ends with %s", (errorCode, reason, rest) => {
+    const failed = () => result("failed", { errorCode, message: "Backend reason. Nothing was signed; ask again." });
+    const steps = (first: ActionPreviewStatus) => preview("AwaitingConfirmation", {
+      steps: [
+        { stepId: "s1", index: 0, title: "One", status: first, groupHash: "H1", transactionId: "TX1" },
+        { stepId: "s2", index: 1, title: "Two", status: "AwaitingConfirmation", groupHash: "H2" },
+      ],
+    });
+    /** The end of step 2 as the approval's outcome, or found by reconcile after the answer to the confirm was lost. */
+    async function end(path: string, p: ActionPreview, stepId: string) {
+      const consent = fakeConsent({
+        stream: vi.fn(async function* () {
+          yield status({ ...ended("Approved"), stepId });
+          yield done(failed());
+        }),
+      });
+      const confirm = vi.fn(async () => (path === "consent" ? result("consent_pending", { consent: pending({ stepId }) }) : Promise.reject(new Error("offline"))));
+      const m = await mountChat(consent, [{ type: "preview_card", preview: p }], { previews: { confirm, reconcile: vi.fn(async (_id: string, hash: string) => (hash === "H1" ? result("in_progress") : failed())) } });
+      wrapper = m.wrapper;
+      await m.chat.confirmPreview("p1");
+      await settle();
+      return m.entry();
+    }
+
+    it.each([["consent", "Completed"], ["reconcile", "Completed"], ["consent", "Submitted"], ["reconcile", "Submitted"]] as const)("(%s) says only that about step 2 when step 1 is %s", async (path, first) => {
+      const e = await end(path, steps(first), "s2");
+      expect(e.preview.steps[0]!.status).toBe(first);
+      expect(e.note).toBe(`${reason} This step was not completed. Earlier steps are not affected.`);
+    });
+
+    it.each(["consent", "reconcile"])("(%s) keeps the whole text for an action with one step", async (path) => {
+      expect((await end(path, preview(), "s1")).note).toBe(reason + rest);
+    });
+  });
+
+  it("a later step refused at once by the network's answer says it about the step only", async () => {
+    const p = preview("AwaitingConfirmation", {
+      steps: [
+        { stepId: "s1", index: 0, title: "One", status: "Completed", groupHash: "H1", transactionId: "TX1" },
+        { stepId: "s2", index: 1, title: "Two", status: "AwaitingConfirmation", groupHash: "H2" },
+      ],
+    });
+    const m = await mountChat(undefined, [{ type: "preview_card", preview: p }]);
+    wrapper = m.wrapper;
+    m.confirm.mockResolvedValueOnce(result("failed", { errorCode: "submit_failed" }));
+    await m.chat.confirmPreview("p1");
+    expect(m.entry().note).toBe("The signed transaction could not be submitted, so nothing moved. This step was not completed. Earlier steps are not affected.");
+  });
+
   it("a late status of an earlier round does not close the card that is in a newer round", async () => {
     const newer = iso(Date.now() + 300_000);
     const consent = fakeConsent({

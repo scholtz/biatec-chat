@@ -96,13 +96,14 @@
     "consentUnsupported": "This action cannot be approved on your phone, so it cannot be signed. Nothing was signed.",
     "tooManyPending": "Too many approvals are waiting or requests are coming too fast. Please try again in a little while. Nothing was signed.",
     "partial": "This step was not approved, so it was not signed. Steps that already completed stay completed.",
+    "stepEnded": "This step was not completed. Earlier steps are not affected.",
     "lost": "This approval can no longer be followed here, so it is not known whether the action went through. It may have been signed and may still complete. Look at the latest transactions in your wallet before you ask for it again.",
     "sessionLost": "Your session has ended, so it cannot be shown here whether this action went through. Look at the latest transactions in your wallet before you ask for it again.",
     "sessionEnded": "Your session ended while the approval was waiting, so the action was cancelled. Nothing was signed. Sign in and ask for it again.",
     "agentPaused": "The agent was paused while the approval was waiting, so the action was cancelled. Nothing was signed. Resume the agent and ask for it again.",
     "agentAnalyzeOnly": "The agent was set to analyze only while the approval was waiting, so the action was cancelled. Nothing was signed. Change the mode and ask for it again.",
     "actionCancelled": "This action was cancelled before it was signed.",
-    "evidenceUnavailable": "Nothing was signed, because the record of this action cannot be written at the moment. Please try again later.",
+    "evidenceUnavailable": "This was not signed, because the record of this action cannot be written at the moment. Please try again later.",
     "actionFailed": "This action could not be completed, and its transaction did not go through. Ask for a fresh preview to try again."
   }
 }

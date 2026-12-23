@@ -96,13 +96,14 @@
     "consentUnsupported": "Túto akciu nemožno schváliť v telefóne, preto ju nemožno podpísať. Nič sa nepodpísalo.",
     "tooManyPending": "Čaká príliš veľa schválení alebo žiadosti prichádzajú príliš rýchlo. Skúste to prosím o chvíľu. Nič sa nepodpísalo.",
     "partial": "Tento krok nebol schválený, preto sa nepodpísal. Kroky, ktoré sa už dokončili, zostávajú dokončené.",
+    "stepEnded": "Tento krok sa nedokončil. Predchádzajúcich krokov sa to netýka.",
     "lost": "Toto schválenie tu už nemožno sledovať, preto nie je známe, či akcia prebehla. Mohla byť podpísaná a ešte sa môže dokončiť. Skôr než o ňu požiadate znova, pozrite si posledné transakcie vo svojej peňaženke.",
     "sessionLost": "Vaša relácia sa skončila, preto tu nemožno zobraziť, či táto akcia prebehla. Skôr než o ňu požiadate znova, pozrite si posledné transakcie vo svojej peňaženke.",
     "sessionEnded": "Vaša relácia sa skončila počas čakania na schválenie, preto bola akcia zrušená. Nič sa nepodpísalo. Prihláste sa a požiadajte o ňu znova.",
     "agentPaused": "Agent bol pozastavený počas čakania na schválenie, preto bola akcia zrušená. Nič sa nepodpísalo. Obnovte agenta a požiadajte o ňu znova.",
     "agentAnalyzeOnly": "Agent bol prepnutý len na analýzu počas čakania na schválenie, preto bola akcia zrušená. Nič sa nepodpísalo. Zmeňte režim a požiadajte o ňu znova.",
     "actionCancelled": "Táto akcia bola zrušená skôr, než bola podpísaná.",
-    "evidenceUnavailable": "Nič sa nepodpísalo, pretože záznam o tejto akcii momentálne nemožno zapísať. Skúste to prosím neskôr.",
+    "evidenceUnavailable": "Nepodpísalo sa to, pretože záznam o tejto akcii momentálne nemožno zapísať. Skúste to prosím neskôr.",
     "actionFailed": "Túto akciu sa nepodarilo dokončiť a jej transakcia neprebehla. Ak to chcete skúsiť znova, požiadajte o nový náhľad."
   }
 }
