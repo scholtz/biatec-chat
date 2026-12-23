@@ -29,7 +29,12 @@ GHSA = re.compile(r"GHSA(?:-[0-9a-z]{4}){3}")
 WAITS = (5, 20)  # seconds between the attempts
 NETWORK = re.compile(r"\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ECONNABORTED|EHOSTUNREACH|ENETUNREACH|EPIPE|ETIMEDOUT|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT)\b"
                      r"|network timeout at")
+ALL_PACKAGES = ("--production=false", "--dev=false", "--optional=true", "--config.only=all")
 OUTAGE = r"(?:408|429|5\d\d)\b"  # HTTP statuses of a registry that is down or overloaded
+# How .NET words a network failure, on Windows and on Linux.
+DOTNET_NETWORK = re.compile(r"No such host|Name or service not known|Temporary failure in name resolution|Resource temporarily unavailable|actively refused"
+                            r"|Connection refused|timed out|HttpClient\.Timeout|connected party did not properly respond|No route to host|unreachable (?:host|network)"
+                            r"|Network is unreachable|Connection reset|forcibly closed", re.IGNORECASE)
 
 
 class NotScanned(Exception):
@@ -46,10 +51,11 @@ def npm_failure(code, message):
 
 
 def nuget_failure(text):
-    """dotnet has no error code for it: a remote source failed, and not with a certificate error or a status such as 401 or 404."""
+    """dotnet has no error code for it: a remote source failed, and the text says that the network or the server was down. A certificate
+    error, a status such as 401 or 404, or an answer that is not a NuGet index is not an outage."""
     statuses = re.findall(r"does not indicate success: (\d+)", text)
     outage = (re.search(r"Unable to load the service index|Failed to retrieve information about .* from remote source", text)
-              and all(re.match(OUTAGE, s) for s in statuses)
+              and (statuses or DOTNET_NETWORK.search(text)) and all(re.match(OUTAGE, s) for s in statuses)
               and not re.search(r"\bSSL\b|certificate", text, re.IGNORECASE)
               and set(re.findall(r"error (NU\d+)", text)) <= {"NU1301"})
     return (Unreachable if outage else NotScanned)(text.strip()[-800:])
@@ -177,29 +183,41 @@ def run(*command):
         raise Unreachable(f"{' '.join(command)} gave no answer in 5 minutes")
 
 
-def scan_npm():
-    r = run("pnpm", "audit", "--json")
+def scan_npm(run=run):
+    # Explicit, because these settings in .npmrc or pnpm-workspace.yaml leave packages out, together with their advisories and the counts.
+    # `only` has no flag that works, just --config.only; a value other than prod and dev means everything.
+    r = run("pnpm", "audit", "--json", *ALL_PACKAGES)
     return parse_npm(r.stdout or r.stderr)
 
 
-def scan_nuget():
-    r = run("dotnet", "restore", SOLUTION)
-    if r.returncode:
-        raise nuget_failure(f"dotnet restore failed: {r.stdout}{r.stderr}")
-    r = run("dotnet", "list", SOLUTION, "package", "--vulnerable", "--include-transitive", "--format", "json")
-    if r.returncode:
-        raise nuget_failure(r.stderr + r.stdout)
-    with open(os.path.join(ROOT, SOLUTION), encoding="utf-8") as f:
-        return parse_nuget(r.stdout, len(re.findall(r"<Project\s", f.read())))
+def scan_nuget(run=run):
+    restore = run("dotnet", "restore", SOLUTION)
+    try:
+        if restore.returncode:
+            raise nuget_failure(f"dotnet restore failed: {restore.stdout}{restore.stderr}")
+        r = run("dotnet", "list", SOLUTION, "package", "--vulnerable", "--include-transitive", "--format", "json")
+        if r.returncode:
+            raise nuget_failure(r.stderr + r.stdout)
+        with open(os.path.join(ROOT, SOLUTION), encoding="utf-8") as f:
+            return parse_nuget(r.stdout, len(re.findall(r"<Project\s", f.read())))
+    except Unreachable as e:
+        # NuGet was lost only after it had named an advisory of moderate severity or above: that must not pass as an outage.
+        known = sorted({line.strip() for line in (restore.stdout + restore.stderr).splitlines() if re.search(r"\bNU190[234]\b", line)})
+        if known:
+            raise NotScanned(f"dotnet restore reported advisories before NuGet became unreachable: {'; '.join(known)}") from e
+        raise
 
 
 def with_retries(scan, waits=WAITS):
+    unusable = None  # an attempt that got further than the network counts more than an outage in a later one
     for wait in (*waits, None):
         try:
             return scan()
         except NotScanned as e:
+            if not isinstance(e, Unreachable):
+                unusable = e
             if wait is None:
-                raise
+                raise unusable or e
             print(f"no usable answer, trying again in {wait} s: {e}", flush=True)
             time.sleep(wait)
 
@@ -321,11 +339,17 @@ def self_test():
         got, out = outcome(*args, unreachable_warns=True)
         assert got == (0 if code == 2 else code), f"{name}, --unreachable-warns: got {got}:\n{out}"
         assert code != 2 or ("::warning::The" in out and "::error::" not in out and "no advisory" not in out), f"{name}, --unreachable-warns:\n{out}"
-    for text, expected in ((f"error NU1301: {no_index}.", Unreachable),
+    for text, expected in ((f"error NU1301: {no_index}. Name or service not known (api.nuget.org:443)", Unreachable),
+                           (f"{no_index}. Resource temporarily unavailable (api.nuget.org:443)", Unreachable),
+                           (f"{no_index}. Connection refused (127.0.0.1:9)", Unreachable),
+                           (f"{no_index}. The HTTP request to 'GET https://api.nuget.org/v3/index.json' has timed out after 100000ms.", Unreachable),
+                           (f"{no_index}.", NotScanned),
+                           (f"{no_index}. The content at 'https://api.nuget.org/v3/index.json' is not a valid JSON object.", NotScanned),
+                           (f"{no_index}. The source does not have the 'version' property.", NotScanned),
                            (f"{no_index}. Response status code does not indicate success: 503 (Service Unavailable).", Unreachable),
                            (f"{no_index}. Response status code does not indicate success: 401 (Unauthorized).", NotScanned),
-                           (f"{no_index}. The SSL connection could not be established, see inner exception.", NotScanned),
-                           (f"error NU1301: {no_index}. error NU1101: Unable to find package X.", NotScanned),
+                           (f"{no_index}. The SSL connection could not be established. Connection reset by peer", NotScanned),
+                           (f"error NU1301: {no_index}. Connection refused. error NU1101: Unable to find package X.", NotScanned),
                            ("error NU1301: The local source '/x' doesn't exist.", NotScanned), ("error MSB1009: Project file does not exist.", NotScanned)):
         assert type(nuget_failure(text)) is expected, f"{text}: expected {expected.__name__}"
     for workspace, package, count in (("packages:\n  - a\n# auditConfig: no\n", "{}", 0), ("auditConfig:\n  ignoreGhsas: [GHSA-a]\n", "{}", 1),
@@ -335,6 +359,28 @@ def self_test():
         assert len(errors) == count, f"auditConfig: {workspace!r} {package!r}: {errors}"
         assert outcome(npm(), nuget(), config_errors=errors, unreachable_warns=True)[0] == bool(count)
     assert "matches nothing" not in outcome(unreachable, nuget(), entry())[1]
+
+    def result(code=0, stdout="", stderr=""):
+        return subprocess.CompletedProcess([], code, stdout, stderr)
+
+    def nuget_kind(*results):
+        """What one scan, or one per attempt, ends in when the dotnet commands give these results."""
+        answers = iter(results)
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                with_retries(lambda: scan_nuget(lambda *_: next(answers)), waits=(0,))
+            except NotScanned as e:
+                return type(e)
+
+    down = result(1, stderr=f"error: {no_index}. Connection refused")
+    for number, expected in ((1901, Unreachable), (1902, NotScanned), (1903, NotScanned), (1904, NotScanned)):
+        named = f"A.csproj : warning NU{number}: Package 'p' 1.0.0 has a known vulnerability"
+        assert nuget_kind(result(stdout=named), down, result(stdout=named), down) is expected, f"NU{number}, then unreachable"
+        assert nuget_kind(*[result(1, f"{named}\nerror NU1301: {no_index}. Connection refused")] * 2) is expected, f"NU{number} in a failed restore"
+        assert nuget_kind(result(stdout=named), down, down) is expected, f"NU{number} in the first attempt only"
+    commands = []
+    scan_npm(lambda *command: commands.append(command) or result(stdout=npm()))
+    assert {"--production=false", "--dev=false", "--optional=true", "--config.only=all"} <= set(commands[0]), "a setting could leave packages out"
     answers = iter((unreachable, npm()))
     with contextlib.redirect_stdout(io.StringIO()):
         assert check({"npm": lambda: parse_npm(next(answers))}, [], today, waits=(0,)) == 0, "a second attempt must count"
