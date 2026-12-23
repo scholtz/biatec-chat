@@ -223,8 +223,9 @@ describe("preview cards in the conversation", () => {
     });
 
     describe("after a step that was approved on the phone", () => {
+      const start = Date.now(); // one expiry per consent, as the backend stores it: a later one would be another round
       const consent = (stepId: string, state: ConsentStatus["state"] = "Pending"): ConsentStatus => ({
-        previewId: "p1", stepId, state, bindingCode: stepId === "s1" ? "1111" : "2222", expiresAt: new Date(Date.now() + 300_000 + (stepId === "s1" ? 0 : 60_000)).toISOString(),
+        previewId: "p1", stepId, state, bindingCode: stepId === "s1" ? "1111" : "2222", expiresAt: new Date(start + (stepId === "s1" ? 300_000 : 360_000)).toISOString(),
       });
       /** Both confirms ask for the phone; `ends` holds how each approval ends, released by `answer()`. */
       async function byPhone(ends: ConsentStreamEvent[][]) {
