@@ -12,7 +12,8 @@ It fails when
   * an address in the configuration needs a connection that a policy refuses, on either side,
   * Evidence__PublicBaseUrl is not the https address of a host that the overlay routes to the backend (BCHAT-015), or no trusted proxy
     network is set (BCHAT-005).
-It does not see addresses in commands, arguments, files, secrets or the code's defaults, nor where a public name points. Who may reach the
+It does not see addresses in commands, arguments, files, secrets or the code's defaults, nor where a public name points. A Service of
+another namespace (name.namespace.svc) is assumed to have the same port as its pods. Who may reach the
 backend and the demo is tried with a few peers, not compared with a list.
 The optional component k8s/components/ingress-from-controller is added to a copy of each overlay and checked the same way.
 It evaluates policies as the Kubernetes documentation describes them; what a network plugin makes of them is tried by networkpolicy-test/run.sh.
@@ -266,6 +267,8 @@ def check(docs, label, controller_only, egress=EGRESS):
     for name, template in pods.items():
         if template["spec"].get("automountServiceAccountToken") is not False:
             err(f"{name} mounts a service account token (automountServiceAccountToken is not false); nothing here calls the Kubernetes API")
+        if template["spec"].get("hostNetwork"):
+            err(f"{name} uses hostNetwork, where network policies do not apply")
         if any("serviceAccountToken" in s for v in template["spec"].get("volumes") or [] for s in (v.get("projected") or {}).get("sources") or []):
             err(f"{name} mounts a service account token through a projected volume")
         if not selecting(docs, labels[name], "Egress"):
@@ -378,6 +381,7 @@ def self_test(plain, closed):
     ports = lambda port, protocol="TCP": {"ports": [{"protocol": protocol, "port": port}]}
     cases = [
         ("a mounted token", "service account token", lambda d: pod("biatec-chat-redis", "StatefulSet")(d)["spec"].pop("automountServiceAccountToken")),
+        ("a pod on the host network", "uses hostNetwork", lambda d: pod(SIDECAR)(d)["spec"].update(hostNetwork=True)),
         ("a projected token", "through a projected volume",
          lambda d: pod("biatec-chat-backend")(d)["spec"]["volumes"].append({"name": "t", "projected": {"sources": [{"serviceAccountToken": {"path": "t"}}]}})),
         ("a workload without egress policy", "no egress policy selects new", new_workload),

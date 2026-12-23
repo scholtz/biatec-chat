@@ -65,7 +65,7 @@ Telemetry is off; its collector usually listens on 4317 or 4318, so switching it
 `python k8s/check_overlays.py` (CI) compares the egress rules of every pod, and who may connect to the databases and the sidecar, with the lists
 `EGRESS` and `INGRESS` in that file: whoever changes a rule changes the list too. It also reads the addresses in the environment of the containers and fails when the
 policies refuse one, for example an algod on another port. Write a Service of another namespace as `name.namespace.svc`; a name with a dot is otherwise taken
-for a public host. It cannot see where a public name points: an algod with a private address passes and is still refused to the sidecar. Nor does it read
+for a public host. The check assumes that such a Service has the same port as its pods, because a policy sees the port of the pod: give it that port, or the correct rule is refused. It cannot see where a public name points: an algod with a private address passes and is still refused to the sidecar. Nor does it read
 commands, files, secrets or defaults in the code.
 
 **What stays open, on purpose or because a policy cannot do better:**
@@ -76,12 +76,14 @@ commands, files, secrets or defaults in the code.
   ingress controller's pod or node. If they never are, it can be limited to the address ranges of the builders, but **not by adding `to` to the
   existing rule**: that rule also carries port 53, and the backend would lose the cluster's DNS and go offline. First make port 443 a rule of
   its own, then give only that one the ranges. In `check_overlays.py`, replace the 443 entry of the backend in `EGRESS` by the one of the sidecar, and
-  remove the check "Biatec OIDC and MCP can be served by this same cluster" with its case in the self-test.
+  remove the check "Biatec OIDC and MCP can be served by this same cluster" with its case in the self-test. The backend's rows for private
+  addresses in `networkpolicy-test/run.sh` change from yes to no.
 - The sidecar may reach port 443 of every public address. If the nodes of this cluster have public addresses, that includes them, and an ingress
   controller that listens there; the sidecar could then call the backend through its public host, like anybody on the internet.
 - The sidecar has no rate limit of its own; only the backend can reach it, and it needs the shared secret.
 
-**Before the first deploy with these policies** (for stage: before renewing an expired `KUBE_CONFIG`, because the next deploy then goes through), look at two things that the rules assume. Either differing would cut the backend off:
+**Before the first deploy with these policies** (for stage: before renewing an expired `KUBE_CONFIG`, because the next deploy then goes through), always run both checks below; the rules assume what they look at, and either
+differing would cut the backend off. An **empty output is not a pass**: the pods may carry other labels, so look them up and check their ports.
 
 ```
 # the cluster's DNS pods listen on 53 (not on 5353 or the like)
@@ -90,16 +92,21 @@ kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[*].spec
 kubectl get pods -A -l app.kubernetes.io/name=ingress-nginx -o jsonpath='{.items[*].spec.containers[*].ports}'
 ```
 
-**Is it enforced?** Both tests run in the sidecar and must *not* get through. The first works at any time, because the policy of Postgres has
-been live since the stage deploy of 2026-11-17:
+Repeat them, and the test below, for production before its first deploy with these policies; it may run on another cluster.
+
+**Is it enforced?** This only tells what to expect; it replaces neither check above. Both tests run in the sidecar and must *not* get through. The
+first works at any time, because the policy of Postgres has been live since the stage deploy of 2026-11-17:
 
 ```
 kubectl -n biatec-chat-stage exec deploy/biatec-chat-builders -- sh -c 'nc -z -w 3 biatec-chat-postgres 5432 && echo OPEN || echo blocked'
 ```
 
-`OPEN` means that the network plugin ignores the policies: they then protect nothing, and break nothing. `blocked` means that they are enforced, so the
-two checks above matter (`bad address` is neither: the name did not resolve). The second is only for **after** the deploy, because it tests the
-new egress policy; before it, `Healthy` is the normal answer and says nothing about the plugin:
+`blocked` means that policies are enforced (`bad address` is neither: the name did not resolve). `OPEN` suggests that they are not, and then they
+protect nothing for now. It does not prove it: the policy may have been deleted by hand, another one may admit the sidecar, or the plugin may not see traffic between
+two pods of one node. Enforcement can also be switched on later, and a wrong rule then cuts connections at that moment.
+
+The second test is only for **after** the deploy, because it tests the new egress policy; before it, `Healthy` is the normal answer and says nothing
+about the plugin:
 
 ```
 kubectl -n biatec-chat-stage exec deploy/biatec-chat-builders -- wget -T 3 -qO- http://biatec-chat-backend/health
@@ -116,14 +123,18 @@ connection from the backend:
 kubectl -n biatec-chat-stage exec deploy/biatec-chat-backend -- timeout 5 bash -c 'exec 3<>/dev/tcp/stage.oidc.biatec.io/443 && echo connected'
 ```
 
-**How to undo it.** As a cluster admin (the deploy identity may not delete); it acts within seconds, without a restart:
+**How to undo it**, in this order:
 
-```
-kubectl -n biatec-chat-stage delete networkpolicy -l biatec.io/network-policy=egress     # all three, or one by name
-```
+1. Delete the policies as a cluster admin (the deploy identity may not). It acts within seconds, without a restart:
+   ```
+   kubectl -n biatec-chat-stage delete networkpolicy -l biatec.io/network-policy=egress     # all three, or one by name
+   ```
+2. Merge nothing that deploys, and start no deploy or promotion, until step 3 is on `main`: the next deploy puts the policies back.
+3. Correct the rule in `base/egress-networkpolicies.yaml` together with its entry in `EGRESS` of `check_overlays.py`, or revert the whole pull request that
+   brought the policies (which restarts Postgres and Redis once more). Reverting the policy file alone fails `check_overlays.py`, so CI is red and
+   stage does not deploy.
 
-The next deploy puts them back, so also correct or revert `base/egress-networkpolicies.yaml`. **Reverting the file alone does not remove a
-policy**: a deploy only creates and changes objects. The same goes for promoting an older version.
+Step 3 without step 1 removes nothing: a deploy only creates and changes objects. The same goes for promoting an older version.
 
 `networkpolicy-test/run.sh` applies both overlays in a throwaway kind cluster and tries every connection of these tables, first without and then
 with the policies (`CNI=calico` for the same with Calico).
@@ -138,7 +149,7 @@ their choice. It is **off**: a wrong peer takes the site down, and where the con
    it differs, or `HOSTNETWORK` is true (then the node addresses are the peer), change the file, and `CONTROLLER` in `check_overlays.py` with it.
 3. Add to `stage/kustomization.yaml`: `components: [../components/ingress-from-controller]`. Deploy, and open https://stage.chat.biatec.io/health and the
    demo site. A 504 from the ingress means that the peer is wrong: `kubectl -n biatec-chat-stage delete networkpolicy biatec-chat-from-ingress-controller`.
-4. Then the same line in `main/kustomization.yaml`.
+4. Only after stage was seen working: steps 1 and 2 for the production cluster, then the same line in `main/kustomization.yaml`.
 
 ## Pinning the algo-safe release
 
