@@ -55,11 +55,18 @@ verified digest into the overlay, so the cluster runs the digest that was checke
 re-pointing a tag at an older signed image fails too. While enforcement is off, a problem reading the registry also only warns and that
 image deploys by tag, as before.
 
-**Enforcement is off until you turn it on.** The signing steps only run on GitHub, so they could not be tried before they were merged.
-Until the repository variable `IMAGE_SIGNING_REQUIRED` is `true`, a signing failure or an unsigned image is a warning and the deploy
-continues (still by digest). After one stage deploy shows `Verified scholtz2/...` for all three images in its log, set the variable
-(Settings → Secrets and variables → Actions → Variables); from then on an unsigned image fails the build and the deploy. Promoting
-a version built before signing existed fails the same way once enforcement is on.
+**Enforcement is off until you turn it on.** Until the repository variable `IMAGE_SIGNING_REQUIRED` is `true`, a signing failure or an unsigned
+image is a warning and the deploy continues (still by digest). The condition for switching it on is met: the stage deploy of 2026-11-17 logged
+`Verified scholtz2/...` for all three images, and as long as that is so, each deploy says in a notice that only the variable is missing. The step, by a repository admin:
+
+```
+gh variable set IMAGE_SIGNING_REQUIRED --body true
+```
+
+Set it for the repository, not for one environment: the build that signs belongs to no environment and would go on treating a failure as a
+warning. From then on an unsigned image fails the build and the deploy, and so does an outage of Sigstore; a promotion of a version built before
+signing existed (2026-10-23) fails too. The value must be exactly `true` or `false`: a deploy stops at anything else instead of
+silently not enforcing. To undo it: `gh variable delete IMAGE_SIGNING_REQUIRED`.
 
 Verify an image by hand, and read its SBOM:
 
@@ -74,8 +81,10 @@ A manual run of `deploy-stage` from a branch other than `main` signs with that b
 
 Base images are pinned by digest in every Dockerfile (`FROM image:tag@sha256:...`); `infra/ci/check_dockerfile_pins.py` fails CI for an
 unpinned one, and Dependabot opens a weekly pull request when a pinned tag has a new digest. The runtime images `postgres:16` and
-`redis:7` in `k8s/base` and the compose file are still by tag: pinning them would roll the databases to the newest minor on the next
-deploy, so that is a separate, planned change.
+`redis:7` in `k8s/base` and the compose file are still by tag: a digest picked here could change the version, or the system libraries under
+the indexes, of a running database. Pin what runs instead: read it with
+`kubectl -n <ns> get pods -l 'app.kubernetes.io/name in (biatec-chat-postgres,biatec-chat-redis)' -o jsonpath='{range .items[*]}{.status.containerStatuses[0].imageID}{"\n"}{end}'`
+and write that digest behind the tag (`postgres:16@sha256:...`), first checking that stage and production run the same one.
 
 ## Secrets
 
@@ -129,6 +138,9 @@ answer with the old value: a removed administrator keeps access, a replaced secr
 | builders | `biatec-chat-generated` | that secret changed; rolling, no interruption. While `BUILDERS_INTERNAL_SECRET` is being replaced, calls between old and new pods are refused until both rollouts are done |
 | Redis | `biatec-chat-generated` | that secret changed, whichever of its values it was. One replica, so the chat is unavailable for some seconds, longer when `REDIS_PASSWORD` itself changed (until the new backend pods are ready). Sessions are on its volume and survive |
 | Postgres | `biatec-chat-generated` | never by a secret: it uses the password only to initialise an empty volume, so a restart would be an outage without an effect |
+
+(Any deploy that changes the pod template in `k8s/base` restarts the pod as well. The one that stops mounting the service account token into Postgres
+and Redis (BCHAT-021) does so once for each: the chat is unavailable for some seconds, the data stays on the volumes.)
 
 How it works: the apply step puts the annotation `checksum/secrets` on the pod templates of the rendered overlay, a hash of the `uid` and
 `resourceVersion` that the API server gave the secrets. It is not made from their values, so neither the annotation nor the log helps to

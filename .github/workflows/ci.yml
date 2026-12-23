@@ -344,6 +344,13 @@ jobs:
           python3 k8s/rbac/check_role.py
           python3 k8s/rbac/check_role.py --self-test
           bash k8s/rbac/test-preflight.sh
+      # What the configuration connects to is what the network policies allow, no pod mounts a token, every overlay has its public evidence address
+      # (BCHAT-005, 015, 016, 021). The policies themselves are tried in a kind cluster by k8s/networkpolicy-test/run.sh, by hand.
+      - name: Check the rendered overlays
+        if: ${{ !cancelled() }}
+        run: |
+          python3 k8s/check_overlays.py
+          python3 k8s/check_overlays.py --self-test
       # The deploy generates keys only when the cluster secret does not exist (BCHAT-053): the committed step against a fake kubectl.
       - name: Check the generated-secret step of the deploy
         if: ${{ !cancelled() }}
