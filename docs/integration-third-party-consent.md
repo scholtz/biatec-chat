@@ -36,7 +36,8 @@ Build and test against the mock; switch the base URL when Biatec OIDC ships.
 You already have the exact unsigned transaction group and want the consent in hand first.
 
 1. `POST /connect/ciba` with the group and an optional `binding_message`. Biatec OIDC decodes the group itself and builds the
-   `authorization_details`. Your amounts and payees are never what is approved; the group is.
+   `authorization_details`. Your amounts and payees are never what is approved; the group is. A `binding_message` is one line of plain
+   text of at most 140 characters: line breaks, direction controls and invisible characters are refused with `400 invalid_request`.
 2. Show the returned `binding_code` to the user on your surface. They type it into the authenticator; the authenticator never
    displays it (number matching).
 3. Poll `POST /token` with `grant_type=urn:openid:params:grant-type:ciba` and the `auth_req_id` until you get the token
@@ -56,6 +57,8 @@ The receipt can be fetched again at `GET /consent/receipts/{auth_req_id}` by the
 
 ## Rules your integration must respect
 
+- Keep the fees of a group at or below 0.3 ALGO in total, and call applications only with a plain call or an opt-in. A higher fee, and an
+  update, delete, close-out or clear-state call, is refused with `403 consent_unsupported_operation`: the card could not show it.
 - Show the binding code only on your surface. A wrong code gets three attempts in total; the third wrong code is recorded as
   `code_failed`.
 - A consent lasts 300 seconds, is bound to one group hash and is spent only when signing succeeds.

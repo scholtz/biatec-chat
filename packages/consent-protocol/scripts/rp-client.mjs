@@ -36,6 +36,15 @@ export function clientAssertion(key, clientId, audience, o = {}) {
   return input + "." + b64u(sig);
 }
 
+/**
+ * One line for a terminal, whatever is in it: a server's strings are untrusted and must not clear the screen or imitate the caller's own output. Only printable
+ * ASCII passes (an allowlist, as in the evidence verifier); anything else, and each space after another, is written as a \uXXXX escape.
+ */
+export function printableLine(text) {
+  const t = String(text);
+  return t.slice(0, 1000).replace(/[^ -~]|(?<= ) /g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")) + (t.length > 1000 ? `... (${t.length} characters)` : "");
+}
+
 /** One JSON or form request. Returns { status, headers, json }. */
 export async function httpJson(base, method, path, opts = {}) {
   const headers = { ...opts.headers };
