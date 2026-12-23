@@ -37,11 +37,10 @@ public static class EvidenceKeyGuard
 /// replaced master key is reported before anybody verifies a bundle. It only reports: the refusal to sign is in
 /// <see cref="DbEvidenceKeyStore"/> and does not depend on this service having run.
 /// </summary>
-public sealed class EvidenceKeyCheckService(IServiceProvider sp, ILogger<EvidenceKeyCheckService> log) : BackgroundService
+public sealed class EvidenceKeyCheckService(IServiceProvider sp, EvidenceKeyStatus status, ILogger<EvidenceKeyCheckService> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RetryAfterError = TimeSpan.FromSeconds(15);
-    private bool _mismatched;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -59,13 +58,13 @@ public sealed class EvidenceKeyCheckService(IServiceProvider sp, ILogger<Evidenc
         try
         {
             await sp.GetRequiredService<IEvidenceKeyStore>().EnsureActiveKeyMatchesAsync(ct);
-            if (_mismatched) log.LogInformation("The evidence key matches its published public key again; evidence is signed and payments are accepted.");
-            _mismatched = false;
+            if (status.Mismatched) log.LogInformation("The evidence key matches its published public key again; evidence is signed and payments are accepted.");
+            status.Mismatched = false;
             return true;
         }
         catch (EvidenceKeyMismatchException ex)
         {
-            _mismatched = true;
+            status.Mismatched = true;
             log.LogCritical("{Reason} No evidence is recorded and payments are refused until this is fixed: restore the evidence master key (or KMS key) this environment had before, or, if it is lost, retire the key id (k8s/README.md, \"Evidence key mismatch\").", ex.Message);
             return true;
         }
@@ -77,18 +76,19 @@ public sealed class EvidenceKeyCheckService(IServiceProvider sp, ILogger<Evidenc
     }
 }
 
-/// <summary>
-/// Degraded (still 200, so no probe takes the chat down) on a mismatch. Errors are left to the dependency's own check.
-/// </summary>
-public sealed class EvidenceKeyHealthCheck(IServiceProvider sp) : IHealthCheck
+/// <summary>The verdict of the last completed <see cref="EvidenceKeyCheckService"/> check.</summary>
+public sealed class EvidenceKeyStatus
 {
-    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
-    {
-        IEvidenceKeyStore keys;
-        try { keys = sp.GetRequiredService<IEvidenceKeyStore>(); }
-        catch (InvalidOperationException) { return HealthCheckResult.Healthy(); } // no store configured: reported where it is used
-        return await EvidenceKeyGuard.IsMismatchedAsync(keys, cancellationToken)
-            ? HealthCheckResult.Degraded("The evidence key does not match its published public key.")
-            : HealthCheckResult.Healthy();
-    }
+    private volatile bool _mismatched;
+    public bool Mismatched { get => _mismatched; set => _mismatched = value; }
+}
+
+/// <summary>
+/// Degraded (still 200) on a mismatch. It only reads the last verdict: <c>/health</c> is the startup and readiness probe, and a slow
+/// KMS or database call in here would take the chat out of service.
+/// </summary>
+public sealed class EvidenceKeyHealthCheck(EvidenceKeyStatus status) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
+        Task.FromResult(status.Mismatched ? HealthCheckResult.Degraded("The evidence key does not match its published public key.") : HealthCheckResult.Healthy());
 }

@@ -85,6 +85,7 @@ public static class EvidenceJwks
             return new DevEvidenceKeyStore(o.DevKeyFile);
         });
         services.TryAddScoped<IEvidenceLog>(sp => new EvidenceLog(sp.GetRequiredService<ChatDbContext>(), sp.GetRequiredService<IEvidenceKeyStore>()));
+        services.AddSingleton<EvidenceKeyStatus>();
         services.AddHostedService<EvidenceKeyCheckService>();
         services.AddHostedService<EvidenceKeyRotationService>();
         services.AddHealthChecks().Add(Security.RequestLimits.Cached("evidence-key", sp => ActivatorUtilities.CreateInstance<EvidenceKeyHealthCheck>(sp)));

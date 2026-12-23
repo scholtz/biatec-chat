@@ -376,10 +376,10 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
     private DbEvidenceKeyStore Store(WebApplicationFactory<Program> host, IEvidenceKeyMaterial material, TimeProvider? time = null) =>
         new(host.Services.GetRequiredService<IServiceScopeFactory>(), material, time);
 
-    private static (EvidenceKeyCheckService Service, EvidenceKeyMaterialTests.CapturingLoggerProvider Logs) Check(IEvidenceKeyStore store)
+    private static (EvidenceKeyCheckService Service, EvidenceKeyMaterialTests.CapturingLoggerProvider Logs) Check(IEvidenceKeyStore store, EvidenceKeyStatus? status = null)
     {
         var logs = new EvidenceKeyMaterialTests.CapturingLoggerProvider();
-        var sp = new ServiceCollection().AddSingleton(store).AddLogging(b => b.AddProvider(logs)).AddSingleton<EvidenceKeyCheckService>().BuildServiceProvider();
+        var sp = new ServiceCollection().AddSingleton(store).AddSingleton(status ?? new EvidenceKeyStatus()).AddLogging(b => b.AddProvider(logs)).AddSingleton<EvidenceKeyCheckService>().BuildServiceProvider();
         return (sp.GetRequiredService<EvidenceKeyCheckService>(), logs);
     }
 
@@ -478,9 +478,10 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
     {
         public Exception? Error { get; set; }
         public bool NoKey { get; set; }
+        public bool Hang { get; set; }
         public Task<NewEvidenceKey> CreateAsync(IReadOnlySet<string> usedKids, CancellationToken ct) => inner.CreateAsync(usedKids, ct);
         public Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) =>
-            Error is not null ? Task.FromException<NewEvidenceKey?>(Error) : NoKey ? Task.FromResult<NewEvidenceKey?>(null) : inner.GetPublicAsync(kid, ct);
+            Hang ? new TaskCompletionSource<NewEvidenceKey?>().Task.WaitAsync(ct) : Error is not null ? Task.FromException<NewEvidenceKey?>(Error) : NoKey ? Task.FromResult<NewEvidenceKey?>(null) : inner.GetPublicAsync(kid, ct);
         public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => inner.SignAsync(kid, data, ct);
     }
 
@@ -536,20 +537,70 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HealthCheck_IsDegradedOnAMismatch_AndHealthyOtherwise()
+    public async Task HealthCheck_ShowsTheLastVerdict_AndNeverWaitsForTheKeySource()
     {
-        await using var right = Host();
-        await AppendAsync(right, Guid.NewGuid(), 1);
-        await using var wrong = Host(master: OtherMaster());
-        await using var none = Host(extra: new() { ["Evidence:KeyStore"] = "" });
-        async Task<HealthStatus> StatusAsync(WebApplicationFactory<Program> h) =>
-            (await new EvidenceKeyHealthCheck(h.Services).CheckHealthAsync(new HealthCheckContext())).Status;
+        await using var a = Host();
+        await AppendAsync(a, Guid.NewGuid(), 1);
+        using var right = SecretEvidenceKeyMaterial.FromBase64(_master);
+        var material = new FakeMaterial(right) { NoKey = true };
+        var status = new EvidenceKeyStatus();
+        var (service, _) = Check(Store(a, material), status);
+        async Task<HealthStatus> HealthAsync() => (await new EvidenceKeyHealthCheck(status).CheckHealthAsync(new HealthCheckContext())).Status;
 
-        Assert.Equal(HealthStatus.Healthy, await StatusAsync(right));
-        Assert.Equal(HealthStatus.Degraded, await StatusAsync(wrong));
-        Assert.Equal(HealthStatus.Healthy, await StatusAsync(none));
-        var registered = right.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>().Value.Registrations;
-        Assert.Contains(registered, r => r.Name == "evidence-key");
+        Assert.Equal(HealthStatus.Healthy, await HealthAsync());
+        await service.CheckAsync(default);
+        Assert.Equal(HealthStatus.Degraded, await HealthAsync());
+        material.NoKey = false;
+        await service.CheckAsync(default);
+        Assert.Equal(HealthStatus.Healthy, await HealthAsync());
+
+        // /health is the readiness probe: a key source that never answers must not take the pod out of service.
+        using var never = SecretEvidenceKeyMaterial.FromBase64(_master);
+        var hanging = new FakeMaterial(never) { Hang = true };
+        await using var plain = Host();
+        await using var host = plain.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            s.RemoveAll<IEvidenceKeyStore>();
+            s.AddSingleton<IEvidenceKeyStore>(Store(a, hanging));
+            s.PostConfigure<HealthCheckServiceOptions>(o =>
+            {
+                foreach (var r in o.Registrations.Where(r => r.Name != "evidence-key").ToList()) o.Registrations.Remove(r); // no Redis in this test
+                Assert.Single(o.Registrations);
+            });
+        }));
+        using var client = host.CreateClient();
+        var res = await client.GetAsync("http://chat.biatec.io/health").WaitAsync(TimeSpan.FromSeconds(8)); // the health cache would give up after 10
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("Healthy", await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task TheApplicationsOwnConfirmService_RefusesWhileTheKeyIsWrong()
+    {
+        await using (var before = Host()) await AppendAsync(before, Guid.NewGuid(), 1);
+        await using var host = Host(master: OtherMaster());
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var tenant = TenantSeed.BiatecChat();
+        var conv = new Conversation { Id = Guid.NewGuid(), TenantId = tenant.Id, OidcSub = "user-1", CreatedAt = now, LastMessageAt = now };
+        var session = new ChatSession
+        {
+            Id = Guid.NewGuid(), ConversationId = conv.Id, Tier = SessionTier.Authenticated, TenantId = tenant.Id, OidcSub = "user-1",
+            CreatedAt = now, LastActivityAt = now, AbsoluteExpiresAt = now.AddHours(8),
+        };
+        var preview = new ActionPreview { Id = Guid.NewGuid(), ConversationId = conv.Id, Capability = "wallet.transfer", CanonicalJson = "{}", ExpiresAt = now.AddMinutes(40), Status = ActionPreviewStatus.Proposed };
+        var hash = new string('a', 64);
+        db.AddRange(conv, session, preview, new ActionStep
+        {
+            Id = Guid.NewGuid(), PreviewId = preview.Id, Seq = 1, Kind = ActionStepKind.Sign, SubjectHash = hash, Network = "testnet",
+            ExpiresAt = preview.ExpiresAt, Status = StepStatus.Pending,
+        });
+        await db.SaveChangesAsync();
+
+        var r = await scope.ServiceProvider.GetRequiredService<Biatec.Chat.Api.Chat.Confirm.ConfirmService>()
+            .ConfirmAsync(tenant, session, preview.Id, hash, "https://web.biatec.io", default);
+        Assert.Equal(Biatec.Chat.Api.Chat.Confirm.ConfirmService.EvidenceUnavailableCode, r.ErrorCode);
     }
 
     [Fact]

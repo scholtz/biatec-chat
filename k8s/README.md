@@ -127,6 +127,8 @@ setup with `infra/aws/rolesanywhere.sh`; the full walk-through is [docs/aws-setu
   *Fix:* restore the previous value (set the `EVIDENCE_MASTER_KEY` GitHub secret from the backup and deploy, or put the KMS key back), then restart the backend.
   *Only if the old key is lost, or the switch is intended* (for example `Secret` to `Kms`): first make sure that every replica runs with the new key, then
   retire the active kid in PostgreSQL: `UPDATE "EvidenceSigningKeys" SET "IsActive" = false, "RetiredAt" = now() WHERE "IsActive";`.
+  With `Kms`, first add a key id that was never used to `Evidence__Kms__KeyIds`: the kid is made from the id, so an id whose alias now
+  points to another key cannot be used again, and without an unused id no key can be activated and evidence is not recorded.
   The next evidence entry activates a new kid; entries signed before keep verifying, because the retired public key stays published. Never delete the row.
 - **Evidence anchoring** (`Evidence__Anchoring__Enabled=true`, network `testnet`, set in `base/backend.yaml`, so stage and
   main both anchor). Every 10 minutes the backend writes a Merkle root of the conversation heads into the note of a 0 ALGO
