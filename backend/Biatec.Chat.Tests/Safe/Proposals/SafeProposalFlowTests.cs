@@ -125,6 +125,17 @@ public sealed class SafeProposalFlowTests : IAsyncLifetime
             Task.FromResult<ulong?>(address == SafeAddress ? Amounts.GetValueOrDefault(assetId) : null);
     }
 
+    /// <summary>The chain's own pools, whatever the sidecar says.</summary>
+    private sealed class FakeChain : ILiquidityPoolRegistry
+    {
+        public ulong? RegisteredPool = Pool;
+        public ulong PoolAssetA = AssetA;
+        public bool Unreachable;
+        public Task<PoolInfo?> FindAsync(string network, ulong appId, CancellationToken ct = default) =>
+            Unreachable ? throw new PoolUnconfirmedException("down")
+            : Task.FromResult(appId == RegisteredPool ? new PoolInfo(appId, PoolAssetA, AssetB, Lp, "0.1", "900000000", "1100000000", "1000000000", "5000000", 0) : null);
+    }
+
     /// <summary>One proposal as the in-memory safe holds it.</summary>
     private sealed class Proposal
     {
@@ -158,6 +169,8 @@ public sealed class SafeProposalFlowTests : IAsyncLifetime
         public List<(string Id, int Threshold, string[] Actions)> Groups = [("1", 2, ["payment", "assetTransfer", "appCall"])];
         /// <summary>The pool's asset A (0 makes it an ALGO pool).</summary>
         public ulong PoolAssetA = AssetA;
+        /// <summary>Answers a question about any app id with the one pool.</summary>
+        public bool AnyIdIsThePool;
         /// <summary>Makes the pool call in the liquidity payload a different method.</summary>
         public bool WrongPoolMethod;
 
@@ -280,7 +293,7 @@ public sealed class SafeProposalFlowTests : IAsyncLifetime
                 ["appId"] = Pool.ToString(), ["assetA"] = PoolAssetA.ToString(), ["assetB"] = AssetB.ToString(), ["lpTokenId"] = Lp.ToString(), ["feePercent"] = "0.1",
                 ["priceMin"] = "900000000", ["priceMax"] = "1100000000", ["currentPrice"] = "1000000000", ["liquidity"] = "5000000", ["verificationClass"] = 0,
             };
-            var isPool = !p.TryGetProperty("poolAppId", out var id) || id.GetString() == Pool.ToString();
+            var isPool = AnyIdIsThePool || !p.TryGetProperty("poolAppId", out var id) || id.GetString() == Pool.ToString();
             var data = new JsonObject { ["pools"] = isPool ? new JsonArray(pool) : new JsonArray(), ["excluded"] = new JsonArray(), ["accountVerificationClass"] = 0 };
             return Task.FromResult(JsonDocument.Parse(data.ToJsonString()).RootElement.Clone());
         }
@@ -378,6 +391,7 @@ public sealed class SafeProposalFlowTests : IAsyncLifetime
     private readonly CapabilityRegistry _registry = CapabilityRegistry.CreateDefault();
     private readonly Dictionary<string, List<string>> _addresses = new();
     private readonly FakeHoldings _holdings = new();
+    private readonly FakeChain _chain = new();
     private Tenant _tenant = null!;
     private User _alice = null!;
     private User _bob = null!;
@@ -448,7 +462,7 @@ public sealed class SafeProposalFlowTests : IAsyncLifetime
         services.AddSingleton<IBiatecMcpClient>(_mcp);
         services.AddSingleton<ISafeBuilder>(new SafeBuilder(_sidecar));
         services.AddSingleton<ISafeProposalBuilder>(new SafeProposalBuilder(_sidecar));
-        services.AddSingleton<ILiquidityBuilder>(new LiquidityBuilder(_sidecar));
+        services.AddSingleton<ILiquidityBuilder>(new LiquidityBuilder(_sidecar, _chain));
         services.AddSingleton<ISafeHoldingsReader>(_holdings);
         services.AddSingleton(new SafeProposalOptions());
         services.AddScoped<SafeProposalService>();
@@ -885,19 +899,68 @@ public sealed class SafeProposalFlowTests : IAsyncLifetime
         Assert.Equal("2", _sidecar.Builds[^1].Params.GetProperty("groupId").GetString());
 
         // An ALGO pool also needs payments: a group without them is not picked.
-        _sidecar.PoolAssetA = 0;
+        _sidecar.PoolAssetA = _chain.PoolAssetA = 0;
         _sidecar.Groups = [("1", 2, ["assetTransfer", "appCall"])];
         var algo = await Run(_propose, _alice, ProposeArgs(_alice, "addLiquidity", new JsonObject { ["poolAppId"] = Pool, ["amountA"] = "8" }));
         Assert.True(algo.IsError);
         Assert.Contains("payment", algo.Content);
 
         // A pool call that is not addLiquidity is refused.
-        _sidecar.PoolAssetA = AssetA;
+        _sidecar.PoolAssetA = _chain.PoolAssetA = AssetA;
         _sidecar.Groups = [("1", 2, ["payment", "assetTransfer", "appCall"])];
         _sidecar.WrongPoolMethod = true;
         var wrong = await Run(_propose, _alice, ProposeArgs(_alice, "addLiquidity", new JsonObject { ["poolAppId"] = Pool, ["amountA"] = "9" }));
         Assert.True(wrong.IsError);
         Assert.Contains("does not match the request", wrong.Content);
+    }
+
+    // BCHAT-047 for a safe: the pool is the one the user named and the chain knows, never the sidecar's word.
+    [Theory]
+    [InlineData("otherPool")]
+    [InlineData("unregistered")]
+    [InlineData("otherAssets")]
+    [InlineData("unreachable")]
+    public async Task SafeProposals_liquidity_into_a_pool_the_chain_does_not_confirm_is_never_proposed(string attack)
+    {
+        ulong named = Pool;
+        switch (attack)
+        {
+            case "otherPool": named = 601; _sidecar.AnyIdIsThePool = true; break;
+            case "unregistered": _chain.RegisteredPool = null; break;
+            case "otherAssets": _sidecar.PoolAssetA = 777; break; // the deposit would be of another asset than the pool's
+            case "unreachable": _chain.Unreachable = true; break;
+        }
+        var r = await Run(_propose, _alice, ProposeArgs(_alice, "addLiquidity", new JsonObject { ["poolAppId"] = named, ["amountA"] = "7", ["amountB"] = "7" }));
+        Assert.True(r.IsError);
+        Assert.Null(r.Events);
+        Assert.Contains(attack == "unreachable" ? "could not be confirmed on the chain" : "does not match the request", r.Content);
+        if (attack != "otherAssets") Assert.Empty(_sidecar.Builds);
+
+        if (attack is "otherPool" or "otherAssets") return;
+        // The list to choose from is not offered either.
+        var list = await Run(_propose, _alice, ProposeArgs(_alice, "addLiquidity", new JsonObject { ["poolAppId"] = 0, ["assetAId"] = AssetA, ["assetBId"] = AssetB }));
+        Assert.True(list.IsError);
+    }
+
+    [Fact]
+    public async Task SafeProposals_execution_pays_the_pool_fee_only_for_a_pool_the_chain_confirms()
+    {
+        await Run(_propose, _alice, ProposeArgs(_alice, "addLiquidity", new JsonObject { ["poolAppId"] = Pool, ["amountA"] = "7", ["amountB"] = "7" }));
+        var proposal = _sidecar.LandPropose();
+        _sidecar.LandApprove(proposal.Id, _bob.Address);
+        var before = _sidecar.Builds.Count;
+
+        _chain.Unreachable = true;
+        var down = await Run(_execute, _bob, ActionArgs(_bob, proposal.Id));
+        Assert.True(down.IsError);
+        Assert.Contains("could not be confirmed on the chain", down.Content);
+        Assert.Equal(before, _sidecar.Builds.Count);
+
+        _chain.Unreachable = false;
+        _chain.RegisteredPool = null; // the sidecar still calls it a pool
+        await Run(_execute, _bob, ActionArgs(_bob, proposal.Id));
+        Assert.Equal(before + 1, _sidecar.Builds.Count);
+        Assert.Equal(0, _sidecar.Builds[^1].Params.GetProperty("poolAppIds").GetArrayLength());
     }
 
     [Fact]

@@ -128,8 +128,11 @@ public static class AuthEndpoints
             var now = clock.GetUtcNow();
             var cookie = SessionEndpoints.ReadCookie(ctx.Request);
             var state = ctx.Request.Query["state"].ToString();
+            // Every host serves this route, but an administrator signs in only on Admin:Hosts (platform-wide data, tenant-controlled hosts).
+            var adminHost = ctx.RequestServices.GetRequiredService<Admin.AdminHosts>().Allows(ctx.Request);
+            var adminLogin = adminHost && ctx.Request.Cookies.ContainsKey(Admin.Dashboard.AdminAuth.LoginCookieName);
             if (state.Length is 0 or > 256)
-                return ctx.Request.Cookies.ContainsKey(Admin.Dashboard.AdminAuth.LoginCookieName) && !ctx.Request.Cookies.ContainsKey(Sessions.SessionPolicy.CookieName)
+                return adminLogin && !ctx.Request.Cookies.ContainsKey(Sessions.SessionPolicy.CookieName)
                     ? Admin.Dashboard.AdminLogin.FailedFromCallback(ctx)
                     : ClosePage(ctx, 400);
 
@@ -139,6 +142,12 @@ public static class AuthEndpoints
             var stored = await states.GetAsync(stateHash, ctx.RequestAborted);
             if (stored is { Purpose: Admin.Dashboard.AdminAuth.Purpose } adminPending)
             {
+                // Refused before the state is consumed or the code exchanged: no admin session is ever created on another host.
+                if (!adminHost)
+                {
+                    log.LogWarning("Admin sign-in refused: the callback arrived on the host of tenant {TenantId}, which is not in Admin:Hosts.", tenant.Id);
+                    return ClosePage(ctx, 400);
+                }
                 // A state presented by a browser that did not start it is refused without being consumed, like a chat state of another session.
                 if (!Admin.Dashboard.AdminLogin.BoundToThisBrowser(ctx, adminPending)) return Admin.Dashboard.AdminLogin.Failed(ctx, Admin.Dashboard.AdminLogin.Errors.LoginFailed);
                 if (!await states.TakeAsync(stateHash, ctx.RequestAborted)) return Admin.Dashboard.AdminLogin.Failed(ctx, Admin.Dashboard.AdminLogin.Errors.LoginFailed); // replay or race
@@ -150,7 +159,7 @@ public static class AuthEndpoints
             var session = await FindLiveAsync(db, tenant, cookie, now, ctx.RequestAborted);
             // An administrator's sign-in whose state is gone (waited too long, back button) or that came back with an error and no state
             // ends on the dashboard's own message, not on this popup-closing page.
-            if (stored is null && session is null && ctx.Request.Cookies.ContainsKey(Admin.Dashboard.AdminAuth.LoginCookieName))
+            if (stored is null && session is null && adminLogin)
                 return Admin.Dashboard.AdminLogin.FailedFromCallback(ctx);
             var pending = session is null ? null : stored;
             if (session is null || pending is null || pending.TenantId != tenant.Id || pending.SessionId != session.Id.ToString("N"))

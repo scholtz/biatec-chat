@@ -77,6 +77,8 @@ Biatec.Chat.Api.Public.ClientAddress.UseClientAddress(app);
 Biatec.Chat.Api.Security.RequestLimits.UseRequestBodyLimit(app);
 // Before tenancy: a host mounted under a path prefix is resolved and routed without the prefix (Hosting:Mounts).
 Biatec.Chat.Api.Hosting.HostMountRegistration.UseHostMounts(app);
+// The administrator dashboard and the operator API exist only on Admin:Hosts; after the mounts, so it sees the path routing sees.
+Biatec.Chat.Api.Admin.AdminHostsMiddleware.UseAdminHosts(app);
 // Explicit, so endpoints are matched after the mount prefix has moved to PathBase (the implicit UseRouting would run first).
 app.UseRouting();
 app.UseTenancy();

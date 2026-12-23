@@ -104,7 +104,7 @@ jobs:
           pnpm --filter @biatec/consent-protocol test
           pnpm --filter mock-oidc test
           pnpm --filter @biatec/consent-protocol conformance
-          pnpm --filter @biatec/evidence-verifier test
+          pnpm --filter evidence-verifier test
       - name: Build builders
         run: pnpm --filter builders build
       # The demo site (apps/demo) typechecks and builds against the widget's dist; its tests run axe on the page.
@@ -346,3 +346,7 @@ jobs:
       - name: Check the generated-secret step of the deploy
         if: ${{ !cancelled() }}
         run: bash infra/ci/test-generated-secret.sh
+      # A promotion deploys the files of the promoted commit (BCHAT-088): the committed steps against fake docker, cosign, yq and kubectl.
+      - name: Check the promotion steps
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-promotion.sh

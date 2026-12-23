@@ -11,12 +11,14 @@ using Biatec.Chat.Api.Tenancy;
 using Biatec.Chat.Api.Vault;
 using Biatec.Chat.Core.Data;
 using Biatec.Chat.Tests.Auth;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
@@ -120,7 +122,8 @@ public sealed class AdminDashboardTests : IAsyncLifetime
         await AdminSqlAsync($"DROP DATABASE IF EXISTS \"{_dbName}\" WITH (FORCE)");
     }
 
-    private WebApplicationFactory<Program> Factory(string? admins = Admins, bool requireVerified = true)
+    private WebApplicationFactory<Program> Factory(string? admins = Admins, bool requireVerified = true,
+        Dictionary<string, string?>? extra = null, Tenant[]? tenants = null, ILoggerProvider? logs = null)
     {
         var f = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
@@ -137,14 +140,16 @@ public sealed class AdminDashboardTests : IAsyncLifetime
                 ["Evidence:AllowEphemeralKeys"] = "true",
                 ["Secrets:biatec-chat:oidc-client-secret"] = MockOidc.ClientSecret,
                 ["Admin:Admins"] = admins,
+                ["Admin:Hosts:0"] = Host,
                 ["Admin:RequireVerifiedEmail"] = requireVerified ? "true" : "false",
                 ["Admin:UiDirectory"] = _ui.FullName,
                 ["Admin:RateLimitPermits"] = "100000",
-            }));
+            }.Concat(extra ?? []).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.Last().Value)));
             b.ConfigureServices(s =>
             {
                 s.RemoveAll<ITenantStore>();
-                s.AddSingleton<ITenantStore>(new MemoryTenantStore(TenantSeed.BiatecChat()));
+                s.AddSingleton<ITenantStore>(new MemoryTenantStore(tenants ?? [TenantSeed.BiatecChat()]));
+                if (logs is not null) s.AddSingleton(logs);
                 s.RemoveAll<TimeProvider>();
                 s.AddSingleton<TimeProvider>(_time);
                 s.RemoveAll<IAuthStateStore>();
@@ -406,6 +411,244 @@ public sealed class AdminDashboardTests : IAsyncLifetime
         var f = Factory();
         var r = await SendAsync(f, HttpMethod.Get, "/admin/auth/login", sameOrigin: false, tweak: x => x.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "iframe"));
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+    }
+
+    // ---- only on Admin:Hosts (BCHAT-051) ----------------------------------------------------------------------------
+
+    private const string CustomerHost = "chat.customer.example";
+    private const string MountedHost = "dex.customer.example";
+    private const string OperatorKey = "operator-key-0123456789-abcdefghijkl";
+
+    private sealed class CaptureLogs : ILoggerProvider
+    {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Text)> Lines = new();
+        public ILogger CreateLogger(string categoryName) => new L(this);
+        public void Dispose() { }
+        private sealed class L(CaptureLogs p) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                p.Lines.Enqueue((logLevel, formatter(state, exception)));
+        }
+    }
+
+    private static Tenant TenantOn(string id, string host, string prefix = "")
+    {
+        var t = TenantSeed.BiatecChat();
+        t.Id = id;
+        t.Host = host;
+        t.RedirectUri = $"https://{host}{prefix}/auth/callback";
+        return t;
+    }
+
+    /// <summary>The Biatec host (listed), a customer's own host and a mounted host, with the dashboard and the operator API switched on.</summary>
+    private WebApplicationFactory<Program> MultiTenantFactory(Dictionary<string, string?>? extra = null, ILoggerProvider? logs = null) => Factory(
+        extra: new Dictionary<string, string?>
+        {
+            ["Onboarding:OperatorKey"] = OperatorKey,
+            ["Hosting:Mounts:0:Host"] = MountedHost,
+            ["Hosting:Mounts:0:Prefix"] = "/chat",
+        }.Concat(extra ?? []).ToDictionary(),
+        tenants: [TenantSeed.BiatecChat(), TenantOn("customer", CustomerHost), TenantOn("mounted", MountedHost, "/chat")], logs: logs);
+
+    private static Action<HttpRequestMessage> On(string host) => r => r.RequestUri = new Uri("http://" + host + r.RequestUri!.PathAndQuery);
+
+    private static Task<HttpResponseMessage> OperatorAsync(WebApplicationFactory<Program> f, string host, string path = "/onboarding/operator/tenants") =>
+        SendAsync(f, HttpMethod.Get, path, sameOrigin: false, tweak: r => { On(host)(r); r.Headers.TryAddWithoutValidation("Authorization", "Bearer " + OperatorKey); });
+
+    /// <summary>The key a state is stored under (AuthEndpoints.Hash).</summary>
+    private static string Hash(string value) =>
+        System.Buffers.Text.Base64Url.EncodeToString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+
+    private static string[] ForwardedNames => ["X-Forwarded-Host", "X-Original-Host", "X-Host", "X-Forwarded-Server", "Forwarded"];
+
+    private static void Forward(HttpRequestMessage r, string host)
+    {
+        r.Headers.TryAddWithoutValidation("X-Forwarded-For", "203.0.113.9");
+        foreach (var h in ForwardedNames) r.Headers.TryAddWithoutValidation(h, h == "Forwarded" ? "host=" + host : host);
+    }
+
+    [Theory]
+    [InlineData("/admin")]
+    [InlineData("/admin/")]
+    [InlineData("/ADMIN/")]
+    [InlineData("/admin/assets/app.js")]
+    [InlineData("/admin/auth/login")]
+    [InlineData("/Admin/Auth/Login")]
+    [InlineData("/admin/api/me")]
+    [InlineData("/admin/api/users")]
+    public async Task AdminHosts_TheDashboardAnswersOnTheListedHostOnly(string path)
+    {
+        var f = MultiTenantFactory();
+        var cookie = await AdminCookieAsync(f);
+        Assert.NotEqual(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie)).StatusCode);
+        // The port and a trailing dot are not part of the name, as for the tenant.
+        Assert.NotEqual(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: On(Host + ":8443"))).StatusCode);
+        Assert.NotEqual(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: r => r.Headers.Host = "CHAT.biatec.io.")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: On(CustomerHost))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, "/chat" + path, cookie, tweak: On(MountedHost))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: On(MountedHost))).StatusCode);
+    }
+
+    [Fact]
+    public async Task AdminHosts_AnAdminCookieIsWorthNothingOnAnotherHost()
+    {
+        var f = MultiTenantFactory();
+        var cookie = await AdminCookieAsync(f);
+        var get = await SendAsync(f, HttpMethod.Get, "/admin/api/users", cookie, tweak: On(CustomerHost));
+        var post = await SendAsync(f, HttpMethod.Post, "/admin/api/logout", cookie, tweak: On(CustomerHost));
+        Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound], new[] { get.StatusCode, post.StatusCode });
+        Assert.Empty(await get.Content.ReadAsStringAsync());
+        Assert.Null(SetCookie(get, AdminAuth.CookieName));
+
+        // It was not even looked up: the administrator's session on the listed host goes on.
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(f, HttpMethod.Get, "/admin/api/users", cookie)).StatusCode);
+    }
+
+    /// <summary>Requests arrive from the ingress, which ForwardedHeaders:KnownNetworks trusts; keeps the client address the backend made of it.</summary>
+    private sealed class FromTheIngress : IStartupFilter
+    {
+        public IPAddress? Client;
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (ctx, n) =>
+            {
+                ctx.Connection.RemoteIpAddress = IPAddress.Parse("10.42.1.7");
+                await n(ctx);
+                Client = ctx.Connection.RemoteIpAddress;
+            });
+            next(app);
+        };
+    }
+
+    [Fact]
+    public async Task AdminHosts_ForwardedHostHeadersChangeNothing_EvenFromTheTrustedIngress()
+    {
+        var ingress = new FromTheIngress();
+        var f = MultiTenantFactory(new() { ["ForwardedHeaders:KnownNetworks:0"] = "10.0.0.0/8" })
+            .WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<IStartupFilter>(ingress)));
+        _factories.Add(f);
+        var cookie = await AdminCookieAsync(f);
+        foreach (var path in new[] { "/admin/", "/admin/auth/login", "/admin/api/me" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: r => { On(CustomerHost)(r); Forward(r, Host); })).StatusCode);
+            Assert.NotEqual(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: r => Forward(r, CustomerHost))).StatusCode);
+            Assert.Equal(IPAddress.Parse("203.0.113.9"), ingress.Client); // the peer really was trusted
+        }
+    }
+
+    [Theory]
+    [InlineData(CustomerHost, "")]
+    [InlineData(MountedHost, "/chat")]
+    public async Task AdminHosts_AnAdminCallbackOnAnotherHostIsRefusedAndConsumesNothing(string host, string prefix)
+    {
+        var f = MultiTenantFactory();
+        _oidc.Email = "alice@example.test";
+        _oidc.EmailVerified = true;
+        var start = await SendAsync(f, HttpMethod.Get, "/admin/auth/login", tweak: r => r.Headers.Remove("Sec-Fetch-Site"));
+        var (code, state) = _oidc.Authorize(start.Headers.Location!, "openid profile email");
+        var login = CookieHeader(SetCookie(start, AdminAuth.LoginCookieName)!);
+        var callback = $"/auth/callback?code={Uri.EscapeDataString(code)}&state={Uri.EscapeDataString(state)}";
+
+        // Also when the state names that host's own tenant, as one started there before the list existed would.
+        var own = "own-tenant-state-0123456789";
+        var pending = _states.Items.Values.Single();
+        _states.Items[Hash(own)] = new PendingAuth
+        {
+            SessionId = pending.SessionId, TenantId = host == CustomerHost ? "customer" : "mounted", PopupId = pending.PopupId, Purpose = pending.Purpose,
+            Nonce = pending.Nonce, Verifier = pending.Verifier, Scope = pending.Scope,
+        };
+        foreach (var path in new[] { callback, "/auth/callback?code=x&state=" + own, "/auth/callback?code=x&state=" + new string('z', 43), "/auth/callback?error=access_denied" })
+        {
+            var r = await SendAsync(f, HttpMethod.Get, prefix + path, login, sameOrigin: false, tweak: x => { On(host)(x); Forward(x, Host); });
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode); // the plain page, not a redirect to a dashboard that host does not have
+            Assert.Null(SetCookie(r, AdminAuth.CookieName));
+        }
+        Assert.Empty(_oidc.TokenRequests);
+        Assert.Empty(_sessions.Items);
+        Assert.Equal(2, _states.Items.Count);
+
+        // The administrator's own sign-in still completes on the listed host.
+        var done = await SendAsync(f, HttpMethod.Get, callback, login, sameOrigin: false);
+        Assert.Equal("https://chat.biatec.io/admin/", done.Headers.Location!.ToString());
+        Assert.NotNull(SetCookie(done, AdminAuth.CookieName));
+    }
+
+    [Theory]
+    [InlineData("/onboarding/operator/tenants")]
+    [InlineData("/Onboarding/Operator/tenants/biatec-chat")]
+    [InlineData("/onboarding/operator/kb/pages")]
+    [InlineData("/onboarding/operator/evidence")]
+    public async Task AdminHosts_TheOperatorApiAnswersOnTheListedHostOnly(string path)
+    {
+        var f = MultiTenantFactory();
+        Assert.Equal(HttpStatusCode.OK, (await OperatorAsync(f, Host, path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await OperatorAsync(f, CustomerHost, path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await OperatorAsync(f, MountedHost, "/chat" + path)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AdminHosts_PublicOnboardingStaysOnEveryTenantHost()
+    {
+        var f = MultiTenantFactory();
+        async Task<HttpStatusCode> Post(string host) => (await SendAsync(f, HttpMethod.Post, "/onboarding/challenges", body: new { host = "not a host" }, tweak: On(host))).StatusCode;
+        Assert.NotEqual(HttpStatusCode.NotFound, await Post(Host));
+        Assert.Equal(await Post(Host), await Post(CustomerHost));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("https://chat.biatec.io")]
+    [InlineData("chat.biatec.io:443")]
+    [InlineData("*")]
+    [InlineData("*.biatec.io")]
+    [InlineData("chat.biatec.io;other.example")]
+    public async Task AdminHosts_NoUsableHost_FailsClosedWithAnErrorInTheStartLog(string entry)
+    {
+        var logs = new CaptureLogs();
+        var f = MultiTenantFactory(new() { ["Admin:Hosts:0"] = entry }, logs);
+        foreach (var path in new[] { "/admin/", "/admin/auth/login", "/admin/api/me" })
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await OperatorAsync(f, Host)).StatusCode);
+        Assert.Single(logs.Lines, l => l.Level == LogLevel.Error && l.Text.Contains("Admin:Hosts names no usable host") && l.Text.Contains("Admin__Hosts__0"));
+        Assert.Equal(entry.Length == 0 ? 0 : 1, logs.Lines.Count(l => l.Level == LogLevel.Error && l.Text.Contains("was ignored")));
+    }
+
+    [Fact]
+    public async Task AdminHosts_AMountedHostIsNeverAnAdminHost_AndCaseAndSpacesInTheListDoNotMatter()
+    {
+        var logs = new CaptureLogs();
+        var f = MultiTenantFactory(new() { ["Admin:Hosts:0"] = MountedHost, ["Admin:Hosts:1"] = " Chat.Biatec.IO " }, logs);
+        Assert.NotEqual(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, "/admin/")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, "/chat/admin/", tweak: On(MountedHost))).StatusCode);
+        Assert.Contains(logs.Lines, l => l.Level == LogLevel.Error && l.Text.Contains(MountedHost) && l.Text.Contains("mounted host"));
+        Assert.Contains(logs.Lines, l => l.Level == LogLevel.Information && l.Text.EndsWith("only on: chat.biatec.io."));
+    }
+
+    [Fact]
+    public async Task AdminHosts_NothingIsLoggedWhenNeitherAdminsNorOperatorsAreConfigured()
+    {
+        var logs = new CaptureLogs();
+        var f = Factory(admins: "", extra: new() { ["Admin:Hosts:0"] = "" }, logs: logs);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, "/admin/")).StatusCode);
+        Assert.DoesNotContain(logs.Lines, l => l.Text.Contains("Admin:Hosts"));
+    }
+
+    [Theory]
+    [InlineData("backend/Biatec.Chat.Api/appsettings.Development.json", "\"Hosts\": [ \"localhost\" ]")]
+    [InlineData("k8s/stage/backend-config.patch.yaml", "  Admin__Hosts__0: stage.chat.biatec.io")]
+    [InlineData("k8s/main/backend-config.patch.yaml", "  Admin__Hosts__0: chat.biatec.io")]
+    public void AdminHosts_EveryEnvironmentNamesItsHost(string file, string expected)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "k8s"))) dir = dir.Parent;
+        var text = File.ReadAllText(Path.Combine(dir!.FullName, file));
+        Assert.Contains(expected, text.Split('\n').Select(l => l.TrimEnd('\r', ',')).Select(l => file.EndsWith(".json") ? l.Trim() : l));
+        // The backend's own Ingress has to route that host, or nobody could open the dashboard.
+        if (file.StartsWith("k8s/"))
+            Assert.Contains("- host: " + expected.Split(": ")[1], File.ReadAllText(Path.Combine(dir.FullName, Path.GetDirectoryName(file)!, "ingress.yaml")));
     }
 
     // ---- guard ------------------------------------------------------------------------------------------------------

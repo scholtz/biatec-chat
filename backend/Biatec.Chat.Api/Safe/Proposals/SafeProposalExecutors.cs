@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Biatec.Chat.Api.Contracts;
+using Biatec.Chat.Api.Dex.Liquidity;
 using Biatec.Chat.Api.Orchestration;
 using Biatec.Chat.Api.Wallet.Transfer;
 using Biatec.Chat.Core.Previews;
@@ -79,7 +80,11 @@ public abstract class SafeProposalExecutorBase(IServiceScopeFactory scopes) : IT
         {
             return new ToolExecutionResult(e.PublicMessage + " Tell the user it could not be prepared (for example the proposal changed, expired or is not open); do not retry with guessed values.", true);
         }
-        catch (SafeBuildException)
+        catch (PoolUnconfirmedException)
+        {
+            return new ToolExecutionResult(PoolUnconfirmedException.PublicMessage, true);
+        }
+        catch (Exception e) when (e is SafeBuildException or LiquidityBuildException)
         {
             return new ToolExecutionResult("The transaction builder returned a call that does not match the request, so nothing was previewed.", true);
         }
@@ -314,7 +319,7 @@ public static class SafeProposalRegistration
             sp.GetService<IAlgodAssetReader>() ?? sp.GetRequiredService<AlgodClientFactory>().Assets
             ?? throw new InvalidOperationException("No algod asset reader is configured.")));
         services.TryAddSingleton<ISafeBuilder, SafeBuilder>();
-        services.TryAddSingleton<ILiquidityBuilder, LiquidityBuilder>();
+        services.AddLiquidityBuilder();
         services.TryAddSingleton<ISafeProposalBuilder, SafeProposalBuilder>();
         services.AddScoped<SafeProposalService>();
         services.AddSingleton<IToolExecutor, SafeProposeExecutor>();

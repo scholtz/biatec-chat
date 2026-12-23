@@ -1,7 +1,7 @@
 ---
 id: T-255
 title: "Deploy: restart the pods when a secret changes (BCHAT-054)"
-status: backlog
+status: in-progress
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: [".github/workflows/deploy.yml", "k8s/base/backend.yaml", "docs/cicd.md"]
 parallel: no
 conflicts_with: [T-254, T-256, T-276]
 issue: "#442"
-branch: ""
-owner: ""
+branch: "task/T-255"
+owner: "worker-T-255"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -34,6 +34,8 @@ The findings above can be retested as fixed.
 
 - In: Put a hash of the secrets in a pod-template annotation at render time. Never print the hash input.
 - In, found while working on T-257: `deploy.yml`, reading the mounts with `awk | grep ... || true`: an awk failure reads as "no mounts", so the mount checks are skipped silently.
+- Note from T-256: steps added to `deploy.yml` also run when an older version is promoted, so they must not assume files that version lacks;
+  `infra/ci/test-promotion.sh` finds steps by name and expects exactly one checkout.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
@@ -59,3 +61,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:43 · coordinator · backlog → in-progress · dispatched to worker

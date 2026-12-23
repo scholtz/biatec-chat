@@ -1,7 +1,7 @@
 ---
 id: T-272
 title: "Consent protocol: fee limit, text rules and operation types (BCHAT-049, BCHAT-071, BCHAT-072)"
-status: backlog
+status: review
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["packages/consent-protocol/**", "docs/required-changes-biatec-oidc.md", "
 parallel: no
 conflicts_with: [T-273]
 issue: "#437"
-branch: ""
-owner: ""
+branch: "task/T-272"
+owner: "worker-T-272"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -35,6 +35,7 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: Specification, schemas, mock, vectors and the required-changes document. The app side of BCHAT-071 goes to the authenticator tasks.
+- In, found in the review of T-273: the verifier falls back to embedded keys when the `--jwks` file holds only `null` or `0`; duplicate JSON members in a bundle are accepted, the last one wins; `scripts/rp-demo.mjs` prints server strings unescaped.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
@@ -62,3 +63,5 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:29 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:49 · coordinator · in-progress → review · PR open, in code review

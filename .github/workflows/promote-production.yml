@@ -1,7 +1,8 @@
 # Manual only. Promotes images that are already on stage to production (k8s/main, chat.biatec.io): it re-tags the exact
 # stage images <version>-beta as <version>-main and deploys those, never a rebuild, so production runs byte for byte
-# what was verified on stage. Same pattern as BiatecDEX promote-production.yml. Approval is the "Production"
-# environment's required reviewers. See docs/cicd.md.
+# what was verified on stage. The overlay and the database migrations come from the commit those images were built from,
+# not from the branch head (BCHAT-088); only the workflow steps are those of main at dispatch. Same pattern as BiatecDEX
+# promote-production.yml. Approval is the "Production" environment's required reviewers. See docs/cicd.md.
 name: promote-production
 
 on:
@@ -28,7 +29,19 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      commit: ${{ steps.commit.outputs.commit }}
     steps:
+      - name: Refuse other branches
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Start promote-production from main, not from $GITHUB_REF."; exit 1; }
+
+      # The whole history of main, to check that the promoted commit is part of it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -54,18 +67,41 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$version-main" >> "$GITHUB_OUTPUT"
 
-      # Copies the manifest inside the registry (--prefer-index=false keeps it a plain manifest, so -main has the
-      # same digest as -beta) and checks that it did; fails if the stage tag doesn't exist.
-      - name: Re-tag stage images for production
+      # The commit comes from the images themselves (revision label, read by digest), because the seven digits in the version can be
+      # ambiguous. The label alone is only a claim: deploy.yml checks it against the commit in the signing certificate.
+      - name: Resolve the commit of the images
+        id: commit
         env:
           VERSION: ${{ steps.resolve.outputs.version }}
         run: |
-          digest() { docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}'; }
+          commit=""
           for image in "$BACKEND_IMAGE" "$BUILDERS_IMAGE"; do
-            docker buildx imagetools create --prefer-index=false --tag "$image:$VERSION-main" "$image:$VERSION-beta"
-            [ "$(digest "$image:$VERSION-main")" = "$(digest "$image:$VERSION-beta")" ]
+            raw="$(docker buildx imagetools inspect "$image:$VERSION-beta" --format '{{json .Manifest.Digest}}')" || raw=""
+            digest="${raw//\"/}"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Could not read the digest of $image:$VERSION-beta (no such version, or the registry refused)."; exit 1; }
+            revision="$(docker buildx imagetools inspect "$image@$digest" --format '{{ index .Image.Config.Labels "org.opencontainers.image.revision" }}')" || revision=""
+            [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$image:$VERSION-beta does not say which commit it was built from (got '$revision')."; exit 1; }
+            [ "${revision::7}" = "${VERSION##*-}" ] || { echo "::error::$image:$VERSION-beta was built from $revision, not from the commit in its version."; exit 1; }
+            [ "$revision" = "${commit:-$revision}" ] || { echo "::error::The images of $VERSION come from different commits: $commit and $revision."; exit 1; }
+            commit="$revision"
+            echo "$image $digest" >> "$RUNNER_TEMP/images"
           done
-          echo "Promoting \`$VERSION\` (\`-beta\` → \`-main\`)." >> "$GITHUB_STEP_SUMMARY"
+          git merge-base --is-ancestor "$commit" HEAD || { echo "::error::Commit $commit of $VERSION is not on main."; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      # Copies the manifest inside the registry (--prefer-index=false keeps it a plain manifest, so -main has the
+      # same digest as -beta) and checks that it did. The source is the digest whose commit was checked above.
+      - name: Re-tag stage images for production
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: |
+          while read -r image digest; do
+            docker buildx imagetools create --prefer-index=false --tag "$image:$VERSION-main" "$image@$digest" </dev/null
+            tagged="$(docker buildx imagetools inspect "$image:$VERSION-main" --format '{{json .Manifest.Digest}}' </dev/null)" || tagged=""
+            [ "$tagged" = "\"$digest\"" ] || { echo "::error::$image:$VERSION-main is '$tagged', not $digest."; exit 1; }
+          done < "$RUNNER_TEMP/images"
+          echo "Promoting \`$VERSION\`, commit $COMMIT (\`-beta\` → \`-main\`)." >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: retag
@@ -76,4 +112,5 @@ jobs:
       overlay: main
       namespace: biatec-chat-main
       tag: ${{ needs.retag.outputs.tag }}
+      ref: ${{ needs.retag.outputs.commit }}
     secrets: inherit
