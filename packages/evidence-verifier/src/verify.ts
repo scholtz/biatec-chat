@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, verify as cryptoVerify } from "node:crypto";
+import { show } from "./text.js";
 
 // Offline verification of a Biatec Chat evidence bundle (PRODUCT-DESCRIPTION.md, Evidence Record).
 // Hashes are lowercase hex SHA-256 over RFC 8785 canonical JSON; signatures are ES256 (IEEE P1363) over UTF-8 JCS.
@@ -152,7 +153,7 @@ function keyMap(keys: unknown[], where: string): { map: Map<string, Jwk> } | { e
   for (const k of keys) {
     const kid = (k as Jwk | null)?.kid;
     if (!k || typeof k !== "object" || typeof kid !== "string" || kid === "") return { error: `${where} has a key without a key id.` };
-    if (map.has(kid)) return { error: `${where} lists the key id '${kid}' more than once.` };
+    if (map.has(kid)) return { error: `${where} lists the key id ${show(kid)} more than once.` };
     map.set(kid, k as Jwk);
   }
   return { map };
@@ -163,9 +164,19 @@ function safe(f: () => string): string {
 }
 
 export function verifyBundle(input: unknown, options: VerifyOptions = {}): VerifyResult {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const result: VerifyResult = { valid: false, keysAuthenticated: false, entries: 0, payloadsVerified: 0, payloadsDeleted: 0, anchoredEntries: 0, unanchoredEntries: 0, anchorsResolved: false, errors, warnings };
+  const result: VerifyResult = { valid: false, keysAuthenticated: false, entries: 0, payloadsVerified: 0, payloadsDeleted: 0, anchoredEntries: 0, unanchoredEntries: 0, anchorsResolved: false, errors: [], warnings: [] };
+  try {
+    return check(input, options, result);
+  } catch {
+    // A value of an unexpected type, or text that has no canonical form (a lone surrogate), is a bundle that does not verify, not a crash.
+    result.valid = false;
+    result.errors.push("The bundle could not be checked: it holds a value of the wrong type or one that has no canonical form.");
+    return result;
+  }
+}
+
+function check(input: unknown, options: VerifyOptions, result: VerifyResult): VerifyResult {
+  const { errors, warnings } = result;
   const fail = (m: string) => { errors.push(m); };
 
   const b = input as Partial<EvidenceBundle> | null;
@@ -189,7 +200,7 @@ export function verifyBundle(input: unknown, options: VerifyOptions = {}): Verif
     for (const k of bundle.keys) {
       const p = trusted.get(k?.kid);
       if (!p || p.x !== k.x || p.y !== k.y || p.crv !== k.crv || p.kty !== k.kty)
-        fail(`Embedded key '${String(k?.kid)}' is not in the published JWKS.`);
+        fail(`Embedded key ${show(k?.kid)} is not in the published JWKS.`);
     }
   } else if (options.allowEmbeddedKeys) {
     const km = keyMap(bundle.keys, "The bundle");
@@ -203,7 +214,7 @@ export function verifyBundle(input: unknown, options: VerifyOptions = {}): Verif
 
   // Bundle signature.
   const bk = trusted.get(String(bundle.kid));
-  if (!bk) fail(`Bundle signing key '${String(bundle.kid)}' is not trusted.`);
+  if (!bk) fail(`Bundle signing key ${show(bundle.kid)} is not trusted.`);
   else if (!verifyEs256(bk, safe(() => bundleSigningInput(bundle)), bundle.signature)) fail("Bundle signature does not verify.");
   else {
     // The bundle is signed when it is exported, so the key must have been valid then, like an entry's key at signedAt.
@@ -217,7 +228,7 @@ export function verifyBundle(input: unknown, options: VerifyOptions = {}): Verif
   let expected = 1;
   for (const e of bundle.entries) {
     if (!e || typeof e !== "object") { fail(`Entry ${expected} is not an object.`); break; }
-    const at = `Entry ${String(e.seq)}`;
+    const at = `Entry ${show(e.seq)}`;
     if (e.seq !== expected) { fail(`${at}: expected seq ${expected}.`); break; }
     if (e.prevHash !== prev) { fail(`${at}: prevHash does not match the previous entryHash.`); break; }
     if (typeof e.kind !== "string" || e.kind === "") { fail(`${at}: kind is missing.`); break; }
@@ -244,7 +255,7 @@ export function verifyBundle(input: unknown, options: VerifyOptions = {}): Verif
     }
 
     const key = trusted.get(e.kid);
-    if (!key) { fail(`${at}: unknown or untrusted signing key '${String(e.kid)}'.`); break; }
+    if (!key) { fail(`${at}: unknown or untrusted signing key ${show(e.kid)}.`); break; }
     const t = parseTime(e.signedAt);
     if (Number.isNaN(t)) { fail(`${at}: signedAt is not an RFC 3339 UTC timestamp.`); break; }
     if (!withinLifetime(key, t)) { fail(`${at}: signedAt is outside the signing key's lifetime.`); break; }
