@@ -17,17 +17,19 @@ public sealed class ActionPreviewService(ChatDbContext db, TimeProvider clock, I
     /// <summary>Landed means confirmed on chain; a submitted step's outcome is still unknown.</summary>
     private static bool IsLanded(StepStatus s) => s == StepStatus.Confirmed;
 
-    private void RequireFuture(IEnumerable<NewStepSpec> specs)
+    private void RequireValid(IReadOnlyList<NewStepSpec> specs)
     {
         var now = clock.GetUtcNow();
         if (specs.Any(s => s.ExpiresAt <= now))
             throw new PreviewException(PreviewError.InvalidSpec, "A step must expire in the future.");
+        if (specs.FirstOrDefault(s => s.Kind == ActionStepKind.Sign && s.Network is { } n && !PreviewPolicy.IsStepNetwork(n)) is { } bad)
+            throw new PreviewException(PreviewError.InvalidSpec, $"\"{bad.Network}\" is not a network name a signing step can carry.");
     }
 
     public async Task<PreviewSnapshot> CreateAsync(NewPreviewSpec spec, CancellationToken ct = default)
     {
         if (spec.Steps.Count == 0) throw new PreviewException(PreviewError.InvalidSpec, "A preview needs at least one step.");
-        RequireFuture(spec.Steps);
+        RequireValid(spec.Steps);
         // Erasure serializes with this on the per-conversation lock: a turn that was already in flight when the user erased their data
         // creates no preview (its canonical JSON and unsigned group would be readable personal data) (BCHAT-013).
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
@@ -136,7 +138,7 @@ public sealed class ActionPreviewService(ChatDbContext db, TimeProvider clock, I
     /// </summary>
     public async Task<PreviewSnapshot> AddNextStepAsync(Guid conversationId, Guid previewId, NewStepSpec spec, CancellationToken ct = default)
     {
-        RequireFuture([spec]);
+        RequireValid([spec]);
         var (preview, steps) = await LoadAsync(conversationId, previewId, ct);
         if (preview.Status is ActionPreviewStatus.Cancelled or ActionPreviewStatus.Failed or ActionPreviewStatus.Expired or ActionPreviewStatus.Completed)
             throw new PreviewException(PreviewError.InvalidState, $"The preview is {preview.Status}.");
@@ -172,7 +174,7 @@ public sealed class ActionPreviewService(ChatDbContext db, TimeProvider clock, I
         decimal? predictedValueEur = null, bool predictedNeedsConsent = false, CancellationToken ct = default)
     {
         if (newSteps.Count == 0) throw new PreviewException(PreviewError.InvalidSpec, "A rebuilt preview needs at least one step.");
-        RequireFuture(newSteps);
+        RequireValid(newSteps);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var (old, oldSteps) = await LoadAsync(conversationId, previewId, ct);
         if (old.RebuiltAsPreviewId is not null)

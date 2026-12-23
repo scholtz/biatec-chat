@@ -1,7 +1,7 @@
 ---
 id: T-269
 title: "Widget: an unknown outcome is never shown as failed or \"nothing was signed\" (BCHAT-059, BCHAT-060)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["packages/chat-widget/src/components/chat/**", "packages/chat-widget/src/
 parallel: no
 conflicts_with: [T-258, T-270]
 issue: "#447"
-branch: ""
-owner: ""
+branch: "task/T-269"
+owner: "worker-T-269"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -37,6 +37,8 @@ The findings above can be retested as fixed.
 - In, found in the reviews of T-258 (PR #482, read its response table) and T-266: after `sign_in_required` or `agent_paused` the card must not offer a
   confirm that answers 409; texts for `action_cancelled` and `action_failed`; an `Approved` consent without a result is "outcome unknown", not failed; reconcile
   after `submitted`; the screen-reader announcer reads the error instead of the text when a reply has both.
+- In, from review round 3 of PR #482: an `Approved` consent without a result must never tell the user to ask for a fresh preview, also when the browser clock is
+  more than 10 s ahead of the server (the last poll then comes before the server reports `submitted`).
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
@@ -63,3 +65,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:57 · coordinator · backlog → in-progress · dispatched to worker

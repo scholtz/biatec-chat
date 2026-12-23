@@ -44,16 +44,19 @@ public abstract class X402ExecutorBase
     protected readonly string _dbName = "biatec_test_" + Guid.NewGuid().ToString("N");
     protected string Cs => new NpgsqlConnectionStringBuilder(AdminCs) { Database = _dbName, Pooling = false }.ConnectionString;
 
-    protected X402PayExecutor Executor(string[] owned, bool tenantFlag, out IServiceProvider sp)
+    protected X402PayExecutor Executor(string[] owned, bool tenantFlag, out IServiceProvider sp, Func<IReadOnlyList<string>>? built = null, IX402Facilitator? facilitator = null)
     {
         var options = new X402Options { Enabled = true, AllowedHosts = ["shop.example.com"] };
         var services = new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped(_ => new ChatDbContext(new DbContextOptionsBuilder<ChatDbContext>().ConfigureNpgsql(Cs).Options));
         services.AddScoped<ActionPreviewService>();
-        var stub = new StubResource(_ => new HttpResponseMessage(HttpStatusCode.PaymentRequired) { Content = new StringContent(X402Fixtures.Requirements()) });
-        services.AddTransient(_ => new X402PayService(new X402HostPolicy(options, new FakeResolver("93.184.216.34")), new HttpClient(stub),
-            new FakeBuilders(() => [X402Fixtures.Good]), new MockX402Facilitator(), options));
+        var stub = new StubResource(r => r.Headers.Contains("X-PAYMENT")
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("premium content") }
+            : new HttpResponseMessage(HttpStatusCode.PaymentRequired) { Content = new StringContent(X402Fixtures.Requirements()) });
+        services.AddSingleton<MockX402Facilitator>();
+        services.AddTransient(p => new X402PayService(new X402HostPolicy(options, new FakeResolver("93.184.216.34")), new HttpClient(stub),
+            new FakeBuilders(built ?? (() => [X402Fixtures.Good])), facilitator ?? p.GetRequiredService<MockX402Facilitator>(), options));
         sp = services.BuildServiceProvider();
         _ = tenantFlag;
         return new X402PayExecutor(sp.GetRequiredService<IServiceScopeFactory>(), new FakeMcp(owned), TimeProvider.System);
@@ -67,8 +70,8 @@ public abstract class X402ExecutorBase
         new() { ["network"] = "testnet", ["from"] = from, ["resourceUrl"] = "https://shop.example.com/premium" };
 }
 
-/// <summary>Needs the docker-compose postgres.</summary>
-public sealed class X402ExecutorPreviewTests : X402ExecutorBase, IAsyncLifetime
+/// <summary>Needs the docker-compose postgres: a migrated database with the conversation the previews belong to.</summary>
+public abstract class X402ExecutorDatabaseBase : X402ExecutorBase, IAsyncLifetime
 {
     private async Task AdminAsync(string sql)
     {
@@ -88,7 +91,10 @@ public sealed class X402ExecutorPreviewTests : X402ExecutorBase, IAsyncLifetime
     }
 
     public async Task DisposeAsync() => await AdminAsync($"DROP DATABASE IF EXISTS \"{_dbName}\" WITH (FORCE)");
+}
 
+public sealed class X402ExecutorPreviewTests : X402ExecutorDatabaseBase
+{
     [Fact]
     public async Task X402_executor_preview_shows_the_decoded_transfer_value()
     {
@@ -106,12 +112,14 @@ public sealed class X402ExecutorPreviewTests : X402ExecutorBase, IAsyncLifetime
         Assert.Contains("0.25 USDC", card.Intent);
         Assert.Equal("0.001 ALGO", step.FeeAmount); // with its unit (BCHAT-003)
         Assert.Equal(64, step.GroupHash.Length);
+        Assert.Equal("algorand-testnet", card.Network);
 
         // The stored step is bound to the same group hash and carries the unsigned group.
         using var scope = sp.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ChatDbContext>();
         var stored = await db.ActionSteps.SingleAsync();
         Assert.Equal(step.GroupHash, stored.SubjectHash);
+        Assert.Equal("algorand-testnet", stored.Network);
         Assert.Single(JsonNode.Parse(stored.UnsignedGroup!)!.AsArray());
         Assert.Equal("250000", (string?)JsonNode.Parse((await db.ActionPreviews.SingleAsync()).CanonicalJson)!["amount"]);
     }

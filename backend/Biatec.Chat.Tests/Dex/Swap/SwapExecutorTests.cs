@@ -181,8 +181,10 @@ public sealed class SwapExecutorTests
         Assert.Empty(builders.Calls);
         Assert.Equal(0, pools.Lists);
         Assert.Equal("0.5", Assert.Single(mcp.Calls).Slippage);
+        Assert.Equal("algorand-testnet", mcp.Calls[0].Network);
 
         var step = Assert.Single(ready.Spec.Steps);
+        Assert.Equal("algorand-testnet", step.Network);
         Assert.Equal(ActionStepKind.Sign, step.Kind);
         Assert.Equal(ready.Card.GroupHash, step.SubjectHash);
         Assert.Equal(User, step.SenderAddress);
@@ -270,6 +272,7 @@ public sealed class SwapExecutorTests
         Assert.Equal("1000000", call.Params.GetProperty("fromAmount").GetString());
         Assert.Equal("894604", call.Params.GetProperty("minimumToReceive").GetString());
         Assert.Equal(ready.Card.GroupHash, Assert.Single(ready.Spec.Steps).SubjectHash);
+        Assert.Equal("algorand-testnet", ready.Spec.Steps[0].Network);
     }
 
     [Fact]

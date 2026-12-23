@@ -176,7 +176,7 @@ public sealed class LimitsConfirmService(
     private async Task RecordAsync(ChatSession session, string kind, JsonObject payload, CancellationToken ct)
     {
         try { await evidence.AppendAsync(session.ConversationId, kind, payload, ct: ct); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogError("Could not record evidence {Kind}: {ErrorType}", kind, ex.GetType().Name);
         }

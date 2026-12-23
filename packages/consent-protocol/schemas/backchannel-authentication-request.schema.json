@@ -41,7 +41,7 @@
       "items": { "type": "string", "minLength": 1, "description": "Base64 unsigned transaction (Algorand) or a single base64 PSBT (Bitcoin)." }
     },
     "limits_request": { "type": "object", "description": "Canonical request body of PUT /wallet/limits." },
-    "binding_message": { "type": "string", "maxLength": 140, "description": "Optional purpose text. Rendered, and therefore signed, only for clients chaining to a recognized trust anchor; otherwise the signed value is the empty string." },
+    "binding_message": { "type": "string", "maxLength": 140, "description": "Optional purpose text. Besides this schema it obeys the text rules of spec section 15 (relying-party profile), an empty string being no text. Rendered, and therefore signed, only for a client with a proven domain; otherwise the signed value is the empty string." },
     "requested_expiry": { "type": "integer", "minimum": 1, "maximum": 300, "default": 300 },
     "origin": { "type": "string", "minLength": 1, "description": "Origin of the requesting surface, used for pending-request and pause scoping (rule 10)." },
     "authorization_details": {

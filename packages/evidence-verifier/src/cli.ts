@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { asciiJson, line } from "./text.js";
+import { duplicateMember } from "./json.js";
+import { asciiJson, line, show } from "./text.js";
 import { verifyBundle, type Jwks } from "./verify.js";
 
 const USAGE = `Usage: biatec-evidence-verify verify <bundle.json | https://url> --jwks <jwks.json | https://url> [--json]   (http:// is refused; redirects are refused)
@@ -9,7 +10,11 @@ Exit codes: 0 verified, 1 verification failed, 2 usage or input error.`;
 
 /** The engine's own parse error quotes the input, which is untrusted, so it is not passed on. */
 function parse(text: string, source: string): unknown {
-  try { return JSON.parse(text); } catch { throw new Error(`${source} is not valid JSON.`); }
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { throw new Error(`${source} is not valid JSON.`); }
+  const name = duplicateMember(text);
+  if (name !== undefined) throw new Error(`${source} names the member ${show(name)} twice in one object; readers would disagree about its value.`);
+  return value;
 }
 
 async function load(source: string): Promise<unknown> {
@@ -43,13 +48,18 @@ export async function main(argv: string[], out: (s: string) => void = console.lo
   let jwks: Jwks | undefined;
   try {
     bundle = await load(file);
-    if (jwksSource) jwks = (await load(jwksSource)) as Jwks;
+    if (jwksSource) {
+      const keys = await load(jwksSource);
+      // `null`, `0` or a list would read as "no JWKS given", and with --insecure-embedded-keys the bundle would then vouch for itself.
+      if (typeof keys !== "object" || !Array.isArray((keys as Jwks | null)?.keys)) throw new Error(`${jwksSource} is not a JWKS: it has no keys array.`);
+      jwks = keys as Jwks;
+    }
   } catch (e) {
     err(line(`Cannot read input: ${(e as Error).message}`));
     return 2;
   }
 
-  const r = verifyBundle(bundle, { jwks, allowEmbeddedKeys: embedded && !jwks });
+  const r = verifyBundle(bundle, { jwks, allowEmbeddedKeys: embedded && !jwksSource });
   if (json) out(asciiJson(r));
   else {
     for (const w of r.warnings) out(line(`WARNING: ${w}`));

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { bundleSigningInput, entryHash, payloadHash, signingInput, verifyBundle, type EvidenceBundle, type Jwks } from "../src/index.js";
 import { main } from "../src/cli.js";
+import { duplicateMember } from "../src/json.js";
 
 // bundle.json and jwks.json are emitted by the real backend (EvidenceExportTests with EVIDENCE_FIXTURE_DIR set):
 // 3 entries, signed by two keys (one rotated out), then again with every payload deleted.
@@ -336,6 +337,58 @@ describe("CLI", () => {
     const r = run("verify", join(dir, "bundle.json"), "--insecure-embedded-keys");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/WARNING/);
+  });
+});
+
+describe("ambiguous input is refused (T-272)", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "ev-strict-"));
+  const file = (name: string, text: string) => { const p = join(tmp, name); writeFileSync(p, text); return p; };
+  const cli = async (...args: string[]) => {
+    const out: string[] = [], err: string[] = [];
+    return { code: await main(["verify", ...args], (s) => out.push(s), (s) => err.push(s)), out, err };
+  };
+  const goodBundle = join(dir, "bundle.json"), goodJwks = join(dir, "jwks.json");
+
+  it("a JWKS file without a keys array never falls back to the embedded keys", async () => {
+    for (const text of ["null", "0", "false", '""', "[]", "{}", '{"keys":null}', '"keys"', "7"]) {
+      const bad = file("bad-jwks.json", text);
+      for (const extra of [[], ["--insecure-embedded-keys"]]) {
+        const r = await cli(goodBundle, "--jwks", bad, ...extra);
+        expect(r.code, text).toBe(2);
+        expect(r.out, text).toEqual([]);
+        expect(r.err.join(), text).toMatch(/is not a JWKS/);
+      }
+    }
+    for (const bad of [null, 0, false, ""]) {
+      const r = verifyBundle(fresh(), { jwks: bad as unknown as Jwks, allowEmbeddedKeys: true });
+      expect([r.valid, r.keysAuthenticated]).toEqual([false, false]);
+    }
+  });
+
+  it("a member named twice in one object is refused, in the bundle and in the JWKS", async () => {
+    const text = readFileSync(goodBundle, "utf8");
+    // The last value wins in JSON.parse, so without the check this bundle verifies while another reader sees the forged value.
+    for (const twice of [text.replace("{", '{"conversationId":"forged",'), text.replace("{", '{"conversation\\u0049d":"forged",'), text.replace(/"payload"\s*:\s*\{/, (m) => `"payload":{"text":"forged"},${m}`)]) {
+      expect(twice).not.toBe(text);
+      expect(verifyBundle(JSON.parse(twice), { jwks }).valid).toBe(true);
+      const r = await cli(file("twice.json", twice), "--jwks", goodJwks);
+      expect(r.code).toBe(2);
+      expect(r.out).toEqual([]);
+      expect(r.err.join()).toMatch(/names the member '(conversationId|payload)' twice/);
+    }
+    const r = await cli(goodBundle, "--jwks", file("jwks-twice.json", readFileSync(goodJwks, "utf8").replace("{", '{"keys":[],')));
+    expect([r.code, r.err.join().includes("names the member 'keys' twice")]).toEqual([2, true]);
+    const hostile = await cli(file("hostile.json", '{"\\u001b[2J\\nOK:":1,"\\u001b[2J\\nOK:":2}'), "--jwks", goodJwks);
+    expect(hostile.err.join("|")).toMatch(/^[ -~]*$/);
+  });
+
+  it("only a repeated name in the same object counts", () => {
+    for (const ok of ['{"a":{"a":1},"b":[{"a":1},{"a":2}]}', '{"a":"b","b":"a"}', '["a","a"]', '{"a":"x\\":\\"a","b":"{\\"a\\":1,"}', '{"a":["a","a"],"b" : 1}', "null", '"a"']) {
+      JSON.parse(ok);
+      expect(duplicateMember(ok), ok).toBeUndefined();
+    }
+    expect(duplicateMember('{"b":[{"a":1,"c":[],"a" :2}]}')).toBe("a");
+    expect(duplicateMember('{"__proto__":1,"__proto__":2}')).toBe("__proto__");
   });
 });
 
