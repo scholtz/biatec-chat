@@ -60,16 +60,23 @@ What is behind port 443, from the code and configuration:
 
 Port 53 is the cluster's DNS, also for the TXT lookups of onboarding. Nothing calls the pods from outside except through the Ingresses: sign-in
 callbacks, the DEX host and the dashboard arrive at the backend that way. Probes come from the node's kubelet, which plugins let through.
-Telemetry is off; its collector usually listens on 4317 or 4318, so switching it on needs a rule here first. `python k8s/check_overlays.py` (CI)
-reads the addresses in both overlays and fails when one of them needs a connection that the policies refuse, for example an algod on
-another port. It cannot see where a host name points: an algod with a private address passes this check and is still refused to the sidecar.
+Telemetry is off; its collector usually listens on 4317 or 4318, so switching it on needs a rule here first.
+
+`python k8s/check_overlays.py` (CI) compares the egress rules of every pod, and who may connect to the databases and the sidecar, with the lists
+`EGRESS` and `INGRESS` in that file: whoever changes a rule changes the list too. It also reads the addresses in the environment of the containers and fails when the
+policies refuse one, for example an algod on another port. Write a Service of another namespace as `name.namespace.svc`; a name with a dot is otherwise taken
+for a public host. It cannot see where a public name points: an algod with a private address passes and is still refused to the sidecar. Nor does it read
+commands, files, secrets or defaults in the code.
 
 **What stays open, on purpose or because a policy cannot do better:**
 
 - A compromised backend can send data to any host on port 443, and any pod with port 53 can use DNS or that port as a channel. Limiting it to the
   hosts above needs an egress proxy or a plugin with DNS-aware policies, which is a change of the cluster.
 - The backend's port 443 includes private addresses: Biatec OIDC and MCP can be served by the same cluster, and then the connection ends at the
-  ingress controller's pod or node. If they never are, use the same address ranges as for the builders.
+  ingress controller's pod or node. If they never are, it can be limited to the address ranges of the builders, but **not by adding `to` to the
+  existing rule**: that rule also carries port 53, and the backend would lose the cluster's DNS and go offline. First make port 443 a rule of
+  its own, then give only that one the ranges. In `check_overlays.py`, replace the 443 entry of the backend in `EGRESS` by the one of the sidecar, and
+  remove the check "Biatec OIDC and MCP can be served by this same cluster" with its case in the self-test.
 - The sidecar may reach port 443 of every public address. If the nodes of this cluster have public addresses, that includes them, and an ingress
   controller that listens there; the sidecar could then call the backend through its public host, like anybody on the internet.
 - The sidecar has no rate limit of its own; only the backend can reach it, and it needs the shared secret.
@@ -83,13 +90,22 @@ kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[*].spec
 kubectl get pods -A -l app.kubernetes.io/name=ingress-nginx -o jsonpath='{.items[*].spec.containers[*].ports}'
 ```
 
-**Is it enforced?** From the sidecar the backend must *not* answer:
+**Is it enforced?** Both tests run in the sidecar and must *not* get through. The first works at any time, because the policy of Postgres has
+been live since the stage deploy of 2026-11-17:
+
+```
+kubectl -n biatec-chat-stage exec deploy/biatec-chat-builders -- sh -c 'nc -z -w 3 biatec-chat-postgres 5432 && echo OPEN || echo blocked'
+```
+
+`OPEN` means that the network plugin ignores the policies: they then protect nothing, and break nothing. `blocked` means that they are enforced, so the
+two checks above matter (`bad address` is neither: the name did not resolve). The second is only for **after** the deploy, because it tests the
+new egress policy; before it, `Healthy` is the normal answer and says nothing about the plugin:
 
 ```
 kubectl -n biatec-chat-stage exec deploy/biatec-chat-builders -- wget -T 3 -qO- http://biatec-chat-backend/health
 ```
 
-`download timed out` is right. `Healthy` means that the plugin ignores the policies: they then protect nothing, and break nothing.
+`download timed out` is right.
 
 **How a wrong policy shows.** Policies act on running pods as soon as they are applied; no rollout protects against a mistake. Connections time
 out, they are not refused. Postgres or Redis: `/health` answers 503 and the pods leave the service. Everything else leaves `/health` green: sign-in fails

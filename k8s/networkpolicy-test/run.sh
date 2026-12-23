@@ -76,10 +76,12 @@ NODE_IP="$(k get node "$CLUSTER-control-plane" -o 'jsonpath={.status.addresses[?
 NODE_IP="${NODE_IP%% *}"
 
 echo "== the overlays as rendered, without their policies"
-# <overlay>.yaml: everything but the policies; <overlay>-policies.yaml: the policies, unchanged; <overlay>-component.yaml: the optional one.
+# <overlay>.yaml: everything but the policies; <overlay>-policies.yaml: the policies, unchanged; <overlay>-component.yaml: the policy of the
+# optional component, kept apart by its name, so that the steps below are the same whether or not the overlay already uses the component.
 python3 - "$(native "$K8S")" "$(native "$WORK")" "$AGNHOST" <<'PY'
 import os, shutil, subprocess, sys, yaml
 k8s, work, agnhost = sys.argv[1:]
+COMPONENT, COMPONENT_POLICY = "../components/ingress-from-controller", "biatec-chat-from-ingress-controller"
 def render(path):
     out = subprocess.run(["kubectl", "kustomize", path], check=True, capture_output=True, encoding="utf-8").stdout
     return [d for d in yaml.safe_load_all(out) if d]
@@ -89,7 +91,7 @@ def dump(docs, name):
 shutil.copytree(k8s, f"{work}/k8s")
 for overlay, ns in ("stage", "biatec-chat-stage"), ("main", "biatec-chat-main"):
     docs = render(f"{k8s}/{overlay}")
-    policies = [d for d in docs if d["kind"] == "NetworkPolicy"]
+    policies = [d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] != COMPONENT_POLICY]
     assert len(policies) >= 6, f"{overlay} renders only {len(policies)} policies"
     rest = [d for d in docs if d["kind"] not in ("NetworkPolicy", "Ingress", "PersistentVolume")]
     for d in rest:
@@ -105,12 +107,14 @@ for overlay, ns in ("stage", "biatec-chat-stage"), ("main", "biatec-chat-main"):
     path = f"{work}/k8s/{overlay}/kustomization.yaml"
     with open(path, encoding="utf-8") as f:
         kustomization = yaml.safe_load(f)
-    names = {d["metadata"]["name"] for d in policies}
-    if not kustomization.get("components"):
-        kustomization["components"] = ["../components/ingress-from-controller"]
+    components = kustomization.setdefault("components", [])
+    if COMPONENT not in components:
+        components.append(COMPONENT)
         with open(path, "w", encoding="utf-8") as f:
             yaml.safe_dump(kustomization, f)
-    dump([d for d in render(f"{work}/k8s/{overlay}") if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] not in names], f"{overlay}-component")
+    component = [d for d in render(f"{work}/k8s/{overlay}") if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == COMPONENT_POLICY]
+    assert len(component) == 1, f"{overlay} with the component renders {len(component)} policies named {COMPONENT_POLICY}"
+    dump(component, f"{overlay}-component")
 PY
 # A controller where ingress-nginx's manifests put it, serving HTTPS at a public address of the cluster itself (as Biatec OIDC and MCP
 # would if they are on the same cluster), one with hostNetwork, and a pod of somebody else.

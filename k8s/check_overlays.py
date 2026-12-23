@@ -6,16 +6,20 @@ the configuration needs, service account tokens, and two settings that an overla
     python k8s/check_overlays.py --self-test  # proves that the checks notice a list of deliberately bad overlays
 
 It fails when
-  * a pod mounts a service account token, or no egress policy selects it (BCHAT-021, BCHAT-016),
-  * an address in the configuration (ConfigMap or environment) needs a connection that a policy refuses, on either side,
-  * a pod may connect to more than intended: the sidecar to a private address, a database or the demo to anything, another pod to a database,
+  * a pod has a service account token, or no egress policy selects it (BCHAT-021, BCHAT-016),
+  * what the policies let a pod connect to, or who may connect to the databases and the sidecar, is not exactly the list EGRESS or INGRESS
+    below: a changed rule needs a changed list, whether it allows more or less,
+  * an address in the configuration needs a connection that a policy refuses, on either side,
   * Evidence__PublicBaseUrl is not the https address of a host that the overlay routes to the backend (BCHAT-015), or no trusted proxy
     network is set (BCHAT-005).
+It does not see addresses in commands, arguments, files, secrets or the code's defaults, nor where a public name points. Who may reach the
+backend and the demo is tried with a few peers, not compared with a list.
 The optional component k8s/components/ingress-from-controller is added to a copy of each overlay and checked the same way.
 It evaluates policies as the Kubernetes documentation describes them; what a network plugin makes of them is tried by networkpolicy-test/run.sh.
 """
 import copy
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -36,8 +40,21 @@ ELSEWHERE = {"ns": {"kubernetes.io/metadata.name": "elsewhere"}, "pod": {NAME: "
 CONTROLLER = {"ns": {"kubernetes.io/metadata.name": "ingress-nginx"},
               "pod": {NAME: "ingress-nginx", "app.kubernetes.io/component": "controller"}, "ip": "10.244.9.8"}
 NODE = {"ip": "192.168.1.10"}
-METADATA = {"ip": "169.254.169.254"}
 INTERNET = {"ip": "203.0.113.10"}
+ANY = "any"
+BACKEND, SIDECAR, DATABASES = "biatec-chat-backend", "biatec-chat-builders", {"biatec-chat-postgres": 5432, "biatec-chat-redis": 6379}
+PUBLIC = ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]}},
+          {"ipBlock": {"cidr": "::/0", "except": ["fc00::/7", "fe80::/10"]}})
+own_pod = lambda name: {"podSelector": {"matchLabels": {NAME: name}}}
+DNS = [(ANY, "UDP", 53), (ANY, "TCP", 53)]
+# workload: every (peer, protocol, port) that it may connect to. Nothing else may be allowed, and all of it must be.
+EGRESS = {
+    BACKEND: DNS + [(ANY, "TCP", 443), (own_pod(SIDECAR), "TCP", 3100)] + [(own_pod(n), "TCP", p) for n, p in DATABASES.items()],
+    SIDECAR: DNS + [(block, "TCP", 443) for block in PUBLIC],
+    "biatec-chat-postgres": [], "biatec-chat-redis": [], "biatec-chat-demo": [],
+}
+# workload: every (peer, protocol, port) that may connect to it.
+INGRESS = {n: [(own_pod(BACKEND), "TCP", p)] for n, p in {SIDECAR: 3100, **DATABASES}.items()}
 # The backend's own public address, which it hands out and never connects to.
 NOT_A_PEER = {"Evidence__PublicBaseUrl"}
 
@@ -100,14 +117,32 @@ def peer_matches(rule, peer, own_ns):
         return False
     ns = peer.get("ns", own_ns)
     in_ns = matches(rule["namespaceSelector"], ns) if "namespaceSelector" in rule else ns == own_ns
-    return in_ns and matches(rule.get("podSelector") or {}, peer["pod"])
+    return in_ns and (peer["pod"] is ANY or matches(rule.get("podSelector") or {}, peer["pod"]))
+
+
+def selecting(docs, labels, direction):
+    return [d["spec"] for d in docs if d["kind"] == "NetworkPolicy" and direction in d["spec"]["policyTypes"] and matches(d["spec"]["podSelector"], labels)]
+
+
+def rules_of(docs, labels, direction):
+    """Everything the policies of this pod allow, as a set of (peer, protocol, port) in one spelling."""
+    key, side = ("egress", "to") if direction == "Egress" else ("ingress", "from")
+    return {spelled(peer, port.get("protocol", "TCP") if port else ANY, port.get("port", ANY) if port else ANY)
+            for spec in selecting(docs, labels, direction) for rule in spec.get(key) or []
+            for peer in rule.get(side) or [ANY] for port in rule.get("ports") or [None]}
+
+
+def spelled(peer, protocol, port):
+    if peer is not ANY and "ipBlock" in peer:
+        peer = {"ipBlock": {**peer["ipBlock"], "except": sorted(peer["ipBlock"].get("except") or [])}}
+    return json.dumps(peer, sort_keys=True), protocol, port
 
 
 def allowed(docs, labels, direction, peer, port, protocol="TCP"):
     """Whether the policies let the pod with these labels connect to `peer` (Egress) or be reached by it (Ingress) on this port."""
     key, side = ("egress", "to") if direction == "Egress" else ("ingress", "from")
     own_ns = {"kubernetes.io/metadata.name": "own"}
-    selected = [d["spec"] for d in docs if d["kind"] == "NetworkPolicy" and direction in d["spec"]["policyTypes"] and matches(d["spec"]["podSelector"], labels)]
+    selected = selecting(docs, labels, direction)
     if not selected:
         return True
     for spec in selected:
@@ -123,33 +158,68 @@ def allowed(docs, labels, direction, peer, port, protocol="TCP"):
 # --- what the overlay needs ---
 
 def workloads(docs):
-    return {d["metadata"]["name"]: d["spec"]["template"] for d in docs if "template" in d.get("spec", {})}
+    """{name: pod template} of everything that runs pods: Deployment, StatefulSet, DaemonSet, Job, CronJob and a bare Pod."""
+    found = {}
+    for d in docs:
+        spec = d.get("spec") or {}
+        template = d if d["kind"] == "Pod" else spec.get("template") or ((spec.get("jobTemplate") or {}).get("spec") or {}).get("template")
+        if template:
+            name = d["metadata"]["name"]
+            found[name if name not in found else f"{d['kind']}/{name}"] = template
+    return found
 
 
-def settings(docs, template):
-    """The configuration of the pod as {name: value}; values from secrets are not known here and hold no address."""
+def labels_of(template):
+    return (template.get("metadata") or {}).get("labels") or {}
+
+
+def containers(template):
+    return (template["spec"].get("initContainers") or []) + template["spec"]["containers"]
+
+
+def settings(docs, container):
+    """The environment of the container as {name: value}; values from secrets are not known here."""
     config = {d["metadata"]["name"]: d.get("data") or {} for d in docs if d["kind"] == "ConfigMap"}
     found = {}
-    for c in template["spec"]["containers"]:
-        for source in c.get("envFrom") or []:
-            found.update(config.get(source.get("configMapRef", {}).get("name"), {}))
-        found.update({e["name"]: e["value"] for e in c.get("env") or [] if "value" in e})
+    for source in container.get("envFrom") or []:
+        found.update(config.get(source.get("configMapRef", {}).get("name"), {}))
+    for e in container.get("env") or []:
+        ref = (e.get("valueFrom") or {}).get("configMapKeyRef")
+        value = config.get(ref["name"], {}).get(ref["key"]) if ref else e.get("value")
+        found.pop(e["name"], None)  # env wins over envFrom
+        if value is not None:
+            found[e["name"]] = value
     return found
 
 
 def destinations(values):
-    """(setting, host, port) of every address in the configuration."""
+    """(setting, host, port) of every address in the environment."""
     for name, value in values.items():
         if name in NOT_A_PEER:
             continue
-        if m := re.match(r"(https?)://([^/:]+)(?::(\d+))?(?:/|$)", value):
-            yield name, m[2], int(m[3] or (443 if m[1] == "https" else 80))
-        elif m := re.match(r"Host=([^;]+);Port=(\d+);", value):
-            yield name, m[1], int(m[2])
-        elif m := re.match(r"([a-z0-9.-]+):(\d+),", value):
-            yield name, m[1], int(m[2])
+        pairs = dict(re.findall(r"(?:^|;)\s*(host|server|port)\s*=\s*([^;]+)", value.lower()))
+        if m := re.match(r"(https?)://([A-Za-z0-9.-]+)(?::(\d+))?(?:/|$)", value):
+            yield name, m[2].lower(), int(m[3] or (443 if m[1] == "https" else 80))
         elif "://" in value:
             raise ValueError(f"{name}: cannot read the address in '{value}'")
+        elif host := pairs.get("host") or pairs.get("server"):
+            yield name, host, int(pairs.get("port", 5432))
+        else:  # host:port, or the first parts of a Redis connection string; port 0 is the version of a model id
+            for part in value.split(","):
+                m = re.fullmatch(r"\s*([A-Za-z0-9.-]*[A-Za-z][A-Za-z0-9.-]*|\d+(?:\.\d+){3}):(\d{1,5})\s*", part)
+                if m and int(m[2]):
+                    yield name, m[1].lower(), int(m[2])
+
+
+def outside(host):
+    """The peer behind an address that is not a Service of the overlay: an IP address, a Service of another namespace, or a public host."""
+    try:
+        return {"ip": str(ipaddress.ip_address(host))}
+    except ValueError:
+        pass
+    if m := re.fullmatch(r"[a-z0-9-]+\.([a-z0-9-]+)\.svc(?:\.cluster\.local)?", host):
+        return {"ns": {"kubernetes.io/metadata.name": m[1]}, "pod": ANY, "ip": ELSEWHERE["ip"]}
+    return INTERNET
 
 
 def target(docs, service_name, port):
@@ -159,12 +229,12 @@ def target(docs, service_name, port):
     if not entry:
         return None
     for template in workloads(docs).values():
-        if matches({"matchLabels": service["spec"]["selector"]}, template["metadata"]["labels"]):
+        if matches({"matchLabels": service["spec"]["selector"]}, labels_of(template)):
             want = entry.get("targetPort", entry["port"])
             for c in template["spec"]["containers"]:
                 for p in c.get("ports") or []:
                     if want in (p["containerPort"], p.get("name")):
-                        return template["metadata"]["labels"], p["containerPort"]
+                        return labels_of(template), p["containerPort"]
     return None
 
 
@@ -178,11 +248,12 @@ def routes(docs):
                     yield d["metadata"]["name"], rule.get("host"), path.get("path"), s["name"], s["port"].get("number", s["port"].get("name"))
 
 
-def check(docs, label, controller_only):
+def check(docs, label, controller_only, egress=EGRESS):
     errors = []
     err = lambda text: errors.append(f"{label}: {text}")
     pods = workloads(docs)
-    labels = {n: t["metadata"]["labels"] for n, t in pods.items()}
+    labels = {n: labels_of(t) for n, t in pods.items()}
+    namespace = next(d["metadata"].get("namespace") for d in docs if d["kind"] == "Deployment")
     refused = lambda who, direction, peer, port, protocol="TCP": not allowed(docs, labels[who], direction, peer, port, protocol)
 
     for d in docs:
@@ -195,20 +266,37 @@ def check(docs, label, controller_only):
     for name, template in pods.items():
         if template["spec"].get("automountServiceAccountToken") is not False:
             err(f"{name} mounts a service account token (automountServiceAccountToken is not false); nothing here calls the Kubernetes API")
-        if not any(d["kind"] == "NetworkPolicy" and "Egress" in d["spec"]["policyTypes"] and matches(d["spec"]["podSelector"], labels[name]) for d in docs):
+        if any("serviceAccountToken" in s for v in template["spec"].get("volumes") or [] for s in (v.get("projected") or {}).get("sources") or []):
+            err(f"{name} mounts a service account token through a projected volume")
+        if not selecting(docs, labels[name], "Egress"):
             err(f"no egress policy selects {name}: add what it needs to base/egress-networkpolicies.yaml")
+        for direction, lists, verb in (("Egress", egress, "connect to"), ("Ingress", INGRESS, "be reached by")):
+            if name not in lists:
+                if direction == "Egress":
+                    err(f"{name} has no entry in EGRESS of check_overlays.py")
+                continue
+            allows, wanted = rules_of(docs, labels[name], direction), {spelled(*w) for w in lists[name]}
+            if direction == "Ingress" and not selecting(docs, labels[name], direction):
+                allows = {spelled(ANY, ANY, ANY)}
+            for peer, protocol, port in sorted(allows - wanted, key=str):
+                err(f"{name} may {verb} {peer} on {protocol} {port}, which is not in {direction.upper()} of check_overlays.py")
+            for peer, protocol, port in sorted(wanted - allows, key=str):
+                err(f"{name} may not {verb} {peer} on {protocol} {port}, which is in {direction.upper()} of check_overlays.py")
         # Every address in its configuration must be reachable, on both sides of the connection.
         needs_dns = False
         reached = set()
         try:
-            wanted = list(destinations(settings(docs, template)))
+            wanted = [w for c in containers(template) for w in destinations(settings(docs, c))]
         except ValueError as e:
             err(f"{name}: {e}")
             continue
         for setting, host, port in wanted:
-            needs_dns = True
+            peer = outside(host)
+            needs_dns = needs_dns or "pod" in peer or peer is INTERNET
+            if m := re.fullmatch(rf"([a-z0-9-]+)\.{namespace}(?:\.svc(?:\.cluster\.local)?)?", host):
+                host = m[1]
             if "." in host:
-                if refused(name, "Egress", INTERNET, port):
+                if refused(name, "Egress", peer, port):
                     err(f"{name} needs {host}:{port} ({setting}), which its egress policy refuses")
                 continue
             behind = target(docs, host, port)
@@ -216,7 +304,7 @@ def check(docs, label, controller_only):
                 err(f"{name} needs {host}:{port} ({setting}), but no Service with a pod behind it has that name and port")
                 continue
             pod_labels, pod_port = behind
-            reached.add(pod_labels[NAME])
+            reached.add(pod_labels.get(NAME))
             if refused(name, "Egress", {"pod": pod_labels, "ip": "10.244.0.5"}, pod_port):
                 err(f"{name} needs {host}:{port} ({setting}), which its egress policy refuses")
             if not allowed(docs, pod_labels, "Ingress", {"pod": labels[name], "ip": "10.244.0.6"}, pod_port):
@@ -234,22 +322,6 @@ def check(docs, label, controller_only):
         if refused("biatec-chat-backend", "Egress", peer, 443):
             err(f"biatec-chat-backend cannot reach HTTPS at {where} of this cluster, where Biatec OIDC and MCP may be served")
 
-    # Not more than that.
-    for where, peer, port in (("a pod", ELSEWHERE, 443), ("a node", NODE, 443), ("cloud metadata", METADATA, 80), ("a public host", INTERNET, 80),
-                              ("the backend", {"pod": labels["biatec-chat-backend"], "ip": "10.244.0.7"}, 8080)):
-        if not refused("biatec-chat-builders", "Egress", peer, port):
-            err(f"biatec-chat-builders may connect to {where} on port {port}; it needs public HTTPS only")
-    for where, peer, port in (("cloud metadata", METADATA, 80), ("a public host", INTERNET, 25), ("the Kubernetes API", NODE, 6443)):
-        if not refused("biatec-chat-backend", "Egress", peer, port):
-            err(f"biatec-chat-backend may connect to {where} on port {port}")
-    for name in ("biatec-chat-postgres", "biatec-chat-redis", "biatec-chat-demo"):
-        if name in pods and not all(refused(name, "Egress", peer, port) for peer in (ELSEWHERE, NODE, INTERNET) for port in (53, 443)):
-            err(f"{name} may open connections; it needs none")
-    for name, port in (("biatec-chat-postgres", 5432), ("biatec-chat-redis", 6379), ("biatec-chat-builders", 3100)):
-        for other in [ELSEWHERE, INTERNET] + [{"pod": l, "ip": "10.244.0.8"} for n, l in labels.items() if n != "biatec-chat-backend"]:
-            if not refused(name, "Ingress", other, port):
-                err(f"{name} accepts connections from {other.get('pod', other)}; only the backend may connect")
-
     # The way in: what the Ingresses route to must accept the controller, and with the component nobody else.
     hosts = set()
     for ingress, host, path, service, port in routes(docs):
@@ -266,7 +338,7 @@ def check(docs, label, controller_only):
                 if allowed(docs, behind[0], "Ingress", other, behind[1]):
                     err(f"{service} accepts connections from {other.get('pod', other)}, not only from the ingress controller")
 
-    config = settings(docs, pods["biatec-chat-backend"])
+    config = settings(docs, pods["biatec-chat-backend"]["spec"]["containers"][0])
     base = config.get("Evidence__PublicBaseUrl", "")
     if not (base.startswith("https://") and base[len("https://"):] in hosts):
         err(f"Evidence__PublicBaseUrl is '{base}', not https:// and one of the hosts routed to the backend {sorted(map(str, hosts))}: "
@@ -297,9 +369,23 @@ def self_test(plain, closed):
         w["metadata"]["name"] = "new"
         w["spec"]["template"]["metadata"]["labels"][NAME] = "new"
         docs.append(w)
+    def cron_job(docs):
+        docs.append({"kind": "CronJob", "metadata": {"name": "job"}, "spec": {"jobTemplate": {"spec": {"template": {
+            "metadata": {"labels": {NAME: "job"}}, "spec": {"containers": [{"name": "c"}]}}}}}})
+    def allow(name, *rules):
+        return lambda docs: policy(docs, name)["egress"].extend(copy.deepcopy(rules))
+    env = lambda name, value: lambda docs: pod(SIDECAR)(docs)["spec"]["containers"][0]["env"].append({"name": name, "value": value})
+    ports = lambda port, protocol="TCP": {"ports": [{"protocol": protocol, "port": port}]}
     cases = [
         ("a mounted token", "service account token", lambda d: pod("biatec-chat-redis", "StatefulSet")(d)["spec"].pop("automountServiceAccountToken")),
+        ("a projected token", "through a projected volume",
+         lambda d: pod("biatec-chat-backend")(d)["spec"]["volumes"].append({"name": "t", "projected": {"sources": [{"serviceAccountToken": {"path": "t"}}]}})),
         ("a workload without egress policy", "no egress policy selects new", new_workload),
+        ("a workload that is not in the list", "new has no entry in EGRESS", new_workload),
+        ("a CronJob with a token", "job mounts a service account token", cron_job),
+        ("a CronJob without egress policy", "no egress policy selects job", cron_job),
+        ("a bare Pod with a token", "single mounts a service account token",
+         lambda d: d.append({"kind": "Pod", "metadata": {"name": "single"}, "spec": {"containers": [{"name": "c"}]}})),
         ("the backend's egress policy removed", "no egress policy selects biatec-chat-backend", drop("biatec-chat-backend-egress")),
         ("algod on another port", "needs algod.example:4001", lambda d: config(d).update(Algod__Networks__testnet__Url="http://algod.example:4001")),
         ("a telemetry collector on its own port", "needs otel.example:4317", lambda d: config(d).update(Telemetry__OtlpEndpoint="http://otel.example:4317")),
@@ -311,10 +397,27 @@ def self_test(plain, closed):
          lambda d: policy(d, "biatec-chat-builders-from-backend")["ingress"][0]["ports"][0].update(port=3101)),
         ("no DNS over TCP", "refuses DNS over TCP", lambda d: policy(d, "biatec-chat-builders-egress")["egress"][0]["ports"].pop(1)),
         ("the backend limited to public addresses", "HTTPS at a pod of this cluster", public_only),
-        ("the sidecar open to private addresses", "biatec-chat-builders may connect to a node", lambda d: policy(d, "biatec-chat-builders-egress")["egress"][-1].pop("to")),
-        ("the backend open to every port", "cloud metadata on port 80", lambda d: policy(d, "biatec-chat-backend-egress")["egress"].append({})),
-        ("a database that may connect", "biatec-chat-postgres may open connections", lambda d: policy(d, "biatec-chat-no-egress")["egress"].append({"ports": [{"port": 443}]})),
-        ("Postgres open to all", "biatec-chat-postgres accepts connections", drop("biatec-chat-postgres")),
+        ("the sidecar open to private addresses", 'biatec-chat-builders may connect to "any" on TCP 443', lambda d: policy(d, "biatec-chat-builders-egress")["egress"][-1].pop("to")),
+        ("the sidecar open to one more private range", "biatec-chat-builders may connect to",
+         lambda d: policy(d, "biatec-chat-builders-egress")["egress"][-1]["to"][0]["ipBlock"]["except"].remove("172.16.0.0/12")),
+        ("the sidecar on 6443", "on TCP 6443", allow("biatec-chat-builders-egress", ports(6443))),
+        ("the sidecar on 8443", "on TCP 8443", allow("biatec-chat-builders-egress", ports(8443))),
+        ("the backend open to every port", "on any any", allow("biatec-chat-backend-egress", {})),
+        ("the backend on 22", "on TCP 22", allow("biatec-chat-backend-egress", ports(22))),
+        ("the backend to every Postgres", 'biatec-chat-backend may connect to "any" on TCP 5432', lambda d: policy(d, "biatec-chat-backend-egress")["egress"][0].pop("to")),
+        ("another policy that allows more", "on TCP 22", lambda d: d.append({"kind": "NetworkPolicy", "metadata": {"name": "more"}, "spec": {
+            "podSelector": {}, "policyTypes": ["Egress"], "egress": [ports(22)]}})),
+        ("databases and demo on 443", "biatec-chat-postgres may connect", allow("biatec-chat-no-egress", ports(443))),
+        ("databases and demo on 80", "biatec-chat-redis may connect", allow("biatec-chat-no-egress", ports(80))),
+        ("databases and demo with DNS", "biatec-chat-postgres may connect", allow("biatec-chat-no-egress", ports(53, "UDP"))),
+        ("databases and demo to the pods of the namespace", "biatec-chat-redis may connect", allow("biatec-chat-no-egress", {"to": [{"podSelector": {}}], **ports(8080)})),
+        ("an address in an init container", "needs algod.example:4001",
+         lambda d: pod(SIDECAR)(d)["spec"].update(initContainers=[{"name": "i", "env": [{"name": "A", "value": "http://algod.example:4001"}]}])),
+        ("an address without a scheme", "needs collector.example:4317", env("A", "collector.example:4317")),
+        ("a private IP address for the sidecar", "needs 10.1.2.3:443", env("A", "https://10.1.2.3")),
+        ("a second Redis endpoint", "needs redis.example:6380", env("A", "biatec-chat-redis:6379,redis.example:6380,password=x")),
+        ("a Service of another namespace", "needs otel.monitoring.svc:4317", lambda d: config(d).update(Telemetry__OtlpEndpoint="http://otel.monitoring.svc:4317")),
+        ("Postgres open to all", 'biatec-chat-postgres may be reached by "any"', drop("biatec-chat-postgres")),
         ("no public evidence address", "Evidence__PublicBaseUrl is ''", lambda d: config(d).pop("Evidence__PublicBaseUrl")),
         ("a plain http evidence address", "Evidence__PublicBaseUrl is 'http:", lambda d: config(d).update(Evidence__PublicBaseUrl="http://chat.biatec.io")),
         ("another host as evidence address", "Evidence__PublicBaseUrl is 'https://other", lambda d: config(d).update(Evidence__PublicBaseUrl="https://other.example")),
@@ -327,6 +430,12 @@ def self_test(plain, closed):
         ("the component without effect", "not only from the ingress controller", drop("biatec-chat-from-ingress-controller")),
     ]
     missed = []
+    # And a good change is accepted: a collector in another namespace, with its rule and its entry in the list.
+    good, collector = copy.deepcopy(plain["main"]), {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}}, "podSelector": {"matchLabels": {"app": "otel"}}}
+    config(good).update(Telemetry__OtlpEndpoint="http://otel.monitoring.svc:4317")
+    allow("biatec-chat-backend-egress", {"to": [collector], **ports(4317)})(good)
+    if errors := check(good, "x", False, {**EGRESS, BACKEND: EGRESS[BACKEND] + [(collector, "TCP", 4317)]}):
+        missed.append(f"a collector with its rule was refused: {errors}")
     for docs, only, group in ((plain["main"], False, cases), (closed["main"], True, closed_cases)):
         for what, expected, change in group:
             bad = copy.deepcopy(docs)
@@ -337,7 +446,7 @@ def self_test(plain, closed):
     for m in missed:
         print("SELF-TEST FAILED, not noticed:", m)
     if not missed:
-        print(f"self-test passed: {len(cases) + len(closed_cases)} bad overlays are all rejected")
+        print(f"self-test passed: {len(cases) + len(closed_cases)} bad overlays are all rejected, a good change is accepted")
     return 1 if missed else 0
 
 
@@ -352,7 +461,7 @@ def main():
     for e in errors:
         print("ERROR:", e)
     if not errors:
-        print(f"overlays {', '.join(plain)}: the policies allow what the configuration needs and nothing wider; no service account token is mounted")
+        print(f"overlays {', '.join(plain)}: the egress rules are exactly the intended ones and allow the addresses in the environment; no pod has a service account token")
     return 1 if errors else 0
 
 
