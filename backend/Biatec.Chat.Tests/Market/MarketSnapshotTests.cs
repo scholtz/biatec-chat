@@ -75,6 +75,18 @@ public sealed class MarketSnapshotTests
     }
 
     [Fact]
+    public async Task LastPrice_is_the_newest_close_of_the_asked_window_and_never_a_guess()
+    {
+        var h = new FakeHandler(_ => Json(History(0.2000m, 0.2468m)));
+        var p = await Client(h).GetLastPriceAsync(5, 31566704, TimeSpan.FromDays(7), default);
+        Assert.Equal((0.2468m, LastBar), (p.Price, p.AsOf.ToUnixTimeSeconds()));
+        Assert.Contains($"assetA=5&assetB=31566704&resolution=60&from={Now.AddDays(-7).ToUnixTimeSeconds()}&to={Now.ToUnixTimeSeconds()}", Assert.Single(h.Urls));
+
+        foreach (var bad in new[] { Json("""{"s":"no_data"}"""), Json("oops"), Json("{}", HttpStatusCode.TooManyRequests), Json(History(0.2m, 0m)) })
+            await Assert.ThrowsAsync<MarketDataUnavailableException>(() => Client(new FakeHandler(_ => bad)).GetLastPriceAsync(5, 0, TimeSpan.FromDays(7), default));
+    }
+
+    [Fact]
     public async Task Backend_MockedDex_ReturnsDecimalStrings_AndTheTimestampOfTheData_NotOfTheRequest()
     {
         var h = new FakeHandler(r => r.RequestUri!.AbsolutePath.StartsWith("/api/asset-stat/")

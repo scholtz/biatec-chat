@@ -67,7 +67,7 @@ against the mock and cannot be enabled against real Biatec OIDC until the row sh
 | 8 | Group-hash binding in the signing endpoint | #26 (recomputed group id), #28 (binding, reserve and spend) | None. The backend also recomputes the group ID before calling, as defence in depth, not a substitute |
 | 9 | Confidential-client registration for tenants | none | Operator adds the tenant client to the static client list (section 9) |
 | 10 | Reduced per-client daily cap without an active device | #27 (policy), #28 (the refusal) | Backend enforces the 100 EUR per-client daily cap and blocks above-threshold signing for users with no active device (T-061, `Caps:NoDevice`). "No active device" is known only through the backend's own enrollment record or row 20; where neither exists, the backend cannot tell and relies on OIDC's step-up challenge. Set `Caps:NoDevice:Enabled` to false once Biatec OIDC enforces the rule itself |
-| 11 | `valuedEur` in every signing response | #28 | Backend counts its own predicted value in the soft cap; only as good as its price feed |
+| 11 | `valuedEur` in every signing response | #28 | Backend counts its own predicted value in the soft cap (T-260, section 11); only as good as its price feed. An unknown value counts as the default consent threshold, never as zero |
 | 12 | Client identity for consent: a fingerprint and a proven domain (`/.well-known/biatec-client.json`); no verified flag, no operator-set name, no federation | #25 | The backend serves the well-known file for the tenant bound to the request host; until Biatec OIDC checks it the card says "Unproven application" |
 | 13 | Forced fresh consent on scope elevation | none | Not needed: every authorization shows the consent screen |
 | 14 | RFC 7009 revocation of exactly the presented refresh token | none | Destroy the vault entry and let the token age out; deployment security notes say so. Residual risk: a refresh token stolen earlier stays valid at the IdP until expiry (see row 18) |
@@ -500,12 +500,22 @@ this request is processed by hand.
 
 - **Purpose:** the soft cap counts what OIDC valued. **Fallback:** the backend counts its predicted value (recording
   `valueSource`), documented as only as good as the backend's price feed.
+- **How the backend predicts it** (T-260, `backend/Biatec.Chat.Tools/Caps/Valuation/`): when the user confirms a step, from the group that is about to be
+  signed, so each step of an action counts what that step moves. All payments and asset transfers that leave the sender are added up; an opt-in and a transfer
+  to oneself are zero; fees are not counted; LP tokens given back to a registered pool are worth their share of what the pool holds; `safe.approve` is worth its payload.
+  - *Prices* are the last trades on Biatec DEX (`Market:BaseUrl`, the source of `market.snapshot`), against USDC and through ALGO; the higher one counts. The euro is EURS
+    (`Market:EurAssetId`), the dollar USDC (`Market:UsdAssetId`); while EURS/USDC has no usable price a dollar counts as one euro. A price older than `Market:MaxPriceAge` (7 days)
+    is no price; until then the last known one bridges an outage. All lookups together get 5 seconds.
+  - *Unknown value* (an asset without a price, a price outage beyond that, a close-out, an unknown transaction type): `valueSource` is `unknown` and the action counts as the
+    default consent threshold (1000 EUR), or as its priced part when that is more. So one such action still fits into an empty hour, and the next needs the phone or, while
+    `Caps:OidcHonoursRequireConsent` is false, is refused with `soft_cap_unknown_value`. For a user without an active device an unknown value still needs the phone.
+  - *Test networks* have no market price: the action counts as zero with `valueSource` `test_network`. Whether the phone is asked there is Biatec OIDC's setting (section 7).
 
 ```json
 { "signedTransactions": ["<base64>", "..."], "valuedEur": "10000.00" }
 ```
 
-`"0.00"` for zero-valued calls and `null` when the value is unknown (an unpriced asset, an untrusted application, a network that cannot be priced); the backend then falls back and records it.
+`"0.00"` for zero-valued calls and `null` when the value is unknown (an unpriced asset, an untrusted application, a network that cannot be priced); the backend then falls back to its own prediction and records it.
 AlgorandGoogleDriveAccount#28 adds the member; two decimals, rounded half up, one helper everywhere.
 
 ## 12. Client identity for consent: fingerprint and proven domain (changed by protocol 1.1)

@@ -44,11 +44,18 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         public readonly Dictionary<string, TokenVaultEntry> Items = new();
         public bool RefreshFails;
         public bool Explodes;
+        public bool ReadFails;
         public Task PutAsync(string id, TokenVaultEntry e, CancellationToken ct = default) { Items[id] = e; return Task.CompletedTask; }
-        public Task<TokenVaultEntry?> GetAsync(string id, CancellationToken ct = default) => Task.FromResult(Items.GetValueOrDefault(id));
+        public Task<TokenVaultEntry?> GetAsync(string id, CancellationToken ct = default) =>
+            ReadFails ? throw new InvalidOperationException("redis is down") : Task.FromResult(Items.GetValueOrDefault(id));
         public Task DeleteAsync(string id, CancellationToken ct = default) { Items.Remove(id); return Task.CompletedTask; }
-        public Task<string?> GetAccessTokenAsync(string id, CancellationToken ct = default) =>
-            Explodes ? throw new InvalidOperationException("boom") : RefreshFails ? throw new VaultRefreshException("down") : Task.FromResult(Items.GetValueOrDefault(id)?.AccessToken);
+        public Action? OnToken;
+        public Task<string?> GetAccessTokenAsync(string id, CancellationToken ct = default) => Token(id, OnToken);
+        private Task<string?> Token(string id, Action? seen)
+        {
+            seen?.Invoke();
+            return Explodes ? throw new InvalidOperationException("boom") : RefreshFails ? throw new VaultRefreshException("down") : Task.FromResult(Items.GetValueOrDefault(id)?.AccessToken);
+        }
     }
 
     /// <summary>Biatec OIDC: signs what it is handed with the user's account, unless told otherwise.</summary>
@@ -633,6 +640,39 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         var (preview, step) = await LoadAsync(b.PreviewId);
         Assert.Equal(StepStatus.Expired, step.Status);
         Assert.Equal(ActionPreviewStatus.Expired, preview.Status);
+        Assert.Empty(_mcp.Submits);
+    }
+
+    // Review of #490: the vault is read before the step is stored as Submitted, so its failure never leaves a step waiting for a group nobody sent.
+    [Fact]
+    public async Task VaultReadFailure_OnConfirm_SignsNothing_AndThePreviewStaysConfirmable()
+    {
+        var b = await BuildPreviewAsync();
+        _vault.OnToken = () => _vault.ReadFails = true; // the scope check still worked
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ConfirmAsync(b.PreviewId, b.Group.GroupHash));
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal((ActionPreviewStatus.Proposed, StepStatus.Pending), (preview.Status, step.Status));
+        Assert.Empty(step.TxIds);
+        Assert.Empty(_oidc.Calls);
+
+        (_vault.OnToken, _vault.ReadFails) = (null, false);
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        Assert.Equal(["openid", "sign"], Assert.Single(_mcp.Submits).Ctx.Scopes);
+    }
+
+    [Fact]
+    public async Task VaultReadFailure_AfterConsent_EndsTheStepWithNothingSigned()
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_vault", "4821", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _oidc.Override = null;
+        _oidc.Calls.Clear();
+        _vault.ReadFails = true;
+        await using (var db = NewContext())
+            Assert.Equal("resume_failed", (await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)).ErrorCode);
+        Assert.Equal(StepStatus.Expired, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.Empty(_oidc.Calls);
         Assert.Empty(_mcp.Submits);
     }
 

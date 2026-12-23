@@ -9,6 +9,14 @@ public sealed class MarketOptions
     /// <summary>How long a snapshot is reused for the same pair. Short, so the "not live" card is never old.</summary>
     public TimeSpan CacheDuration { get; set; } = TimeSpan.FromSeconds(60);
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(8);
+
+    // Valuing the user's own actions in EUR for the backend's caps (T-260). Algorand mainnet only: a test network has no market price.
+    /// <summary>The mainnet asset taken as one euro (EURS).</summary>
+    public ulong EurAssetId { get; set; } = 227855942;
+    /// <summary>The mainnet asset taken as one US dollar (USDC): most pairs trade against it.</summary>
+    public ulong UsdAssetId { get; set; } = 31566704;
+    /// <summary>A last trade older than this is no price. It is also how long the last known price bridges an outage.</summary>
+    public TimeSpan MaxPriceAge { get; set; } = TimeSpan.FromDays(7);
 }
 
 /// <summary>
@@ -25,6 +33,15 @@ public sealed record MarketSnapshot(
     IReadOnlyList<string> Series,
     DateTimeOffset AsOf,
     string Source);
+
+/// <summary>The last trade price of one whole unit of an asset in whole units of another, and when it was made.</summary>
+public sealed record MarketPrice(decimal Price, DateTimeOffset AsOf);
+
+public interface IMarketPriceReader
+{
+    /// <summary>The newest price of asset A in asset B (0 is ALGO) of the last <paramref name="maxAge"/>. Throws <see cref="MarketDataUnavailableException"/> when there is none or it cannot be read.</summary>
+    Task<MarketPrice> GetLastPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct);
+}
 
 /// <summary>Public Biatec DEX market data. Mocked in tests; the HTTP implementation is <see cref="BiatecDexMarketClient"/>.</summary>
 public interface IBiatecDexMarketClient

@@ -13,10 +13,13 @@ using Biatec.Chat.Core.Evidence;
 using Biatec.Chat.Core.Previews;
 using Biatec.Chat.Tools.Algod;
 using Biatec.Chat.Tools.Caps;
+using Biatec.Chat.Tools.Caps.Valuation;
+using Biatec.Chat.Tools.Market;
 using Biatec.Chat.Tools.Mcp;
 using Biatec.Chat.Tools.Signing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using AlgoEncoder = Algorand.Utils.Encoder;
 
@@ -86,6 +89,13 @@ public sealed class ConfirmCapsTests : IAsyncLifetime
         public TxConfirmationState State = TxConfirmationState.Confirmed;
         public Task<TxConfirmation> WaitAsync(string network, string txId, ulong lastValid, CancellationToken ct = default) =>
             Task.FromResult(new TxConfirmation(State, 4242));
+    }
+
+    private sealed class SettlesAlways : ISettlementHandler
+    {
+        public string Capability => "x402.pay";
+        public Task<SettlementResult> SettleAsync(ActionPreview preview, ActionStep step, IReadOnlyList<string> signedTransactions, CancellationToken ct) =>
+            Task.FromResult(new SettlementResult(SettlementKind.Settled, "Paid."));
     }
 
     private sealed class FakeRecorder : IEvidenceRecorder
@@ -181,9 +191,90 @@ public sealed class ConfirmCapsTests : IAsyncLifetime
         return new Built(group, snap.Preview.Id);
     }
 
+    /// <summary>A preview created without a value, as every capability but the safe ones does (BCHAT-058).</summary>
+    private async Task<Built> BuildMainnetPreviewAsync(string capability, params Transaction[] txs)
+    {
+        foreach (var t in txs)
+        {
+            (t.Sender, t.Fee, t.FirstValid, t.LastValid, t.GenesisId) = (_user.Address, 1000, 710399, 711399, "mainnet-v1.0");
+            t.GenesisHash = new Digest(Convert.FromBase64String(AlgorandGenesis.MainnetHash));
+            t.Note = BitConverter.GetBytes(_amount++);
+        }
+        var group = AlgorandGroup.Ensure(txs);
+        await using var db = NewContext();
+        var snap = await new ActionPreviewService(db, _clock).CreateAsync(new NewPreviewSpec(_session.ConversationId, capability, "{\"intent\":\"x\"}",
+            [new NewStepSpec(ActionStepKind.Sign, group.GroupHash, _clock.Now.AddSeconds(1500), UnsignedGroup: JsonSerializer.Serialize(group.ToBase64()),
+                SenderAddress: _user.Address.EncodeAsString(), Network: "algorand-mainnet")]));
+        return new Built(group, snap.Preview.Id);
+    }
+
+    private static readonly Address Shop = new("KV2XGKMXGYJ6PWYQA5374BYIQBL3ONRMSIARPCFCJEAMAHQEVYPB7PL3KU");
+    private static AssetTransferTransaction Usdc(ulong amount) => new() { AssetReceiver = Shop, XferAsset = 31566704, AssetAmount = amount * 1_000_000 };
+
+    [Theory]
+    [InlineData("wallet.transfer")]
+    [InlineData("x402.pay")]
+    [InlineData("dex.swap")]
+    public async Task Caps_actions_previewed_without_a_value_are_valued_and_add_up_to_the_soft_cap(string capability)
+    {
+        (_oidc.ValuedEur, _capsOptions.OidcHonoursRequireConsent) = (null, false); // real Biatec OIDC today
+        _tenant.X402Enabled = true;
+        _prices.Prices[(31566704, 227855942)] = 0.9m;
+        for (var i = 0; i < 3; i++) Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await BuildMainnetPreviewAsync(capability, Usdc(500)))).Outcome);
+        var spends = await SpendsAsync();
+        Assert.All(spends, s => Assert.Equal((450m, "predicted"), (s.AmountEur, s.ValueSource)));
+        Assert.Equal("450", _recorder.Entries.First(e => e.Kind == EvidenceKinds.SigningRequested).Payload["valueEur"]!.GetValue<string>());
+
+        var refused = await BuildMainnetPreviewAsync(capability, Usdc(500)); // 1350 + 450 > 1500
+        var r = await ConfirmAsync(refused);
+        Assert.Equal((ConfirmOutcome.Failed, "soft_cap"), (r.Outcome, r.ErrorCode));
+        Assert.Equal(3, _oidc.Calls.Count);
+        _clock.Now = _clock.Now.AddMinutes(15); // the other three are still inside the hour, and a smaller payment fits
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await BuildMainnetPreviewAsync(capability, Usdc(100)))).Outcome);
+    }
+
+    [Fact]
+    public async Task Caps_both_sides_of_a_deposit_count()
+    {
+        _oidc.ValuedEur = null;
+        _prices.Prices[(0, 31566704)] = 0.2m;
+        var b = await BuildMainnetPreviewAsync("dex.addLiquidity", new PaymentTransaction { Receiver = Shop, Amount = 1_000_000_000 }, Usdc(300));
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(b)).Outcome);
+        Assert.Equal(500m, Assert.Single(await SpendsAsync()).AmountEur); // 1000 ALGO at 0.2, 300 USDC at one to one (no EURS price)
+    }
+
+    [Fact]
+    public async Task Caps_an_unknown_value_is_never_free_and_the_refusal_says_why()
+    {
+        (_oidc.ValuedEur, _capsOptions.OidcHonoursRequireConsent) = (null, false);
+        Task<Built> Unpriced() => BuildMainnetPreviewAsync("wallet.transfer", new AssetTransferTransaction { AssetReceiver = Shop, XferAsset = 777, AssetAmount = 5 });
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await Unpriced())).Outcome); // usable without a price
+        var row = Assert.Single(await SpendsAsync());
+        Assert.Equal((1000m, "unknown"), (row.AmountEur, row.ValueSource));
+        var r = await ConfirmAsync(await Unpriced());
+        Assert.Equal((ConfirmOutcome.Failed, SpendCaps.UnknownValueReason), (r.Outcome, r.ErrorCode));
+        Assert.Contains("could not be determined", r.Message);
+        Assert.Contains("Nothing was signed", r.Message);
+        // An opt-in is zero without any price, so the steps around a transfer are not blocked by it.
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await BuildMainnetPreviewAsync("wallet.transfer",
+            new AssetAcceptTransaction { AssetReceiver = _user.Address, XferAsset = 777 }))).Outcome);
+    }
+
+    [Fact]
+    public async Task Caps_a_test_network_action_counts_zero_and_asks_for_no_price()
+    {
+        _oidc.ValuedEur = null;
+        for (var i = 0; i < 3; i++) Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(await BuildPreviewAsync(null))).Outcome);
+        Assert.All(await SpendsAsync(), s => Assert.Equal((0m, "test_network"), (s.AmountEur, s.ValueSource)));
+        Assert.Equal(0, _prices.Calls);
+    }
+
+    private readonly FakePrices _prices = new();
     private ConfirmService NewService(ChatDbContext db) =>
         new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp, _confirmer, new FakeEvidence(), _clock,
-            NullLogger<ConfirmService>.Instance, recorder: _recorder, caps: new SpendCaps(db, _clock, _capsOptions));
+            NullLogger<ConfirmService>.Instance, recorder: _recorder, caps: new SpendCaps(db, _clock, _capsOptions),
+            settlementHandlers: [new SettlesAlways()],
+            valuer: new ActionValuer(new EurPrices(_prices, Options.Create(new MarketOptions()), _clock), null, null, Options.Create(new MarketOptions())));
 
     private async Task<ConfirmResult> ConfirmAsync(Built b)
     {

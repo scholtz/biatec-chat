@@ -12,26 +12,33 @@ namespace Biatec.Chat.Tools.Market;
 /// UDF shape <c>{s, t[], o[], h[], l[], c[], v[]}</c>) and the asset names (<c>GET /api/asset-stat/{id}</c>, best effort). No
 /// credentials are sent. Numbers are parsed straight from the JSON text into <see cref="decimal"/>, never through double.
 /// </summary>
-public sealed class BiatecDexMarketClient(HttpClient http, TimeProvider clock) : IBiatecDexMarketClient
+public sealed class BiatecDexMarketClient(HttpClient http, TimeProvider clock) : IBiatecDexMarketClient, IMarketPriceReader
 {
     public const string SourceName = "Biatec DEX";
     private const string Resolution = "60";
     private const int MaxBars = 48;
 
-    public async Task<MarketSnapshot> GetSnapshotAsync(ulong assetA, ulong assetB, CancellationToken ct)
+    public Task<MarketSnapshot> GetSnapshotAsync(ulong assetA, ulong assetB, CancellationToken ct) =>
+        ReadAsync(assetA, assetB, TimeSpan.FromHours(24), async body => Parse(body, $"{await NameAsync(assetA, ct)}/{await NameAsync(assetB, ct)}"), ct);
+
+    public Task<MarketPrice> GetLastPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct) =>
+        ReadAsync(assetA, assetB, maxAge, body =>
+        {
+            var s = Parse(body, "");
+            return Task.FromResult(new MarketPrice(decimal.Parse(s.Price, NumberStyles.Number, CultureInfo.InvariantCulture), s.AsOf));
+        }, ct);
+
+    private async Task<T> ReadAsync<T>(ulong assetA, ulong assetB, TimeSpan window, Func<string, Task<T>> read, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var to = now.ToUnixTimeSeconds();
-        var from = now.AddHours(-24).ToUnixTimeSeconds();
+        var from = (now - window).ToUnixTimeSeconds();
         try
         {
             var url = string.Create(CultureInfo.InvariantCulture, $"api/OHLC/history?assetA={assetA}&assetB={assetB}&resolution={Resolution}&from={from}&to={to}");
             using var response = await http.GetAsync(url, ct);
             if (!response.IsSuccessStatusCode) throw new MarketDataUnavailableException($"Biatec DEX answered {(int)response.StatusCode}.");
-            var body = await response.Content.ReadAsStringAsync(ct);
-            var a = await NameAsync(assetA, ct);
-            var b = await NameAsync(assetB, ct);
-            return Parse(body, $"{a}/{b}");
+            return await read(await response.Content.ReadAsStringAsync(ct));
         }
         catch (MarketDataUnavailableException) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or FormatException or OverflowException or InvalidOperationException or KeyNotFoundException
@@ -137,6 +144,7 @@ public static class MarketRegistration
             c.BaseAddress = new Uri(o.BaseUrl.TrimEnd('/') + "/");
             c.Timeout = o.RequestTimeout;
         });
+        services.TryAddSingleton<IMarketPriceReader>(sp => sp.GetRequiredService<BiatecDexMarketClient>());
         services.AddSingleton<IBiatecDexMarketClient>(sp => new CachingMarketClient(
             sp.GetRequiredService<BiatecDexMarketClient>(), sp.GetRequiredService<IOptions<MarketOptions>>(), sp.GetRequiredService<TimeProvider>()));
         return services;
