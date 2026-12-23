@@ -499,6 +499,41 @@ describe("another user signs in (BCHAT-065)", () => {
       await flushPromises();
     }
 
+    it("Retry does not send the previous user's message for another user", async () => {
+      const { w, svc } = await cancelled(bob);
+      const send = (svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {}));
+      await w.get("[data-testid=retry]").trigger("click");
+      await flushPromises();
+      expect(send).not.toHaveBeenCalled();
+      expect(w.findAll(".bc-msg")).toHaveLength(0);
+      expect(w.html()).toContain("bob@example.com");
+    });
+
+    it("a session read that was overtaken by a completed sign-in does not bring the previous user back", async () => {
+      const { w, svc, core, setAgent } = await cancelled(bob);
+      let answer!: (s: SessionState) => void;
+      vi.mocked(svc.auth.session).mockImplementationOnce(() => new Promise((r) => (answer = r)));
+      const pause = core.agent.pause(); // its read is slow
+      await core.chat.refreshSession(); // meanwhile the widget learns of Bob
+      answer(alice);
+      expect(await pause).toBe(false);
+      await flushPromises();
+      expect(setAgent).not.toHaveBeenCalled();
+      expect(w.html()).toContain("bob@example.com");
+      expect(w.html()).not.toContain("alice@example.com");
+    });
+
+    it("a session that expired meanwhile is explained, and the message does not run as a guest", async () => {
+      const { w, svc } = await cancelled(guest);
+      const send = (svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {}));
+      await w.get("textarea").setValue("and now?");
+      await w.get("[data-testid=send]").trigger("click");
+      await flushPromises();
+      expect(send).not.toHaveBeenCalled();
+      expect(w.find(".bc-signin-card").exists()).toBe(true);
+      expect(w.html()).toContain("and now?");
+    });
+
     it("erase never reaches another user's data", async () => {
       const { w, erase } = await cancelled(bob);
       await eraseClick(w);

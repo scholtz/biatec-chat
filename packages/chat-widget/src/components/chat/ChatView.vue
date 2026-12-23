@@ -53,7 +53,7 @@ const props = withDefaults(
   { agentMode: "analyze", contextLabel: null, sessionExpiresAt: null, tenantSuggestions: null, resets: 0 },
 );
 const emit = defineEmits<{
-  send: [text: string, opts?: { includeContext?: boolean }];
+  send: [text: string, opts?: { includeContext?: boolean; retry?: boolean }];
   signIn: [scope: string | null];
   confirmPreview: [previewId: string];
   cancelPreview: [previewId: string];
@@ -118,7 +118,7 @@ function retry(index: number) {
   for (let i = index - 1; i >= 0; i--) {
     const prev = props.messages[i]!;
     if (prev.role === "user") {
-      if (!props.busy) emit("send", prev.text);
+      if (!props.busy) emit("send", prev.text, { retry: !prev.unsent });
       return;
     }
   }

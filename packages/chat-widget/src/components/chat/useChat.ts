@@ -34,6 +34,8 @@ export interface ChatMessage {
   /** Follow-up questions the backend suggested for this reply, if any. */
   followUps?: Suggestion[];
   error?: string;
+  /** Typed after a sign-in that failed and not sent, so Retry may send it for whoever is signed in by then. */
+  unsent?: boolean;
   streaming: boolean;
 }
 
@@ -212,6 +214,8 @@ export function useChat(svc: ChatServices) {
     if (!unsettled) return true;
     const gen = generation;
     const next = await svc.auth.session();
+    // A sign-in that completed meanwhile has already put the new user on the screen: this answer is older than that.
+    if (gen !== generation) return false;
     if (!next) return null;
     show(next);
     return gen === generation;
@@ -223,18 +227,22 @@ export function useChat(svc: ChatServices) {
     if (result === "success") await refreshSession();
   }
 
-  /** `includeContext: false` sends this one message without the host page context. */
-  async function send(text: string, opts: { includeContext?: boolean } = {}): Promise<void> {
+  /** `includeContext: false` sends this one message without the host page context. `retry`: an old message of the user who is shown. */
+  async function send(text: string, opts: { includeContext?: boolean; retry?: boolean } = {}): Promise<void> {
     const message = text.trim();
     if (!message || busy.value) return;
     let known: boolean | null = true;
+    let expired = false;
+    const unsent = !opts.retry && phase.value !== "waiting";
     if (unsettled) {
       busy.value = true;
+      const signedIn = tier.value === "Authenticated";
       // A message is the one action that also runs for another user: it was typed just now, and goes into their own, new conversation.
       known = await settled().finally(() => (busy.value = false));
-      if (disposed) return;
+      if (disposed || (opts.retry && known === false)) return;
+      expired = known === true && signedIn && session.value?.tier === "Anonymous";
     }
-    messages.push({ id: nextId++, role: "user", text: message, tools: [], streaming: false });
+    messages.push({ id: nextId++, role: "user", text: message, tools: [], streaming: false, ...(known === null && unsent ? { unsent } : {}) });
     messages.push({ id: nextId++, role: "assistant", text: "", tools: [], streaming: true });
     // Index into the reactive array so mutations below are tracked.
     const reply = messages[messages.length - 1]!;
@@ -242,6 +250,16 @@ export function useChat(svc: ChatServices) {
       // Not sent, like a message that failed on the way: the text stays in the transcript with Retry.
       reply.streaming = false;
       announce((reply.error = t("chat.errorGeneric")));
+      return;
+    }
+    const sayExpired = () => {
+      reply.text = t("chat.sessionExpired");
+      reply.signIn = { reason: "SignIn", scope: null, description: null, unavailable: false, url: null };
+    };
+    if (expired) {
+      sayExpired();
+      reply.streaming = false;
+      announce(reply.text);
       return;
     }
     busy.value = true;
@@ -256,10 +274,8 @@ export function useChat(svc: ChatServices) {
         if (!(err instanceof TransportError && err.code === SESSION_EXPIRED) || ctl.signal.aborted) throw err;
         // The session ended (idle timeout or absolute lifetime) and the backend already set a fresh anonymous one.
         await refreshSession().catch(() => {});
-        if (wasSignedIn) {
-          reply.text = t("chat.sessionExpired");
-          reply.signIn = { reason: "SignIn", scope: null, description: null, unavailable: false, url: null };
-        } else for await (const e of stream()) apply(reply, e);
+        if (wasSignedIn) sayExpired();
+        else for await (const e of stream()) apply(reply, e);
       }
     } catch {
       if (!ctl.signal.aborted) reply.error = t("chat.errorGeneric");
