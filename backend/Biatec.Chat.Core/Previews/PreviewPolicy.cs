@@ -40,5 +40,12 @@ public static class PreviewPolicy
         return seconds <= 0 ? 0 : seconds >= int.MaxValue ? int.MaxValue : (int)seconds;
     }
 
+    /// <summary>
+    /// Whether <paramref name="network"/> is the full network name a signing step must carry (<c>algorand-testnet</c>, <c>bitcoin</c>).
+    /// A chat name such as <c>testnet</c> is not: the confirm step refuses it, so such a preview could never be signed (BCHAT-062).
+    /// </summary>
+    public static bool IsStepNetwork(string network) =>
+        network.StartsWith("algorand-", StringComparison.Ordinal) || network.StartsWith("bitcoin", StringComparison.Ordinal);
+
     public static bool CanConfirm(int remainingSeconds) => remainingSeconds >= MinConfirmSeconds;
 }

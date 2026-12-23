@@ -28,7 +28,7 @@ public sealed class EvidenceRecorder(IServiceProvider services, ILogger<Evidence
             else
                 await evidence.AppendAsync(conversationId, kind, payload, ct: ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogError("Could not record evidence {Kind}: {ErrorType}", kind, ex.GetType().Name);
         }

@@ -1,7 +1,7 @@
 ---
 id: T-260
 title: "Tenant soft cap counts the value of transfers, liquidity and x402 (BCHAT-058)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Tools/Caps/**", "backend/Biatec.Chat.Tools/Wallet/Tr
 parallel: no
 conflicts_with: [T-258, T-259, T-261]
 issue: "#446"
-branch: ""
-owner: ""
+branch: "task/T-260"
+owner: "worker-T-260"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -33,6 +33,8 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: Value previews when they are built with the existing price source. For a value that stays unknown follow the specification; do not turn it silently into 0.
+- In, from the review of PR #490: `ConfirmService.SubmitAsync` reads the vault after the step is stored as Submitted. If that read throws, nothing was sent, but the step
+  stays Submitted until its last valid round has passed and the confirm answers 500. Read the vault before Submitted is stored.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
@@ -58,3 +60,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 17:20 · coordinator · backlog → in-progress · dispatched to worker

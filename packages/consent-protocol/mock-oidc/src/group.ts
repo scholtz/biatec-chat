@@ -21,6 +21,15 @@ const DECIMAL = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const MAX_LISTED = 16;
 
+/**
+ * The ceiling of the fees of a group, in microalgos (spec section 3.1; `max_group_fee_microalgo` of `vectors/group-rules.json`). The details name no fee, so a
+ * group above it is refused. The dearest group the network accepts at the minimum fee, 16 transactions and 256 inner ones, costs 272,000.
+ */
+export const MAX_GROUP_FEE_MICROALGO = 300_000n;
+
+/** The only application calls the details can stand for: they name the application, not what the call does to it (spec section 3.1). */
+const PLAIN_CALLS: ReadonlySet<algosdk.OnApplicationComplete> = new Set([algosdk.OnApplicationComplete.NoOpOC, algosdk.OnApplicationComplete.OptInOC]);
+
 /** A refusal while decoding a group: `invalid_request` and `group_hash_mismatch` are 400, `consent_unsupported_operation` is 403. */
 export class GroupError extends Error {
   code: string;
@@ -87,8 +96,8 @@ function transferOf(receiver: string, assetId: string, raw: bigint): Transfer {
 
 /**
  * Decodes and describes an unsigned Algorand group for `address`. Refuses what cannot be consented: a rekey, a close-to address, a
- * clawback and every transaction type other than payment, asset transfer and application call (403 consent_unsupported_operation),
- * a group id that does not match the transactions or a `grp` that differs from the recomputed id (400 group_hash_mismatch).
+ * clawback, every transaction type other than payment, asset transfer and application call, an application call that is not a plain
+ * call or an opt-in, and fees above the ceiling (403 consent_unsupported_operation), a group id that does not match the transactions or a `grp` that differs from the recomputed id (400 group_hash_mismatch).
  */
 export function describeAlgorandGroup(items: string[], address: string, grp?: string): { described: Described; txns: algosdk.Transaction[] } {
   const txns = items.map((item) => {
@@ -102,8 +111,8 @@ export function describeAlgorandGroup(items: string[], address: string, grp?: st
   });
   if (txns.some((t) => t.sender.toString() !== address)) throw new GroupError("a signing call covers one sender address");
 
+  const unsupported = (why: string) => new GroupError(why, "consent_unsupported_operation");
   for (const t of txns) {
-    const unsupported = (why: string) => new GroupError(why, "consent_unsupported_operation");
     if (t.rekeyTo !== undefined) throw unsupported("a rekey cannot be consented to");
     if (t.type === algosdk.TransactionType.pay) {
       if (t.payment?.closeRemainderTo !== undefined) throw unsupported("a payment with a close-to address cannot be consented to");
@@ -111,8 +120,12 @@ export function describeAlgorandGroup(items: string[], address: string, grp?: st
       if (t.assetTransfer?.closeRemainderTo !== undefined || t.assetTransfer?.assetSender !== undefined) throw unsupported("an asset transfer with a close-to or clawback address cannot be consented to");
     } else if (t.type !== algosdk.TransactionType.appl) {
       throw unsupported(`a ${t.type} transaction cannot be consented to`);
+    } else if (!PLAIN_CALLS.has(t.applicationCall!.onComplete)) {
+      throw unsupported("an update, delete, close-out or clear-state call of an application cannot be consented to");
     }
   }
+  const fees = txns.reduce((sum, t) => sum + t.fee, 0n);
+  if (fees > MAX_GROUP_FEE_MICROALGO) throw unsupported(`the group pays ${fees} microalgos in fees; at most ${MAX_GROUP_FEE_MICROALGO} can be consented to`);
 
   // The group id: recomputed from the handed transactions, which must carry it (more than one transaction without it is refused).
   const bare = txns.map((t) => {

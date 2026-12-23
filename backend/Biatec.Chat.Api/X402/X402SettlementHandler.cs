@@ -53,9 +53,9 @@ public sealed class X402SettlementHandler(IServiceScopeFactory scopes) : ISettle
             // Settled, but the seller returned no content: the money moved, so the step is not retried.
             return new SettlementResult(SettlementKind.Settled, e.Message, ErrorCode: e.Code);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // settle_failed, an unreachable facilitator or a transport error: the group may have been broadcast.
+            // settle_failed, an unreachable facilitator, a transport error or a timeout (a cancellation the caller did not ask for): the group may have been broadcast.
             return new SettlementResult(SettlementKind.Unknown, "The payment could not be confirmed either way; it may still settle. Check again shortly.", ErrorCode: (e as X402Exception)?.Code);
         }
     }

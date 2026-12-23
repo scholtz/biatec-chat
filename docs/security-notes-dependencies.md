@@ -1,6 +1,6 @@
 # Dependency advisories (BCHAT-046)
 
-State after T-200. Re-check with:
+State after T-274. Re-check with:
 
 ```bash
 dotnet list backend package --vulnerable --include-transitive
@@ -14,16 +14,29 @@ pnpm audit
 
 ## npm
 
-Transitive versions that the direct dependency has not moved to are forced to patched versions in [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (`overrides`):
-`parse-duration`, `serialize-javascript`, `undici` (6.x line), `sharp`, `nanoid` (5.x line), `@fastify/busboy`, `uuid`, `postcss-selector-parser`, `tinypool`. Each override is bounded to the vulnerable range (`pkg@<fixed: ^fixed`). The forced majors (`uuid` 11, `serialize-javascript` 7, `sharp` 0.35) only affect docs/build tooling that is not in the sidecar image.
-They all arrive through `biatec-concentrated-liquidity-amm` in the builders sidecar (IPFS client, docs tooling and image handling the sidecar never calls: it only
-uses the library's transaction builders). `vitest` is on 4.1.x in every workspace (3.x had advisories in `vitest`, `@vitest/mocker` and `tinypool`).
-Remove an override when the direct dependency ships the patched range; a stale override is harmless but hides the real tree.
+`biatec-concentrated-liquidity-amm` declares its documentation site (Docusaurus), `sharp`, an IPFS client and logging as runtime `dependencies`, about 1,200 packages, but its
+published code loads only `algosdk` and `@algorandfoundation/algokit-utils`. [`pnpm-workspace.yaml`](../pnpm-workspace.yaml) (`overrides`, value `"-"`) leaves these dependencies, and a few
+other declared but never loaded ones of the sidecar's libraries, out of the lockfile, so they are neither installed nor shipped. The advisories that came in with them (`braces`, `cross-spawn`,
+`websocket-driver` and others) no longer apply, and the version overrides that patched some of them are gone.
+
+### What the sidecar image contains
+
+`builders/sidecar/Dockerfile` installs production dependencies only and removes npm, corepack and yarn of the base image. What is left is the list in
+[`runtime-packages.txt`](../builders/sidecar/runtime-packages.txt): 13 npm packages (listed from the built image on 2026-12-23; before T-274 it held 1,327 store entries, among them
+Docusaurus, `braces` and `sharp`, although this note said otherwise). Checks:
+
+- `infra/ci/check_sidecar_image.py <image>` (CI job `images`) reads every `package.json` in the image's file system and fails on any package that is not on the list, or missing.
+  Do not check with `require('<package>')`: pnpm hides transitive packages from the sidecar, so it fails for packages that are present.
+- `builders/sidecar/test/runtime-packages.test.ts` compares the list with the lockfile and with what the libraries load. When a library update starts to load a removed package it fails:
+  delete that override and add the package to the list.
+- `builders/sidecar/test/image.test.ts` (CI job `images`) compares the image's answers with the source's.
+
+Every image installs with the repository's `.npmrc` (`ignore-scripts=true`), checked by `infra/ci/check_dockerfile_installs.py`.
 
 ## Remaining
 
-| Package | Severity | Path | Why it stays |
-|---|---|---|---|
-| `braces <= 3.0.3` | high | `biatec-concentrated-liquidity-amm > @easyops-cn/docusaurus-search-local > @docusaurus/... > micromatch > braces` | The advisory lists no patched version. The path is the library's documentation-site tooling (Docusaurus build). Checked on the built sidecar image (`builders/sidecar/Dockerfile`, 2026-10-23): it contains no `braces`, no Docusaurus and no `sharp` (`require('sharp')` fails), so none of these advisories ships in what runs. Ask BiatecCLAMM to drop the docs tooling from its runtime `dependencies` (a sibling repository: consume, do not change). |
+`pnpm audit` on 2026-12-23 reports 30 advisories (1 critical, 8 high, 17 moderate, 4 low), down from 63; updating them is tracked under BCHAT-046. In the sidecar image: `hono` 4.13.13 and
+`@hono/node-server` 1.19.17 (moderate and low). In the widget and demo bundles: `vue-i18n` with `@intlify/*` (high). The others are build and test tools that no image runs: `vite` (critical), `parse5`,
+`ws` (mock Biatec OIDC only), `fast-uri`, `glob`, `minimatch`, `semver`, `terser`.
 
 SBOM and image provenance are tracked separately (BCHAT-018).
