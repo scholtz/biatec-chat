@@ -408,7 +408,7 @@ describe("untrusted text in the output (BCHAT-056)", () => {
           expectClean((parsed.errors as string[]).map((e) => `FAIL: ${e}`));
         }
       }
-    });
+    }, 30_000); // 48 command runs each: more than the default 5 s on a busy machine
   }
 
   it("a value that has no string form, or text that has no canonical form, is a failed check and not a crash", () => {
