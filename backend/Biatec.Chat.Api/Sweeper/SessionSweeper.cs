@@ -53,7 +53,7 @@ public sealed class SessionSweeper(
                 await EndAsync(s, ct);
                 ended++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) // a timeout is an OperationCanceledException too, and only this session's problem
             {
                 skipped++;
                 log.LogWarning("Sweeping a session failed, retrying next run: {ErrorType}", ex.GetType().Name);
@@ -104,7 +104,7 @@ public sealed class SweeperHostedService(IServiceScopeFactory scopes, IOptions<S
                     await scope.ServiceProvider.GetRequiredService<SessionSweeper>().SweepAsync(stoppingToken);
                     await scope.ServiceProvider.GetRequiredService<IRevocationService>().RetryPendingAsync(stoppingToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested) // only a shutdown ends the loop, not a timeout inside a run
                 {
                     log.LogError("Sweeper run failed: {ErrorType}", ex.GetType().Name);
                 }

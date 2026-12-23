@@ -384,4 +384,51 @@ public sealed class SweeperTests : IAsyncLifetime
         Assert.Equal(new SweepResult(1, 0), await sweeper.SweepAsync(default));
         Assert.Contains("token=REFRESH-1", Assert.Single(_oidc.Calls).Body);
     }
+
+    private sealed class TimingOutRevocation : IRevocationService
+    {
+        public int Retries;
+        public string? TimesOutFor;
+        public bool IsConfigured => false;
+        public Task RevokeOrParkAsync(Tenant tenant, string refreshToken, CancellationToken ct) =>
+            refreshToken == TimesOutFor ? throw new TaskCanceledException("timeout") : Task.CompletedTask;
+        public Task<int> RetryPendingAsync(CancellationToken ct) { Interlocked.Increment(ref Retries); throw new TaskCanceledException("timeout"); }
+    }
+
+    [Fact]
+    public async Task Sweeper_TimeoutOfOneSession_SkipsOnlyThatSession_AndACancelledSweepStops()
+    {
+        var a = await AddSessionAsync(TimeSpan.FromHours(1), TimeSpan.FromHours(4), "REFRESH-A");
+        var b = await AddSessionAsync(TimeSpan.FromHours(1), TimeSpan.FromHours(5), "REFRESH-B");
+        await using var db = NewContext();
+        var sweeper = new SessionSweeper(db, _vault, new TimingOutRevocation { TimesOutFor = "REFRESH-A" }, Options.Create(new SweeperOptions()), _time, NullLogger<SessionSweeper>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sweeper.SweepAsync(new CancellationToken(true)));
+        Assert.Equal(new SweepResult(1, 1), await sweeper.SweepAsync(default));
+        Assert.True(await SessionExistsAsync(a));
+        Assert.False(await SessionExistsAsync(b));
+    }
+
+    [Fact]
+    public async Task Sweeper_HostedService_GoesOnAfterATimeoutInARun_AndStopsOnShutdown()
+    {
+        var revocation = new TimingOutRevocation();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IRevocationService>(revocation);
+        services.AddSingleton<ITokenVault>(_vault);
+        services.AddSingleton<TimeProvider>(_time);
+        services.AddScoped(_ => NewContext());
+        services.AddScoped<SessionSweeper>();
+        await using var provider = services.BuildServiceProvider();
+        using var hosted = new SweeperHostedService(provider.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new SweeperOptions { Interval = TimeSpan.FromMilliseconds(50) }), TimeProvider.System, NullLogger<SweeperHostedService>.Instance);
+
+        await hosted.StartAsync(default);
+        for (var i = 0; i < 200 && Volatile.Read(ref revocation.Retries) < 2 && !hosted.ExecuteTask!.IsCompleted; i++) await Task.Delay(50);
+        Assert.True(Volatile.Read(ref revocation.Retries) >= 2, "the loop ended after the first timeout");
+
+        await hosted.StopAsync(default);
+        Assert.True(hosted.ExecuteTask!.IsCompletedSuccessfully);
+    }
 }

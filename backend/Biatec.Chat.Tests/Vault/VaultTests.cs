@@ -479,4 +479,30 @@ public class VaultTests
         Assert.Contains(log.Lines, l => l.Contains("neither stored nor revoked nor parked"));
         Assert.All(log.Lines, l => { Assert.DoesNotContain("SECRET", l); Assert.DoesNotContain("refresh-1", l); Assert.DoesNotContain(sid, l); });
     }
+
+    private sealed class FailingKms(Exception error) : Amazon.KeyManagementService.AmazonKeyManagementServiceClient(
+        new Amazon.Runtime.AnonymousAWSCredentials(), Amazon.RegionEndpoint.EUCentral1)
+    {
+        public override Task<Amazon.KeyManagementService.Model.DecryptResponse> DecryptAsync(Amazon.KeyManagementService.Model.DecryptRequest request, CancellationToken ct = default) =>
+            Task.FromException<Amazon.KeyManagementService.Model.DecryptResponse>(error);
+    }
+
+    public static TheoryData<Exception, bool> KmsErrors => new()
+    {
+        { new Amazon.KeyManagementService.Model.InvalidCiphertextException("bad blob"), true },
+        { new Amazon.KeyManagementService.Model.IncorrectKeyException("other key"), true },
+        { new Amazon.KeyManagementService.AmazonKeyManagementServiceException("throttled") { ErrorCode = "ThrottlingException" }, false },
+        { new Amazon.KeyManagementService.AmazonKeyManagementServiceException("denied") { ErrorCode = "AccessDeniedException" }, false },
+        { new HttpRequestException("network"), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(KmsErrors), DisableDiscoveryEnumeration = true)]
+    public async Task Vault_kms_provider_reports_only_an_unopenable_key_as_unreadable(Exception error, bool unreadable)
+    {
+        using var client = new FailingKms(error);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => new KmsKeyProvider(client, "alias/test").UnwrapDataKeyAsync([1, 2, 3], default));
+        if (unreadable) Assert.Same(error, Assert.IsType<CryptographicException>(ex).InnerException);
+        else Assert.Same(error, ex);
+    }
 }
