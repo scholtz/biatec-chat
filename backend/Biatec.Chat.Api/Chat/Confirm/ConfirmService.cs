@@ -73,7 +73,8 @@ public sealed class ConfirmService(
     Biatec.Chat.Tools.Caps.ISpendCaps? caps = null,
     Biatec.Chat.Tools.Caps.NoDevice.INoDeviceGate? noDevice = null,
     IEvidenceKeyStore? evidenceKeys = null,
-    Biatec.Chat.Api.Evidence.Keys.EvidenceKeyStatus? evidenceKeyStatus = null)
+    Biatec.Chat.Api.Evidence.Keys.EvidenceKeyStatus? evidenceKeyStatus = null,
+    Biatec.Chat.Tools.Caps.Valuation.IActionValuer? valuer = null)
 {
     public const string EvidenceUnavailableCode = "evidence_unavailable";
     public const string EvidenceUnavailableMessage = "Payments and other signed actions are paused here, because the service cannot keep a verifiable record of them right now. Nothing was signed; please try again later.";
@@ -218,17 +219,21 @@ public sealed class ConfirmService(
             await RevertAsync(preview, ct);
             return new ConfirmResult(ConfirmOutcome.SignInRequired, "Sign in to continue.", [], ErrorCode: "sign_in_required");
         }
+        // Read before anything is reserved, signed or stored: a vault failure then leaves the preview confirmable.
+        var mcpScopes = await SessionScopesAsync(sessionId, ct);
 
         var remaining = (int)Math.Max(30, (step.ExpiresAt - clock.GetUtcNow()).TotalSeconds); // Biatec OIDC refuses a consent window under 30 seconds
         // T-025: reserve against the tenant soft cap / safe caps before signing; over a cap, ask Biatec OIDC for consent.
-        var capRequest = CapRequestFor(tenant, session, preview, step);
+        var capRequest = await CapRequestForAsync(tenant, session, preview, step, group, ct);
         // T-061: a user without an active device (rule 4 / rule 8 fallback, required-changes row 10) gets the reduced
         // daily cap and cannot sign anything that needs the phone. Checked before anything is reserved or signed.
         var noDeviceStatus = noDevice is null ? null : await noDevice.CheckAsync(sessionId, bearer, ct);
         if (noDeviceStatus is not null)
         {
             string? noDeviceRefusal = null;
-            if (Biatec.Chat.Tools.Caps.NoDevice.NoDevicePolicy.NeedsPhone(noDeviceStatus, capRequest?.ValueEur ?? preview.PredictedValueEur, PreviewRequiresConsent(preview)))
+            // Biatec OIDC asks for every safe approval it cannot value (row 1), whatever the backend thinks the payload is worth.
+            var phoneValue = Biatec.Chat.Tools.Caps.SpendCaps.KindOf(preview.Capability) == Biatec.Chat.Tools.Caps.CapKind.SafeApproval ? preview.PredictedValueEur : capRequest?.ValueEur ?? preview.PredictedValueEur;
+            if (Biatec.Chat.Tools.Caps.NoDevice.NoDevicePolicy.NeedsPhone(noDeviceStatus, phoneValue, PreviewRequiresConsent(preview)))
                 noDeviceRefusal = Biatec.Chat.Tools.Caps.NoDevice.NoDevicePolicy.NeedsDeviceReason;
             else if (capRequest is null || caps is null)
                 noDeviceRefusal = Biatec.Chat.Tools.Caps.NoDevice.NoDevicePolicy.UncheckedReason; // the reduced cap cannot be checked: fail closed
@@ -255,9 +260,10 @@ public sealed class ConfirmService(
             await RevertAsync(preview, ct);
             await RecordAsync(session, "signing_refused", new JsonObject
             {
-                ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(), ["reason"] = cap.Reason, ["hardCap"] = true,
+                ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(), ["reason"] = cap.Reason, ["hardCap"] = true, ["valueEur"] = Invariant(capRequest?.ValueEur),
+                ["countedEur"] = Invariant(capRequest?.Counted.Eur), ["valueSource"] = capRequest?.Counted.Source, ["priceAsOf"] = capRequest?.PriceAsOf?.ToString("O"),
             }, ct);
-            return new ConfirmResult(ConfirmOutcome.Failed, CapMessage(cap.Reason) + " This can't be signed until the hour's window frees up. Nothing was signed.", [], ErrorCode: cap.Reason);
+            return new ConfirmResult(ConfirmOutcome.Failed, CapRefusal(cap) + " Nothing was signed.", [], ErrorCode: cap.Reason);
         }
         // More consent only: the cap's decision and the preview's own flag are OR-ed, never subtracted.
         var requireConsent = capConsent == true || PreviewRequiresConsent(preview);
@@ -266,6 +272,9 @@ public sealed class ConfirmService(
             ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash,
             ["network"] = step.Network, ["address"] = address, ["transactionCount"] = step.UnsignedGroupList().Count,
             ["maxConsentSeconds"] = remaining, ["origin"] = origin, ["requireConsent"] = requireConsent, ["capReason"] = cap.Reason,
+            ["valueEur"] = Invariant(capRequest?.ValueEur), // null: unknown, or a test network
+            // What the caps counted for it, why, and how old the oldest market price in it is (an old one: the last known price of an outage).
+            ["countedEur"] = Invariant(capRequest?.Counted.Eur), ["valueSource"] = capRequest?.Counted.Source, ["priceAsOf"] = capRequest?.PriceAsOf?.ToString("O"),
         }, ct);
         WalletSignOutcome outcome;
         try
@@ -347,18 +356,42 @@ public sealed class ConfirmService(
                 return new ConfirmResult(ConfirmOutcome.Failed, RejectionMessage(r), [], ErrorCode: r.Error);
 
             case WalletSignOutcome.Signed signed:
-                return await SubmitAsync(tenant, session, preview, step, group, signed, ct);
+                return await SubmitAsync(tenant, session, preview, step, group, signed, mcpScopes, ct);
 
             default:
                 throw new InvalidOperationException("Unknown signing outcome.");
         }
     }
 
-    /// <summary>T-025: what the caps need from a signing request. No caps without a signed-in user.</summary>
-    private static Biatec.Chat.Tools.Caps.CapRequest? CapRequestFor(Tenant tenant, ChatSession session, ActionPreview preview, ActionStep step) =>
-        string.IsNullOrEmpty(session.OidcSub) ? null
-            : new Biatec.Chat.Tools.Caps.CapRequest(tenant, session.OidcSub, step.Id, preview.Capability,
-                Biatec.Chat.Tools.Caps.SpendCaps.KindOf(preview.Capability) == Biatec.Chat.Tools.Caps.CapKind.SafeExecution ? 0m : preview.PredictedValueEur);
+    /// <summary>
+    /// T-025, T-260: what the caps need from a signing request. No caps without a signed-in user. A value the preview was not created with is worked out
+    /// here, from the step's own group and at the current price, so each step of an action counts what it moves; it stays null when it is not known.
+    /// </summary>
+    private async Task<Biatec.Chat.Tools.Caps.CapRequest?> CapRequestForAsync(Tenant tenant, ChatSession session, ActionPreview preview, ActionStep step,
+        IReadOnlyList<Algorand.Algod.Model.Transactions.Transaction> group, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(session.OidcSub)) return null;
+        var request = new Biatec.Chat.Tools.Caps.CapRequest(tenant, session.OidcSub, step.Id, preview.Capability,
+            Biatec.Chat.Tools.Caps.SpendCaps.KindOf(preview.Capability) == Biatec.Chat.Tools.Caps.CapKind.SafeExecution ? 0m : preview.PredictedValueEur,
+            TestNetwork: group.All(t => Biatec.Chat.Tools.Algod.AlgorandGenesis.Matches(t, "testnet")));
+        if (request.ValueEur is not null || request.TestNetwork || valuer is null) return request;
+        try
+        {
+            var value = await valuer.ValueAsync(preview, group, ct);
+            request = request with { PriceAsOf = value.PriceAsOf };
+            return value.Complete ? request with { ValueEur = value.Eur } : request with { AtLeastEur = value.Eur };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            log.LogError("Could not value an action: {ErrorType}", ex.GetType().Name);
+            return request;
+        }
+    }
+
+    private static string? Invariant(decimal? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The scopes the submission's MCP call is made under.</summary>
+    private async Task<IReadOnlyCollection<string>> SessionScopesAsync(string sessionId, CancellationToken ct) => (await vault.GetAsync(sessionId, ct))?.Scopes ?? [];
 
     /// <summary>A cap bookkeeping failure after Biatec OIDC answered never turns the outcome into an error; it is logged by type.</summary>
     private async Task FinalizeCapAsync(ActionStep step, WalletSignOutcome.Signed signed)
@@ -393,11 +426,22 @@ public sealed class ConfirmService(
         return new ConfirmResult(ConfirmOutcome.Failed, Biatec.Chat.Tools.Caps.NoDevice.NoDevicePolicy.Message(reason), [], ErrorCode: reason);
     }
 
+    /// <summary>The refusal while a cap is a hard stop. An action above the limit by itself never fits, however long the user waits.</summary>
+    private static string CapRefusal(Biatec.Chat.Tools.Caps.CapDecision cap) => cap switch
+    {
+        { AloneOverCap: true, Reason: "soft_cap" } => "This action alone is above this site's hourly spending limit for actions without phone approval, so waiting doesn't help. Use a smaller amount.",
+        { AloneOverCap: true, Reason: Biatec.Chat.Tools.Caps.SpendCaps.UnknownValueReason } => "The value of this action could not be determined, so it counts as a large one, above this site's hourly spending limit for actions without phone approval. It can be signed only when its value is known.",
+        { AloneOverCap: true, Reason: "safe_approval_cap" } => "This approval alone is above this site's hourly limit for safe approvals without phone approval, so waiting doesn't help.",
+        { AloneOverCap: true, Reason: "safe_execution_cap" } => "This site doesn't allow safe executions without phone approval.",
+        _ => CapMessage(cap.Reason) + " This can't be signed until the hour's window frees up.",
+    };
+
     /// <summary>What the user is told when a cap forces phone approval or, against real Biatec OIDC, refuses.</summary>
     private static string CapMessage(string? reason) => reason switch
     {
         "safe_approval_cap" => "You've reached this site's hourly limit for safe approvals without phone approval.",
         "safe_execution_cap" => "You've reached this site's hourly limit for safe executions without phone approval.",
+        Biatec.Chat.Tools.Caps.SpendCaps.UnknownValueReason => "The value of this action could not be determined, so it counts as a large one, and that no longer fits this site's hourly spending limit for actions without phone approval.",
         _ => "You've reached this site's hourly spending limit for actions without phone approval.",
     };
 
@@ -415,7 +459,7 @@ public sealed class ConfirmService(
     }
 
     private async Task<ConfirmResult> SubmitAsync(Tenant tenant, ChatSession session, ActionPreview preview, ActionStep step,
-        IReadOnlyList<Algorand.Algod.Model.Transactions.Transaction> group, WalletSignOutcome.Signed signed, CancellationToken ct)
+        IReadOnlyList<Algorand.Algod.Model.Transactions.Transaction> group, WalletSignOutcome.Signed signed, IReadOnlyCollection<string> mcpScopes, CancellationToken ct)
     {
         // Binding check: what Biatec OIDC returned must be the previewed group, byte for byte.
         IReadOnlyList<byte[]> raw;
@@ -442,8 +486,7 @@ public sealed class ConfirmService(
         var handler = settlementHandlers?.FirstOrDefault(h => string.Equals(h.Capability, preview.Capability, StringComparison.Ordinal));
         if (handler is not null)
             return await SettleViaHandlerAsync(handler, session, preview, step, raw, txIds, signed, ct);
-        var entry = await vault.GetAsync(sessionId, ct);
-        var ctx = new McpCallContext(tenant.Id, sessionId, entry?.Scopes ?? []);
+        var ctx = new McpCallContext(tenant.Id, sessionId, mcpScopes);
         McpToolResult? result = null;
         string? unknownError = null;
         try { result = await mcp.SubmitTransactionToBlockchainAsync(ctx, step.Network!, SignedGroupVerifier.ToSubmissionBlob(raw), ct); }
@@ -605,20 +648,23 @@ public sealed class ConfirmService(
             var remaining = (int)Math.Max(30, (step.ExpiresAt - clock.GetUtcNow()).TotalSeconds); // Biatec OIDC refuses a consent window under 30 seconds
             // The approval completes the request the user confirmed, so it reports the origin that consent was requested under.
             var origin = await ConsentOriginAsync(tenant, step, ct);
+            var mcpScopes = await SessionScopesAsync(session.Id.ToString("N"), ct); // before anything is signed, as on a confirm
+            // T-025: signed under phone consent, so not counted in the soft cap; a safe approval or execution still counts. Valued before it is signed: nothing waits between signature and broadcast.
+            var consented = caps is null || Biatec.Chat.Tools.Caps.SpendCaps.KindOf(preview.Capability) == Biatec.Chat.Tools.Caps.CapKind.SoftCap
+                ? null : await CapRequestForAsync(tenant, session, preview, step, group, ct);
             var outcome = await signer.SignAsync(elevatedBearer, new WalletSignRequest(step.Network!, address, step.UnsignedGroupList(), Convert.FromHexString(step.SubjectHash),
                 RequireConsent: false, MaxConsentSeconds: remaining, Origin: origin), ct);
             await RecordExtraAsync(session, EvidenceKinds.SigningOutcome, SigningOutcomePayload(previewId, step, outcome), CancellationToken.None);
-            // T-025: signed under phone consent, so not counted in the soft cap; a safe approval or execution still counts.
-            if (outcome is WalletSignOutcome.Signed && caps is not null && CapRequestFor(tenant, session, preview, step) is { } consented)
+            if (outcome is WalletSignOutcome.Signed && consented is not null)
             {
-                try { await caps.RecordConsentedAsync(consented, ((WalletSignOutcome.Signed)outcome).ValuedEur, CancellationToken.None); }
+                try { await caps!.RecordConsentedAsync(consented, ((WalletSignOutcome.Signed)outcome).ValuedEur, CancellationToken.None); }
                 catch (Exception ex) { log.LogError("Could not record a consented safe action: {ErrorType}", ex.GetType().Name); }
             }
 
             switch (outcome)
             {
                 case WalletSignOutcome.Signed signed:
-                    return await SubmitAsync(tenant, session, preview, step, group, signed, ct);
+                    return await SubmitAsync(tenant, session, preview, step, group, signed, mcpScopes, ct);
                 case WalletSignOutcome.Unavailable u:
                     // The consent token is not kept: the user confirms again, which asks for fresh consent.
                     step.Status = StepStatus.Pending;

@@ -1,7 +1,7 @@
 ---
 id: T-260
 title: "Tenant soft cap counts the value of transfers, liquidity and x402 (BCHAT-058)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -57,8 +57,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 23:35 · approve · PR #502 merged into main @ 44a1a9d (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 17:20 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 18:01 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 23:35 · user · review → done · PR #502 merged into main @ 44a1a9d (synced by kanban-sync)

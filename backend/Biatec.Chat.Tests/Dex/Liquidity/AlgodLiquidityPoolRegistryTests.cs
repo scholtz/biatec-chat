@@ -46,7 +46,7 @@ public sealed class AlgodLiquidityPoolRegistryTests
     private static byte[] U64(ulong v) => BitConverter.GetBytes(v).Reverse().ToArray();
 
     /// <summary>The state keys of BiatecClammPool; <c>L</c> is a uint256.</summary>
-    private static string App(ulong lp = 900, ulong? config = 741107917)
+    private static string App(ulong lp = 900, ulong? config = 741107917, bool reserves = false)
     {
         JsonObject Entry(string key, JsonObject value) => new() { ["key"] = B64(Encoding.ASCII.GetBytes(key)), ["value"] = value };
         var state = new JsonArray();
@@ -54,6 +54,9 @@ public sealed class AlgodLiquidityPoolRegistryTests
             state.Add(Entry(k, new JsonObject { ["type"] = 2, ["uint"] = v, ["bytes"] = "" }));
         if (config is { } bc) state.Add(Entry("bc", new JsonObject { ["type"] = 2, ["uint"] = bc, ["bytes"] = "" }));
         state.Add(Entry("L", new JsonObject { ["type"] = 1, ["bytes"] = B64([.. new byte[24], .. U64(5_000_000)]), ["uint"] = 0 }));
+        if (reserves)
+            foreach (var (k, v) in new (string, ulong)[] { ("ab", 7_000_000_000), ("bb", 9_000_000_000), ("Lu", 300_000), ("Lb", 200_000) })
+                state.Add(Entry(k, new JsonObject { ["type"] = 1, ["bytes"] = B64([.. new byte[24], .. U64(v)]), ["uint"] = 0 }));
         return new JsonObject { ["id"] = Pool, ["params"] = new JsonObject { ["global-state"] = state } }.ToJsonString();
     }
 
@@ -84,6 +87,14 @@ public sealed class AlgodLiquidityPoolRegistryTests
         _algod.Answers[$"/v2/applications/{Pool}"] = (HttpStatusCode.OK, App());
         _algod.Answers[BoxPath()] = Box();
         Assert.Equal(new PoolInfo(Pool, 100, 200, 900, "0.1", "1000000000", "1200000000", "1080000000", "5000000", 2), await Registry().FindAsync("testnet", Pool));
+    }
+
+    [Fact]
+    public async Task Pool_registry_reads_what_the_pool_holds_and_the_liquidity_without_collected_fees()
+    {
+        _algod.Answers[$"/v2/applications/{Pool}"] = (HttpStatusCode.OK, App(reserves: true));
+        _algod.Answers[BoxPath()] = Box();
+        Assert.Equal(new PoolReserves(7_000_000_000, 9_000_000_000, 4_500_000), (await Registry().FindAsync("testnet", Pool))!.Reserves);
     }
 
     [Theory]
