@@ -506,6 +506,9 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal("group_mismatch", r.ErrorCode);
         Assert.Empty(_oidc.Calls);
         Assert.Empty(_mcp.Submits);
+        // Refused before the preview was confirmed: the preview ends with its step, so it is not offered again.
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal((StepStatus.Failed, ActionPreviewStatus.Failed), (step.Status, preview.Status));
     }
 
     [Fact]

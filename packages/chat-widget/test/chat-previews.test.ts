@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
-import type { ActionPreview, ActionPreviewStatus, ChatEvent, SessionState } from "@biatec/chat-protocol";
+import type { ActionPreview, ActionPreviewStatus, ChatEvent, ConsentStatus, SessionState } from "@biatec/chat-protocol";
 import BiatecChatRoot from "../src/components/BiatecChatRoot.vue";
 import { sharedCore, type WidgetServices } from "../src/api/core";
+import type { ConsentApi, ConsentStreamEvent } from "../src/components/chat/consent";
 import { PreviewClient, type ConfirmResult, type PreviewApi } from "../src/components/chat/previews";
 import { resolveOptions } from "../src/options";
 
@@ -219,6 +220,77 @@ describe("preview cards in the conversation", () => {
       await confirmClick(w);
       expect(confirm).toHaveBeenLastCalledWith("p1", "H2");
       expect(w.get("article.bc-card").attributes("aria-label")).toBe("Receipt");
+    });
+
+    describe("after a step that was approved on the phone", () => {
+      const consent = (stepId: string, state: ConsentStatus["state"] = "Pending"): ConsentStatus => ({
+        previewId: "p1", stepId, state, bindingCode: stepId === "s1" ? "1111" : "2222", expiresAt: new Date(Date.now() + 300_000 + (stepId === "s1" ? 0 : 60_000)).toISOString(),
+      });
+      /** Both confirms ask for the phone; `ends` holds how each approval ends, released by `answer()`. */
+      async function byPhone(ends: ConsentStreamEvent[][]) {
+        const events = [card(planned())];
+        const { svc, confirm } = setup(events, [result("consent_pending", { consent: consent("s1") }), result("consent_pending", { consent: consent("s2") })]);
+        let answer = () => {};
+        const stream = vi.fn(async function* () {
+          const mine = ends.shift()!;
+          await new Promise<void>((r) => (answer = r));
+          yield* mine;
+        });
+        svc.consent = { stream, poll: vi.fn(), prediction: vi.fn(async () => null) } as unknown as ConsentApi;
+        const w = await chat(svc);
+        await confirmClick(w);
+        expect(w.get("[data-test=binding-code]").text()).toBe("1111");
+        const end = async () => {
+          answer();
+          await flushPromises();
+        };
+        const next = async (e: ChatEvent[]) => {
+          events.splice(0, events.length, ...e);
+          await w.get("textarea").setValue("continue");
+          await w.get("[data-testid=send]").trigger("click");
+          await flushPromises();
+        };
+        return { w, confirm, end, next };
+      }
+      const approved = (stepId: string, tx: string): ConsentStreamEvent[] => [
+        { kind: "status", consent: consent(stepId, "Approved") },
+        { kind: "result", result: result("landed", { txIds: [tx] }) },
+      ];
+      const built = () => {
+        const p = planned();
+        return card({ ...p, steps: [{ ...p.steps[0]!, status: "Completed", transactionId: "TX1" }, { ...p.steps[1]!, stepId: "s2", groupHash: "H2" }] });
+      };
+
+      it("the next step is announced as planned, then reviewed, confirmed and approved on the phone too", async () => {
+        const { w, confirm, end, next } = await byPhone([approved("s1", "TX1"), approved("s2", "TX2")]);
+        await end();
+        expect(w.get("[data-test=next-step]").text()).toContain("The previous step is done");
+        expect(w.find("[data-test=consent]").exists()).toBe(false);
+
+        // A status of step 1 that comes late, with the card of step 2, changes nothing about step 2.
+        await next([built(), { type: "consent_status", consent: consent("s1", "Approved") }]);
+        expect(w.find("[data-test=next-step]").exists()).toBe(false);
+        expect(w.findAll("button").some((b) => b.text() === "Cancel")).toBe(true);
+        await confirmClick(w);
+        expect(confirm).toHaveBeenLastCalledWith("p1", "H2");
+        expect(w.get("[data-test=binding-code]").text()).toBe("2222");
+        await end();
+        expect(w.get("article.bc-card").attributes("aria-label")).toBe("Receipt");
+        expect(w.text()).toContain("TX1");
+        expect(w.text()).toContain("TX2");
+      });
+
+      it.each([
+        ["Denied", "rejected", "You rejected this on your phone"],
+        ["TimedOut", "timedOut", "The approval timed out"],
+      ] as const)("step 1 %s ends the whole card with its reason, and offers no next step", async (state, key, note) => {
+        const { w, end } = await byPhone([[{ kind: "status", consent: consent("s1", state) }]]);
+        await end();
+        expect(w.get("article.bc-card").attributes("data-status")).toBe(key);
+        expect(w.get(".bc-preview-note").text()).toContain(note);
+        expect(w.find("[data-test=next-step]").exists()).toBe(false);
+        expect(w.find("[data-test=review]").exists()).toBe(false);
+      });
     });
 
     it("a card the backend sends between the two steps is not a receipt of an open submission", async () => {

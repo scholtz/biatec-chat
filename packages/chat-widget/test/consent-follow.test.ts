@@ -130,7 +130,7 @@ describe("following a phone approval", () => {
     await settle();
     expect(m.entry().preview.status).toBe("Submitted");
     expect(m.entry().preview.steps[0]!.transactionId).toBe("TX1");
-    expect(m.entry().consent).toMatchObject({ state: "Approved", bindingCode: null });
+    expect(m.entry().consent).toBeNull(); // the step has settled: the consent, and its code, are gone
     expect(consent.stream).toHaveBeenCalledTimes(1);
     // Activity hears about the consent and the settled preview.
     expect(m.onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "consent_status" }));
@@ -1005,11 +1005,13 @@ describe("when the stream fails", () => {
       }),
       poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: pending({ expiresAt }), result: null })),
     });
-    const m = await mountChat(consent, [{ type: "preview_card", preview: preview() }]);
+    const reconcile = vi.fn(async () => result("consent_pending", { consent: pending({ expiresAt }) }));
+    const confirm = vi.fn(async () => result("consent_pending", { consent: pending({ expiresAt }) }));
+    const m = await mountChat(consent, [{ type: "preview_card", preview: preview() }], { previews: { confirm, reconcile } });
     wrapper = m.wrapper;
-    m.confirm.mockResolvedValueOnce(result("consent_pending", { consent: pending({ expiresAt }) }));
     await m.chat.confirmPreview("p1");
-    await advance(30 * 60_000);
+    await advance(12 * 60_000);
+    expect(reconcile).not.toHaveBeenCalled(); // it would only be found pending again
     expect(m.entry().unknown).toBe("HASH-1");
     expect(m.entry().note).not.toMatch(/Nothing was signed|fresh preview/);
     const polls = consent.poll.mock.calls.length;

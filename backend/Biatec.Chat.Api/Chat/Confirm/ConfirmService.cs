@@ -787,9 +787,10 @@ public sealed class ConfirmService(
     /// context loaded earlier. False means someone else moved it first, and then nothing is changed. The one way a step is moved while another request
     /// may be working on it.
     /// </summary>
+    /// <param name="evenIfProposed">The preview may not have been confirmed yet: a step refused before that must not leave its preview on offer.</param>
     /// <param name="opens">A consent request to store with the step, in the same transaction.</param>
     /// <param name="txIds">The step's transaction ids from now on; empty when the group was refused before it was broadcast, so the ids stored in advance will never exist. Null leaves them.</param>
-    private async Task<bool> TryMoveStepAsync(ActionPreview preview, ActionStep step, StepStatus from, StepStatus stepTo, ActionPreviewStatus previewTo, ConsentClaim? claim = null, string[]? txIds = null, ConsentRequest? opens = null)
+    private async Task<bool> TryMoveStepAsync(ActionPreview preview, ActionStep step, StepStatus from, StepStatus stepTo, ActionPreviewStatus previewTo, ConsentClaim? claim = null, string[]? txIds = null, ConsentRequest? opens = null, bool evenIfProposed = false)
     {
         await using (var tx = await db.Database.BeginTransactionAsync(CancellationToken.None))
         {
@@ -801,7 +802,8 @@ public sealed class ConfirmService(
                         u.SetProperty(s => s.Status, stepTo);
                         if (txIds is not null) u.SetProperty(s => s.TxIds, txIds);
                     }, CancellationToken.None) == 0) return false; // the claim is rolled back with it
-            await db.ActionPreviews.Where(p => p.Id == preview.Id && (p.Status == ActionPreviewStatus.Confirmed || p.Status == ActionPreviewStatus.InProgress))
+            await db.ActionPreviews.Where(p => p.Id == preview.Id && (p.Status == ActionPreviewStatus.Confirmed || p.Status == ActionPreviewStatus.InProgress
+                    || (evenIfProposed && p.Status == ActionPreviewStatus.Proposed)))
                 .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, previewTo), CancellationToken.None);
             if (opens is not null)
             {
@@ -1002,7 +1004,7 @@ public sealed class ConfirmService(
     private async Task FailAsync(ActionPreview preview, ActionStep step, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await TryMoveStepAsync(preview, step, step.Status, StepStatus.Failed, ActionPreviewStatus.Failed);
+        await TryMoveStepAsync(preview, step, step.Status, StepStatus.Failed, ActionPreviewStatus.Failed, evenIfProposed: true);
     }
 
     /// <summary>Evidence must never turn an already-signed action into an error; a failed append is logged by type only.</summary>

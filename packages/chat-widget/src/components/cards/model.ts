@@ -26,8 +26,12 @@ export function statusKey(status: ActionPreviewStatus, consent?: ConsentState | 
   return PREVIEW_STATUS[status];
 }
 
+/** The consent the card shows: one of this preview, and not of an earlier step when the user is already on the next one (each step is approved on its own). */
 export function consentFor(preview: ActionPreview, consent?: ConsentStatus | null): ConsentStatus | null {
-  return consent && consent.previewId === preview.previewId ? consent : null;
+  if (!consent || consent.previewId !== preview.previewId) return null;
+  const next = preview.steps.find((s) => s.status === "AwaitingConfirmation" || s.status === "AwaitingScope" || s.status === "AwaitingApproval");
+  const ofAnotherStep = next && next.stepId !== consent.stepId && preview.steps.some((s) => s.stepId === consent.stepId);
+  return ofAnotherStep ? null : consent;
 }
 
 /** Seconds left of the smaller of the group's validity and the session's absolute lifetime (never negative). */

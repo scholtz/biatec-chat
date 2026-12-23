@@ -116,7 +116,7 @@ const STREAM_RETRY_MS = 60_000;
 const POLL_BACKOFF_MS = [2_000, 4_000, 8_000, 15_000];
 /** A consent's end is asked for this long after its own expiry, so the backend's last answer can still arrive. */
 const CONSENT_GRACE_MS = 10_000;
-/** A consent the backend still calls pending after that is asked about this many more times (about ten minutes) before the widget stops following it. */
+/** A consent the backend still calls pending after that is asked about this many more times (about ten minutes in all, whatever rounds follow) before the widget stops following it. */
 const MAX_LATE_POLLS = 60;
 /** A tab hidden this long stops the fallback polling until it is visible again. */
 const HIDDEN_PAUSE_MS = 30_000;
@@ -324,7 +324,10 @@ export function useChat(svc: ChatServices) {
         break;
       case "consent_status": {
         const entry = findPreview(e.consent.previewId);
-        if (entry && (isEarlierRound(e.consent, entry.consent) || (e.consent.state === "Pending" && ENDED_PREVIEW.includes(entry.preview.status)))) {
+        const about = entry?.preview.steps.find((s) => s.stepId === e.consent.stepId);
+        if (about && (about.status === "Submitted" || about.status === "Completed")) {
+          // Its step has settled: nothing about its approval is shown any more, least of all on the next step.
+        } else if (entry && (isEarlierRound(e.consent, entry.consent) || (e.consent.state === "Pending" && ENDED_PREVIEW.includes(entry.preview.status)))) {
           // A late or replayed status of an earlier round, or a pending one for a card that has already ended: not shown.
         } else if (entry) {
           entry.consent = noCodeUnlessPending(e.consent);
@@ -385,6 +388,7 @@ export function useChat(svc: ChatServices) {
       } else {
         // The card moved on (settled, cancelled, expired, back to confirmable): nothing is left to follow.
         stopFollower(preview.previewId);
+        if (preview.status === "AwaitingConfirmation") existing.consent = null; // whatever consent there was is over: this step has none yet
         if (ENDED_PREVIEW.includes(preview.status)) consentState.delete(preview.previewId);
         if (preview.status === "Signing") followSigning(existing);
         else followSubmitted(existing);
@@ -399,9 +403,10 @@ export function useChat(svc: ChatServices) {
       return;
     }
     const list = (m.previews ??= []);
+    const orphan = orphanConsent.get(preview.previewId) ?? null;
     list.push({
       preview,
-      consent: orphanConsent.get(preview.previewId) ?? null,
+      consent: preview.status === "AwaitingConfirmation" && orphan?.state !== "Pending" ? null : orphan,
       submitting: false,
       note: "",
       needsSignIn: false,
@@ -486,6 +491,7 @@ export function useChat(svc: ChatServices) {
    */
   function settleStep(e: PreviewEntry, groupHash: string, status: ActionPreview["status"], txIds: string[]): void {
     changeStep(e, groupHash, { status, ...(txIds[0] ? { transactionId: txIds[0] } : {}) });
+    e.consent = null; // it was for this step: the next one is approved on its own
     const stillOpen = e.preview.steps.some((s) => OPEN_STEP_STATUSES.includes(s.status));
     e.preview = { ...e.preview, status: stillOpen ? "AwaitingConfirmation" : status };
     if (stillOpen) refreshPrediction(e); // the one made for the whole action no longer applies
@@ -787,6 +793,8 @@ export function useChat(svc: ChatServices) {
     startedAt: number;
     /** Consent rounds opened for the preview, so a backend that keeps asking again cannot keep the widget polling forever. */
     rounds: number;
+    /** Polls past the consent's end by this clock that still found it pending, over all rounds. */
+    latePolls: number;
     /** The prediction was asked for (once per preview, so a failing endpoint is not asked again for every re-sent card). */
     predictionAsked: boolean;
     /** The newest prediction request: an older answer that arrives later is dropped. */
@@ -797,12 +805,14 @@ export function useChat(svc: ChatServices) {
   const consentState = new Map<string, PreviewConsentState>();
   function stateOf(previewId: string): PreviewConsentState {
     let s = consentState.get(previewId);
-    if (!s) consentState.set(previewId, (s = { follower: null, startedAt: 0, rounds: 0, predictionAsked: false, predictionSeq: 0, predictionValue: null }));
+    if (!s) consentState.set(previewId, (s = { follower: null, startedAt: 0, rounds: 0, latePolls: 0, predictionAsked: false, predictionSeq: 0, predictionValue: null }));
     return s;
   }
   const runningFollowers = (): number => [...consentState.values()].filter((s) => s.follower).length;
   function resetRounds(previewId: string): void {
-    stateOf(previewId).rounds = 0;
+    const s = stateOf(previewId);
+    s.rounds = 0;
+    s.latePolls = 0;
   }
   /** Aborted on dispose and reset: no prediction request is sent after them. */
   let lifetime = new AbortController();
@@ -1050,7 +1060,6 @@ export function useChat(svc: ChatServices) {
      * One plain poll. True when the follower is done. The consent's deadline is this browser's guess: a consent the backend still calls
      * pending then can still be approved on the phone, so the card goes on waiting and never says by itself that nothing was signed.
      */
-    let latePolls = 0;
     const pollStep = async (): Promise<boolean> => {
       const entry = gone();
       if (!entry) return true;
@@ -1085,9 +1094,11 @@ export function useChat(svc: ChatServices) {
     /** The backend answered past the deadline, without an end. True when following it any longer makes no sense. */
     const goneAtDeadline = (entry: PreviewEntry): boolean => {
       // Still pending there: this clock runs ahead of the server's. A backend that never ends it is not followed for ever.
-      if (entry.consent?.state === "Pending" && ++latePolls <= MAX_LATE_POLLS) return false;
-      // Approved (or never needed), but the outcome never reached this tab: it may still land.
-      abandonConsent(entry);
+      const pending = entry.consent?.state === "Pending";
+      if (pending && ++stateOf(previewId).latePolls <= MAX_LATE_POLLS) return false;
+      // Approved (or never needed), but the outcome never reached this tab: it may still land, so it is asked for. A consent that is still pending
+      // after all that time would only be found pending again: from here on only the user's own check asks.
+      abandonConsent(entry, !pending);
       return true;
     };
 

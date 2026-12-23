@@ -79,7 +79,10 @@ const consentRemaining = computed(() => {
   return end ? remainingSeconds(end, null, now.value) : null;
 });
 
-const isOpen = computed(() => props.preview.status === "AwaitingConfirmation" && !activeConsent.value);
+/** A consent that is over with (approved, or never needed) does not stand in the way of a card that awaits confirmation. */
+const isOpen = computed(
+  () => props.preview.status === "AwaitingConfirmation" && !["Pending", "Denied", "TimedOut"].includes(activeConsent.value?.state ?? ""),
+);
 /** The next step is not built yet: there is nothing to review or confirm, and the validity shown would be that of the step before. */
 const planned = computed(() => isOpen.value && nextStepIsPlanned(props.preview));
 const previousDone = computed(() => !props.preview.steps.some((s) => s.status === "Submitted"));
