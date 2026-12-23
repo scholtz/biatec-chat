@@ -112,6 +112,7 @@ public sealed class OnboardingTests : IAsyncLifetime
                 ["Kms:KeyId"] = "alias/test",
                 ["Onboarding:ChallengeKey"] = ChallengeKey,
                 ["Onboarding:OperatorKey"] = OperatorKey,
+                ["Admin:Hosts:0"] = "chat.biatec.io",
                 ["Evidence:AllowEphemeralKeys"] = "true",
             }));
             b.ConfigureServices(s =>

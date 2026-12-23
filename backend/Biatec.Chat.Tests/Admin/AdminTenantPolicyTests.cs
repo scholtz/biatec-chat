@@ -117,6 +117,7 @@ public sealed class AdminTenantPolicyTests : IAsyncLifetime
                 ["Kms:KeyId"] = "alias/test",
                 ["Evidence:AllowEphemeralKeys"] = "true",
                 ["Onboarding:OperatorKey"] = operatorKey,
+                ["Admin:Hosts:0"] = "chat.biatec.io",
             }.Concat(extra ?? []).ToDictionary()));
             b.ConfigureServices(s =>
             {
