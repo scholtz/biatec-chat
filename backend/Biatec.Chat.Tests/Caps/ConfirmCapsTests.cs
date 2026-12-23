@@ -318,12 +318,38 @@ public sealed class ConfirmCapsTests : IAsyncLifetime
         Assert.Empty(_oidc.Calls);
     }
 
+    private sealed class WrongKey : IEvidenceKeyStore
+    {
+        public Task EnsureActiveKeyMatchesAsync(CancellationToken ct) => throw new EvidenceKeyMismatchException("ev-1", "test");
+        public Task<string> GetActiveKidAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<EvidencePublicKey>> GetPublicKeysAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<string> RotateAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task Caps_with_the_wrong_evidence_key_nothing_is_valued_reserved_or_signed()
+    {
+        _oidc.ValuedEur = null;
+        var b = await BuildMainnetPreviewAsync("wallet.transfer", Usdc(100));
+        _keys = new WrongKey();
+        Assert.Equal(ConfirmService.EvidenceUnavailableCode, (await ConfirmAsync(b)).ErrorCode);
+        Assert.Equal(0, _prices.Calls);
+        Assert.Empty(await SpendsAsync());
+        Assert.Empty(_oidc.Calls);
+        _keys = null; // the same preview, with the right key
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(b)).Outcome);
+        Assert.NotEqual(0, _prices.Calls);
+        Assert.Single(await SpendsAsync());
+    }
+
+    private IEvidenceKeyStore? _keys;
     private readonly FakePrices _prices = new();
     private EurPrices? _eur; // one for the process, as in the API
     private ConfirmService NewService(ChatDbContext db) =>
         new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp, _confirmer, new FakeEvidence(_recorder), _clock,
             NullLogger<ConfirmService>.Instance, recorder: _recorder, caps: new SpendCaps(db, _clock, _capsOptions),
-            settlementHandlers: [new SettlesAlways()],
+            settlementHandlers: [new SettlesAlways()], evidenceKeys: _keys,
             valuer: new ActionValuer(_eur ??= new EurPrices(_prices, Options.Create(new MarketOptions()), _clock), null, null, Options.Create(new MarketOptions())));
 
     private async Task<ConfirmResult> ConfirmAsync(Built b)

@@ -30,6 +30,7 @@ public sealed record CancelResult(CancelOutcome Outcome, string Message, string?
 public sealed class CancelService(ChatDbContext db, TimeProvider clock, ILogger<CancelService> log, IEvidenceRecorder? recorder = null)
 {
     public const string EvidenceKind = "preview_cancelled";
+    private static readonly TimeSpan EvidenceTimeout = TimeSpan.FromSeconds(10);
 
     public async Task<CancelResult> CancelAsync(ChatSession session, Guid previewId, string groupHash, CancellationToken ct)
     {
@@ -92,14 +93,16 @@ public sealed class CancelService(ChatDbContext db, TimeProvider clock, ILogger<
         {
             try
             {
+                // The cancel is done. "Revoke all access" signs out only after it is answered, so a key service that hangs must not hold it.
+                using var limit = new CancellationTokenSource(EvidenceTimeout);
                 await recorder.RecordAsync(session.ConversationId, EvidenceKind, new JsonObject
                 {
                     ["previewId"] = previewId.ToString(), ["capability"] = preview.Capability,
                     ["stepIds"] = new JsonArray(openIds.Select(i => (JsonNode?)JsonValue.Create(i.ToString())).ToArray()),
                     ["groupHash"] = wanted, ["consentCancelled"] = consents > 0,
-                }, ct);
+                }, limit.Token);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
                 log.LogError("Could not record evidence {Kind}: {ErrorType}", EvidenceKind, ex.GetType().Name);
             }
