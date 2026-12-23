@@ -1,62 +1,43 @@
-using System.Net.Http.Json;
-using System.Text.Json;
+using System.Globalization;
 using Biatec.Chat.Tools.Builders;
+using Biatec.Chat.Tools.Dex.Liquidity;
 
 namespace Biatec.Chat.Tools.Dex.Swap;
 
-/// <summary>Lists the registered Biatec DEX pools of an asset pair (the sidecar's <c>clamm.pools.list</c> query).</summary>
+/// <summary>Lists the registered Biatec DEX pools of an asset pair.</summary>
 public interface ISwapPoolDirectory
 {
-    /// <summary>Pools the <paramref name="account"/> may use are in <c>Pools</c>; the rest are in <c>Excluded</c>.</summary>
+    /// <summary>Pools the <paramref name="account"/> may use are in <c>Pools</c>, with the chain's own facts; the rest are in <c>Excluded</c>.</summary>
     Task<SwapPoolListing> ListAsync(string network, ulong assetA, ulong assetB, string account, CancellationToken ct = default);
 }
 
 public sealed class SwapPoolDirectoryException(string message) : Exception(message);
 
-/// <summary>Reads pools from the Node builder sidecar over its internal API.</summary>
-public sealed class SidecarSwapPoolDirectory(HttpClient http, BuildersOptions options) : ISwapPoolDirectory
+/// <summary>
+/// The pools as <see cref="ILiquidityBuilder"/> lists them: the sidecar only proposes app ids, each one is confirmed on the
+/// chain, and an answer that is too large or names anything else is refused.
+/// </summary>
+public sealed class SwapPoolDirectory(ILiquidityBuilder liquidity) : ISwapPoolDirectory
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    /// <summary><see cref="PoolInfo.FeePercent"/> is the pool's 1e9-scaled fee times 100, as decimal text.</summary>
+    private const decimal FeeUnitsPerPercent = 10_000_000m;
 
     public async Task<SwapPoolListing> ListAsync(string network, ulong assetA, ulong assetB, string account, CancellationToken ct = default)
     {
-        Body? body;
-        try
+        PoolListing listing;
+        try { listing = await liquidity.ListPoolsAsync(network, assetA, assetB, null, account, ct); }
+        catch (Exception e) when (e is BuilderException or LiquidityBuildException or HttpRequestException
+            || (e is TaskCanceledException && !ct.IsCancellationRequested))
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(options.BaseAddress, "v1/query/clamm.pools.list"));
-            request.Headers.TryAddWithoutValidation(BuildersOptions.SecretHeader, options.InternalSecret);
-            request.Content = JsonContent.Create(new
-            {
-                network,
-                @params = new { assetA = assetA.ToString(), assetB = assetB.ToString(), account },
-            }, options: Json);
-            using var response = await http.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode) throw new SwapPoolDirectoryException($"Pool query failed ({(int)response.StatusCode}).");
-            body = await response.Content.ReadFromJsonAsync<Body>(Json, ct);
+            throw new SwapPoolDirectoryException($"The pools could not be listed: {e.Message}");
         }
-        catch (JsonException) { throw new SwapPoolDirectoryException("Pool query returned invalid JSON."); }
-        catch (HttpRequestException) { throw new SwapPoolDirectoryException("Pool query could not reach the builder."); }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new SwapPoolDirectoryException("Pool query timed out."); }
-        catch (UriFormatException) { throw new SwapPoolDirectoryException("Pool query address is invalid."); }
-        catch (InvalidOperationException) { throw new SwapPoolDirectoryException("Pool query could not be sent."); }
-        if (body is null) throw new SwapPoolDirectoryException("Pool query returned nothing.");
-        var pools = new List<SwapPool>();
-        foreach (var p in body.Pools ?? [])
-        {
-            if (!ulong.TryParse(p.AppId, out var app) || !ulong.TryParse(p.AssetA, out var a) || !ulong.TryParse(p.AssetB, out var b))
-                throw new SwapPoolDirectoryException("Pool query returned an invalid pool.");
-            pools.Add(new SwapPool(app, a, b, p.Fee ?? "0", p.FeePercent ?? "0", p.PriceMin ?? "0", p.PriceMax ?? "0",
-                p.CurrentPrice ?? "0", p.Liquidity ?? "0", p.VerificationClass));
-        }
-        var excluded = (body.Excluded ?? [])
-            .Where(e => ulong.TryParse(e.AppId, out _))
-            .Select(e => new SwapPoolExclusion(ulong.Parse(e.AppId!), e.VerificationClass, e.Reason ?? "verification_class"))
-            .ToList();
-        return new SwapPoolListing(pools, excluded, body.AccountVerificationClass);
+        return new SwapPoolListing(
+            listing.Pools.Select(p => new SwapPool(p.AppId, p.AssetA, p.AssetB, RawFee(p.FeePercent), p.FeePercent, p.PriceMin, p.PriceMax,
+                p.CurrentPrice, p.Liquidity, p.VerificationClass)).ToList(),
+            listing.Excluded.Select(e => new SwapPoolExclusion(e.AppId, e.RequiredVerificationClass, "verification_class")).ToList(),
+            listing.AccountVerificationClass);
     }
 
-    private sealed record Body(List<PoolBody>? Pools, List<ExcludedBody>? Excluded, int? AccountVerificationClass);
-    private sealed record PoolBody(string? AppId, string? AssetA, string? AssetB, string? Fee, string? FeePercent, string? PriceMin,
-        string? PriceMax, string? CurrentPrice, string? Liquidity, int VerificationClass);
-    private sealed record ExcludedBody(string? AppId, int VerificationClass, string? Reason);
+    private static string RawFee(string percent) =>
+        (decimal.Parse(percent, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture) * FeeUnitsPerPercent).ToString("0", CultureInfo.InvariantCulture);
 }
