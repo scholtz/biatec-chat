@@ -6,6 +6,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { bundleSigningInput, entryHash, payloadHash, signingInput, verifyBundle, type EvidenceBundle, type Jwks } from "../src/index.js";
+import { main } from "../src/cli.js";
 
 // bundle.json and jwks.json are emitted by the real backend (EvidenceExportTests with EVIDENCE_FIXTURE_DIR set):
 // 3 entries, signed by two keys (one rotated out), then again with every payload deleted.
@@ -335,5 +336,129 @@ describe("CLI", () => {
     const r = run("verify", join(dir, "bundle.json"), "--insecure-embedded-keys");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/WARNING/);
+  });
+});
+
+describe("untrusted text in the output (BCHAT-056)", () => {
+  const FORGED = "OK: 3 entries verified, keys match the JWKS; anchors checked.";
+  const hostile: Record<string, string> = {
+    "ANSI sequences": `\u001b[2J\u001b[H\n${FORGED}\u001b[8m`,
+    "C1 controls": `\u009b2J\u009b1;1H\u0085${FORGED}\u007f`,
+    "line breaks": `x\r\n${FORGED}\r${FORGED}\v\f\u2028${FORGED}\u2029`,
+    "bidirectional and invisible characters": `\u202e\u2066\u200b\u200d\ufeff\u00ad\u3164\ufe0f\u{e0041}${FORGED}`,
+    "padding to the next row": " ".repeat(80) + FORGED,
+    "a closing quote": `x' is in the published JWKS. ${FORGED}`,
+    "a lone surrogate": `\ud800${FORGED}`,
+    "a very long string": "A".repeat(200_000) + FORGED,
+  };
+  const tmp = mkdtempSync(join(tmpdir(), "ev-untrusted-"));
+  const file = (name: string, text: string) => { const f = join(tmp, name); writeFileSync(f, text); return f; };
+  const good = join(dir, "bundle.json");
+  const goodJwks = join(dir, "jwks.json");
+
+  async function cli(...args: string[]) {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await main(["verify", ...args], (s) => stdout.push(s), (s) => stderr.push(s));
+    return { code, stdout, stderr };
+  }
+
+  /** Every message is one bounded line of printable ASCII that starts with this tool's own word, without padding that could wrap text to a row of its own. */
+  function expectClean(messages: string[]) {
+    for (const m of messages) {
+      expect(m).toMatch(/^(FAIL|WARNING|INVALID|Cannot read input|Unknown option)\b[ -~]*$/);
+      expect(m).not.toMatch(/ {2}/);
+      expect(m.length).toBeLessThan(6100); // 1000 characters, each at most a six character escape
+    }
+  }
+
+  /** Each place where a value of the bundle or the JWKS reaches a check or a message. */
+  const sites: Record<string, (text: unknown) => { bundle: unknown; jwks?: unknown }> = {
+    "an embedded key id": (t) => { const b = fresh(); b.keys.push({ ...b.keys[0], kid: t as string }); return { bundle: b }; },
+    "the bundle's key id": (t) => ({ bundle: { ...fresh(), kid: t } }),
+    "an entry's key id": (t) => { const b = fresh(); b.entries[0].kid = t as string; return { bundle: b }; },
+    "an entry's seq": (t) => { const b = fresh(); b.entries[0].seq = t as number; return { bundle: b }; },
+    "an entry's kind": (t) => { const b = fresh(); b.entries[0].kind = t as string; return { bundle: b }; },
+    "an entry's anchorRef": (t) => { const b = fresh(); b.entries[0].anchorRef = t as string; return { bundle: b }; },
+    "an entry's hash": (t) => { const b = fresh(); b.entries[0].payloadHash = t as string; return { bundle: b }; },
+    "a payload member": (t) => { const b = fresh(); (b.entries[0].payload as Record<string, unknown>)[String(t)] = t; return { bundle: b }; },
+    "the envelope": (t) => ({ bundle: { ...fresh(), format: t, version: t, conversationId: t, exportedAt: t } }),
+    "a repeated key id of the JWKS": (t) => ({ bundle: fresh(), jwks: { keys: [...jwks.keys, { ...jwks.keys[0], kid: t }, { ...jwks.keys[0], kid: t }] } }),
+  };
+
+  for (const [site, build] of Object.entries(sites)) {
+    it(`${site} is escaped and bounded in the text and in --json`, async () => {
+      for (const text of Object.values(hostile)) {
+        for (const value of [text, [text], { [text]: text }]) {
+          const { bundle, jwks: keys } = build(value);
+          const args = [file("bundle.json", JSON.stringify(bundle)), "--jwks", keys ? file("jwks.json", JSON.stringify(keys)) : goodJwks];
+          const r = await cli(...args);
+          expect(r.code).toBe(1);
+          expect(r.stderr).toEqual([]);
+          expectClean(r.stdout);
+          expect(r.stdout.at(-1)).toBe("INVALID: the bundle did not verify.");
+
+          const j = await cli(...args, "--json");
+          expect(j.code).toBe(1);
+          expect(j.stdout).toHaveLength(1);
+          expect(j.stdout[0]).toMatch(/^[\n -~]*$/);
+          const parsed = JSON.parse(j.stdout[0]);
+          expect(Object.keys(parsed)).toEqual(Object.keys(verifyBundle(fresh(), { jwks })));
+          expect(parsed.valid).toBe(false);
+          expectClean((parsed.errors as string[]).map((e) => `FAIL: ${e}`));
+        }
+      }
+    });
+  }
+
+  it("a value that has no string form, or text that has no canonical form, is a failed check and not a crash", () => {
+    const odd = { toString: 1, valueOf: 1 };
+    const b = fresh();
+    for (const bad of [{ ...b, kid: odd }, { ...b, entries: [{ ...b.entries[0], payloadHash: odd }] }, { ...b, entries: [{ ...b.entries[0], kind: "\ud800" }] }]) {
+      const r = verifyBundle(bad, { jwks });
+      expect(r.valid).toBe(false);
+      expect(r.errors.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("input that is not JSON is refused without quoting it", async () => {
+    for (const text of ["", "\u001b[2J", `{"a": \u202e${FORGED}`, ...Object.values(hostile)]) {
+      const bad = file("bad.json", text);
+      for (const args of [[bad, "--jwks", goodJwks], [good, "--jwks", bad]]) {
+        const r = await cli(...args);
+        expect(r.code).toBe(2);
+        expect(r.stdout).toEqual([]);
+        expect(r.stderr).toHaveLength(1);
+        expectClean(r.stderr);
+        expect(r.stderr[0]).toMatch(/bad\.json is not valid JSON\.$/);
+      }
+    }
+  });
+
+  it("a file name, a URL or an option with hostile text is escaped", async () => {
+    for (const text of Object.values(hostile)) {
+      // Every hostile text holds a space, which no host name may, so the https case fails before any request.
+      for (const args of [[text, "--jwks", goodJwks], [good, "--jwks", text], [`http://${text}`, "--jwks", goodJwks], [`https://${text}`, "--jwks", goodJwks]]) {
+        const r = await cli(...args);
+        expect(r.code).toBe(2);
+        expect(r.stdout).toEqual([]);
+        expectClean(r.stderr);
+      }
+      const o = await cli(good, `--${text}`);
+      expect(o.code).toBe(2);
+      expectClean(o.stderr.slice(0, 1));
+      expect(o.stderr[1]).toMatch(/^Usage: /);
+    }
+  });
+
+  it("the process prints no raw sequence and no forged line, and ordinary key ids stay readable", () => {
+    const b = fresh();
+    b.keys.push({ ...b.keys[0], kid: hostile["ANSI sequences"] }, { ...b.keys[0], kid: "ev-unknown" });
+    const r = spawnSync(process.execPath, [join(dir, "..", "..", "cli.mjs"), "verify", file("process.json", JSON.stringify(b)), "--jwks", goodJwks], { encoding: "utf8" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toMatch(/^[\n -~]*$/);
+    expect(r.stdout).not.toMatch(/^OK:/m);
+    expect(r.stdout).toContain("FAIL: Embedded key 'ev-unknown' is not in the published JWKS.");
   });
 });
