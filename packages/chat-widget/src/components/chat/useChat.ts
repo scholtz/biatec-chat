@@ -127,6 +127,8 @@ const MAX_CONSENT_ROUNDS = 3;
 const CODE_TEXT: Record<string, string> = {
   no_active_device: "consent.noDevice",
   no_device_daily_cap: "consent.noDeviceCap",
+  soft_cap: "consent.softCap",
+  soft_cap_unknown_value: "consent.softCapUnknownValue",
   code_failed: "consent.codeFailed",
   preview_expired: "consent.previewExpired",
   resume_failed: "consent.resumeFailed",

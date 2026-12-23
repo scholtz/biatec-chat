@@ -121,6 +121,9 @@ public sealed class X402ExecutorPreviewTests : X402ExecutorDatabaseBase
         Assert.Equal(step.GroupHash, stored.SubjectHash);
         Assert.Equal("algorand-testnet", stored.Network);
         Assert.Single(JsonNode.Parse(stored.UnsignedGroup!)!.AsArray());
+        // T-260: the soft cap counts the payment: 0.25 USDC at 0.9 EUR.
+        Assert.Equal(new Biatec.Chat.Tools.Caps.Valuation.ActionValue(0.225m, true),
+            await Caps.BuiltGroups.ValueAsync("x402.pay", JsonSerializer.Deserialize<string[]>(stored.UnsignedGroup!)!, 1, ulong.Parse(asset.AssetId)));
         Assert.Equal("250000", (string?)JsonNode.Parse((await db.ActionPreviews.SingleAsync()).CanonicalJson)!["amount"]);
     }
 }

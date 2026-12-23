@@ -21,18 +21,41 @@ public enum CapOutcome
 /// <summary>
 /// The decision for one signing request. On <see cref="CapOutcome.RequireConsent"/> nothing was reserved, because a
 /// phone-approved action is never counted against the soft cap. <see cref="Reason"/> names the cap that decided it
-/// (soft_cap, safe_approval_cap, safe_execution_cap, no_device_daily_cap).
+/// (soft_cap, soft_cap_unknown_value, safe_approval_cap, safe_execution_cap, no_device_daily_cap).
 /// </summary>
 public sealed record CapDecision(CapOutcome Outcome, CapKind Reserved, string? Reason)
 {
+    /// <summary>The action is over the cap by itself: it does not fit into an empty window either, so waiting does not help.</summary>
+    public bool AloneOverCap { get; init; }
+
     public static CapDecision None { get; } = new(CapOutcome.Allowed, CapKind.None, null);
 }
 
 /// <summary>One signing request as the caps see it. Only the OIDC <c>sub</c> identifies the user.</summary>
 /// <param name="StepId">The action step being signed; it is also the id of the reservation row.</param>
-/// <param name="ValueEur">The backend's predicted value of the user's own funds (for safe.approve: the payload's value).</param>
+/// <param name="ValueEur">The backend's predicted value of the user's own funds (for safe.approve: the payload's value); null when it is unknown.</param>
 /// <param name="NoDeviceDailyCapEur">T-061: set for a user without an active device; the day's own-funds total must stay within it.</param>
-public sealed record CapRequest(Tenant Tenant, string OidcSub, Guid StepId, string Capability, decimal? ValueEur, decimal? NoDeviceDailyCapEur = null);
+/// <param name="AtLeastEur">For an unknown value: the part of it that is known (one side of a deposit), so the unknown part never makes it count less.</param>
+/// <param name="TestNetwork">The group is for a test network, whose assets have no market price: it counts as zero, never as an unknown value (T-260).</param>
+public sealed record CapRequest(Tenant Tenant, string OidcSub, Guid StepId, string Capability, decimal? ValueEur, decimal? NoDeviceDailyCapEur = null, decimal AtLeastEur = 0m, bool TestNetwork = false)
+{
+    /// <summary>The time of the oldest market price in the value, for the evidence; null when none was used.</summary>
+    public DateTimeOffset? PriceAsOf { get; init; }
+
+    /// <summary>
+    /// What the request counts as. An unknown value never counts as zero (BCHAT-058): it counts as the default consent threshold, the most an
+    /// action may be worth without a phone approval by default. That is a stand-in, not a bound: until Biatec OIDC enforces consent, and for a user who
+    /// raised their threshold, the action may be worth more. One such action still fits into an empty window, so a missing price does not stop the user.
+    /// </summary>
+    public (decimal Eur, string Source) Counted =>
+        SpendCaps.KindOf(Capability) == CapKind.SafeExecution ? (0m, "predicted")
+        : ValueEur is { } v ? (Math.Max(0m, v), "predicted")
+        : TestNetwork ? (0m, "test_network")
+        : (Math.Max(UnknownValueEur(Tenant), AtLeastEur), "unknown");
+
+    public static decimal UnknownValueEur(Tenant tenant) =>
+        tenant.ConsentThresholdCeilingEur > 0 ? tenant.ConsentThresholdCeilingEur : CapDefaults.ConsentThresholdCeilingEur;
+}
 
 public sealed class CapsOptions
 {
@@ -89,6 +112,8 @@ public sealed class SpendCaps(ChatDbContext db, TimeProvider clock, CapsOptions?
 {
     public const string SafeApprove = "safe.approve";
     public const string SafeExecute = "safe.execute";
+    /// <summary>Over the soft cap only because the action's value is unknown and counts as the default consent threshold.</summary>
+    public const string UnknownValueReason = "soft_cap_unknown_value";
     public const string SafeApproveReserved = "reserved:safe.approve";
     public const string SafeExecuteReserved = "reserved:safe.execute";
 
@@ -105,7 +130,7 @@ public sealed class SpendCaps(ChatDbContext db, TimeProvider clock, CapsOptions?
     public async Task<CapDecision> ReserveAsync(CapRequest request, CancellationToken ct = default)
     {
         var kind = KindOf(request.Capability);
-        var value = kind == CapKind.SafeExecution ? 0m : Math.Max(0m, request.ValueEur ?? 0m);
+        var (value, source) = request.Counted;
         var now = clock.GetUtcNow();
         var cutoff = now - CapDefaults.Window;
         var (sub, tenantId) = (request.OidcSub, request.Tenant.Id);
@@ -131,10 +156,13 @@ public sealed class SpendCaps(ChatDbContext db, TimeProvider clock, CapsOptions?
             await tx.CommitAsync(ct);
             return new CapDecision(CapOutcome.Refused, CapKind.None, NoDevice.NoDevicePolicy.DailyCapReason);
         }
-        if (spent + softValue > SoftCapPolicy.EffectiveCapEur(request.Tenant))
+        var softCap = SoftCapPolicy.EffectiveCapEur(request.Tenant);
+        if (spent + softValue > softCap)
         {
             await tx.CommitAsync(ct);
-            return new CapDecision(CapOutcome.RequireConsent, CapKind.None, "soft_cap");
+            // The unknown part is the reason only when the known part would have fitted into an empty window.
+            return new CapDecision(CapOutcome.RequireConsent, CapKind.None,
+                kind == CapKind.SoftCap && source == "unknown" && request.AtLeastEur <= softCap ? UnknownValueReason : "soft_cap") { AloneOverCap = softValue > softCap };
         }
 
         if (kind != CapKind.SoftCap)
@@ -153,13 +181,14 @@ public sealed class SpendCaps(ChatDbContext db, TimeProvider clock, CapsOptions?
             if (over)
             {
                 await tx.CommitAsync(ct);
-                return new CapDecision(CapOutcome.RequireConsent, CapKind.None, kind == CapKind.SafeApproval ? "safe_approval_cap" : "safe_execution_cap");
+                return new CapDecision(CapOutcome.RequireConsent, CapKind.None, kind == CapKind.SafeApproval ? "safe_approval_cap" : "safe_execution_cap")
+                    { AloneOverCap = kind == CapKind.SafeApproval ? caps.ApprovalsPerHour < 1 || value > caps.ApprovalEurPerHour : caps.ExecutionsPerHour < 1 };
             }
             await InsertReservedAsync(request.StepId, sub, tenantId, value, marker, now, ct);
         }
         else
         {
-            await InsertReservedAsync(request.StepId, sub, tenantId, value, "predicted", now, ct);
+            await InsertReservedAsync(request.StepId, sub, tenantId, value, source, now, ct);
         }
         await tx.CommitAsync(ct);
         return new CapDecision(CapOutcome.Allowed, kind, null);
@@ -181,7 +210,7 @@ public sealed class SpendCaps(ChatDbContext db, TimeProvider clock, CapsOptions?
             await tx.CommitAsync(ct);
             return;
         }
-        // Count what Biatec OIDC valued when it says; else the backend's prediction stays (valueSource "predicted").
+        // Count what Biatec OIDC valued when it says; else the backend's prediction stays (its valueSource too).
         if (oidc is { } v)
             await db.SoftCapSpends.Where(x => x.Id == stepId && x.Status == SoftCapStatus.Reserved)
                 .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, SoftCapStatus.Final).SetProperty(x => x.SpentAt, now)
@@ -206,7 +235,7 @@ public sealed class SpendCaps(ChatDbContext db, TimeProvider clock, CapsOptions?
         if (kind == CapKind.SoftCap) return;
         var approve = kind == CapKind.SafeApproval;
         await InsertSafeAsync(request.StepId, request.OidcSub, request.Tenant.Id, approve ? SafeApprovalKind.Approve : SafeApprovalKind.Execute,
-            approve ? Math.Max(Math.Max(0m, request.ValueEur ?? 0m), ParseEur(valuedEur) ?? 0m) : 0m, clock.GetUtcNow(), ct);
+            !approve ? 0m : ParseEur(valuedEur) is { } oidc ? Math.Max(oidc, request.ValueEur ?? 0m) : request.Counted.Eur, clock.GetUtcNow(), ct);
     }
 
     public async Task<int> PruneAsync(CancellationToken ct = default)
