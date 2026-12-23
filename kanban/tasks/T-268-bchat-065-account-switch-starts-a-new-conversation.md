@@ -1,7 +1,7 @@
 ---
 id: T-268
 title: "Account switch starts a new conversation (BCHAT-065)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Api/Auth/AuthEndpoints.cs", "backend/Biatec.Chat.Api
 parallel: no
 conflicts_with: [T-267]
 issue: "#453"
-branch: ""
-owner: ""
+branch: "task/T-268"
+owner: "worker-T-268"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -65,3 +65,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 17:59 · coordinator · backlog → in-progress · dispatched to worker

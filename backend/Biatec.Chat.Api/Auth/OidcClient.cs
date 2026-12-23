@@ -141,6 +141,7 @@ public sealed class OidcTokenRefresher(IServiceScopeFactory scopes, IOidcClient 
             RefreshToken = r.RefreshToken,
             IdToken = r.IdToken,
             Scopes = r.Scopes,
+            Tenant = tenant,
         };
     }
 }
