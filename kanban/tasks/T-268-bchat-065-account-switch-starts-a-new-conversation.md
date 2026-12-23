@@ -38,6 +38,8 @@ The findings above can be retested as fixed.
 - In, noticed during T-267 (PR #498): `Admin/Dashboard/AdminLogin.cs` drops the refresh token it receives without revoking it. Revoke or park it like the other
   sign-ins do, and correct `docs/admin-dashboard.md`.
 - In, from the review of PR #490: the filter in `OidcClient.cs` (code exchange and refresh) has the same defect as `TokenVault.RefreshAsync` above.
+- In, from the review of PR #498: logout answers 500 and keeps the cookie when PostgreSQL is down (the session lookup is outside the `try`), and a logout request the
+  browser aborts midway leaves the cookie, the vault entry and the session until the sweeper runs.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
