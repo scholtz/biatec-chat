@@ -34,6 +34,10 @@ public enum ConfirmOutcome
     Failed,
     /// <summary>The user set the agent to analyze only or paused it; nothing was touched and the preview stays valid.</summary>
     AgentRestricted,
+    /// <summary>Only from reconcile: the step still waits for the user's Confirm, so nothing of it was submitted.</summary>
+    AwaitingConfirmation,
+    /// <summary>Only from reconcile: a confirm or an approval is being worked on, and nobody knows yet how it ends.</summary>
+    InProgress,
 }
 
 public sealed record ConfirmResult(
@@ -475,11 +479,16 @@ public sealed class ConfirmService(
         var txIds = Biatec.Chat.Tools.Algod.AlgorandGroup.Ensure(group).TxIds.ToArray();
         // Record "submitted, unconfirmed" BEFORE handing the group to MCP and ignore the request's cancellation: once
         // the signed bytes leave, the group may be broadcast even if this request is aborted, and Reconcile can only
-        // resolve a Submitted step that has TxIds.
-        step.TxIds = txIds;
-        step.Status = StepStatus.Submitted;
-        preview.Status = ActionPreviewStatus.InProgress;
-        await db.SaveChangesAsync(CancellationToken.None);
+        // resolve a Submitted step that has TxIds. Conditional: a step that was given up as expired meanwhile (EndLapsedAsync) is not submitted.
+        if (!await TryMoveStepAsync(preview, step, step.Status, StepStatus.Submitted, ActionPreviewStatus.InProgress, txIds: txIds))
+        {
+            var instead = await MovedOnAsync(preview, step);
+            if (instead.Outcome != ConfirmOutcome.Failed) return instead;
+            await RevokeCapAsync(step);
+            await RecordAsync(session, "submission_failed", new JsonObject { ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = instead.ErrorCode }, CancellationToken.None);
+            return instead;
+        }
+        await db.SaveChangesAsync(CancellationToken.None); // whatever else this context still holds
         await Biatec.Chat.Api.Sessions.SessionLiveness.TouchByIdAsync(db, session.Id, clock.GetUtcNow(), CancellationToken.None); // signed: restart the idle window (T-080)
 
         var sessionId = session.Id.ToString("N");
@@ -499,7 +508,7 @@ public sealed class ConfirmService(
         if (unknownError is null && (result is null || result.IsError))
         {
             // An explicit MCP error result: the group was not accepted.
-            if (!await TryEndStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed, neverBroadcast: true)) return await SettledElsewhereAsync(preview, step, txIds);
+            if (!await TryMoveStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed, txIds: [])) return await SettledElsewhereAsync(preview, step, txIds);
             await RevokeCapAsync(step);
             await RecordAsync(session, "submission_failed", new JsonObject { ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash }, CancellationToken.None);
             return new ConfirmResult(ConfirmOutcome.Failed, "The signed transactions could not be submitted. Nothing moved; the preview must be rebuilt.", [], ErrorCode: "submit_failed");
@@ -543,7 +552,7 @@ public sealed class ConfirmService(
         switch (result.Kind)
         {
             case SettlementKind.NotBroadcast:
-                if (!await TryEndStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed, neverBroadcast: true)) return await SettledElsewhereAsync(preview, step, txIds);
+                if (!await TryMoveStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed, txIds: [])) return await SettledElsewhereAsync(preview, step, txIds);
                 await RevokeCapAsync(step);
                 await RecordAsync(session, "submission_failed", new JsonObject { ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = result.ErrorCode ?? "settlement_refused" }, CancellationToken.None);
                 return new ConfirmResult(ConfirmOutcome.Failed, result.Message, [], ErrorCode: result.ErrorCode ?? "submit_failed");
@@ -566,15 +575,78 @@ public sealed class ConfirmService(
     /// Lazy reconciliation: a step left Submitted (the wait timed out, or the submit outcome was unknown) is checked
     /// on chain again; it moves to Landed with an <c>action_receipt</c>, or to Failed if the network rejected it.
     /// </summary>
-    public async Task<ConfirmResult> ReconcileAsync(ChatSession session, Guid previewId, CancellationToken ct)
+    /// <param name="groupHash">
+    /// The step asked about, for a caller that lost the answer to its confirm or consent (BCHAT-059, BCHAT-060): whatever became of that step is
+    /// reported, also when it was never confirmed, still waits for the phone or has ended. Without it only a submitted or completed preview has an answer.
+    /// </param>
+    public async Task<ConfirmResult> ReconcileAsync(ChatSession session, Guid previewId, CancellationToken ct, string? groupHash = null)
     {
         var snap = await previews.GetAsync(session.ConversationId, previewId, session.AbsoluteExpiresAt, ct);
+        if (groupHash is not null) // a blank hash names no step: it is refused, never answered for another step
+        {
+            var wanted = groupHash.Trim().ToLowerInvariant();
+            var asked = snap.Steps.FirstOrDefault(s => string.Equals(s.SubjectHash, wanted, StringComparison.Ordinal))
+                ?? throw new PreviewException(PreviewError.HashMismatch, "The hash is not the hash of a step of this preview.");
+            return asked.Status == StepStatus.Submitted && asked.TxIds.Length > 0
+                ? await TrackAsync(session, snap.Preview, asked, asked.TxIds, false, ct)
+                : await StateOfStepAsync(session, snap.Preview, asked, ct);
+        }
         var step = snap.Steps.FirstOrDefault(s => s.Status == StepStatus.Submitted && s.TxIds.Length > 0);
         if (step is null)
             return snap.Preview.Status == ActionPreviewStatus.Completed
                 ? new ConfirmResult(ConfirmOutcome.Landed, "The transaction is confirmed on chain.", snap.Steps.SelectMany(s => s.TxIds).ToArray())
                 : throw new PreviewException(PreviewError.InvalidState, "The preview has no submitted step to reconcile.");
         return await TrackAsync(session, snap.Preview, step, step.TxIds, false, ct);
+    }
+
+    /// <summary>
+    /// How long after a step's own expiry an unfinished confirm of it is given up. A confirm starts at least 600 seconds before the expiry and an
+    /// approval is used only before it, so by then the request that worked on the step is long gone (each of its outgoing calls is cut after 30 seconds).
+    /// </summary>
+    public static readonly TimeSpan LapsedAfter = TimeSpan.FromMinutes(5);
+
+    private static ConfirmResult LapsedResult() =>
+        new(ConfirmOutcome.Failed, "The preview expired. Nothing was submitted; it must be rebuilt.", [], ErrorCode: "preview_expired");
+
+    /// <summary>
+    /// A confirm that was never finished (the process stopped between the confirm and the submission): "submitted" is stored before anything is
+    /// broadcast, so a signing step that is past its expiry without it cannot land. It is ended here, conditionally, and a submission is conditional on
+    /// the same row, as is every other change this service makes to a step's status: a request that is running after all can then neither submit it nor bring it back. Not for a limits step, whose change may have been applied.
+    /// </summary>
+    private async Task<bool> EndLapsedAsync(ChatSession session, ActionPreview preview, ActionStep step)
+    {
+        if (step.Kind != ActionStepKind.Sign || clock.GetUtcNow() < step.ExpiresAt + LapsedAfter) return false;
+        if (!await TryMoveStepAsync(preview, step, step.Status, StepStatus.Expired, ActionPreviewStatus.Expired)) return false;
+        await RevokeCapAsync(step);
+        await RecordAsync(session, "confirm_aborted", new JsonObject
+        {
+            ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = "preview_expired",
+        }, CancellationToken.None);
+        return true;
+    }
+
+    /// <summary>What is stored on a step that is not waiting for the chain. It changes nothing, except that an unfinished confirm past its expiry is ended.</summary>
+    private async Task<ConfirmResult> StateOfStepAsync(ChatSession session, ActionPreview preview, ActionStep step, CancellationToken ct)
+    {
+        var request = await db.ConsentRequests.AsNoTracking().Where(c => c.StepId == step.Id)
+            .OrderByDescending(c => c.Status == Biatec.Chat.Core.Data.ConsentStatus.Pending).ThenByDescending(c => c.ExpiresAt).FirstOrDefaultAsync(ct);
+        var unfinished = step.Status == StepStatus.Signed || (step.Status == StepStatus.Pending && preview.Status == ActionPreviewStatus.Confirmed)
+            || (step.Status == StepStatus.AwaitingConsent && request is not { Status: Biatec.Chat.Core.Data.ConsentStatus.Pending });
+        if (unfinished && await EndLapsedAsync(session, preview, step)) return LapsedResult();
+        return step.Status switch
+        {
+            StepStatus.Pending when preview.Status == ActionPreviewStatus.Proposed =>
+                new ConfirmResult(ConfirmOutcome.AwaitingConfirmation, "The action still waits for your confirmation. Nothing was submitted.", []),
+            // Lost with the answer to the confirm: the phone is asking, and without this the user never sees the binding code.
+            StepStatus.AwaitingConsent when request is { Status: Biatec.Chat.Core.Data.ConsentStatus.Pending } =>
+                new ConfirmResult(ConfirmOutcome.ConsentPending, "Waiting for approval on your phone.", [], Consent: new Contracts.ConsentStatus
+                {
+                    PreviewId = preview.Id.ToString(), StepId = step.Id.ToString(), State = ConsentState.Pending,
+                    BindingCode = request.BindingCode, ExpiresAt = request.ExpiresAt,
+                }),
+            StepStatus.Expired when request is null => LapsedResult(),
+            _ => StoredOutcome(preview, step, request?.Status ?? Biatec.Chat.Core.Data.ConsentStatus.Cancelled),
+        } ?? new ConfirmResult(ConfirmOutcome.InProgress, "The action is still being worked on, so its outcome is not known yet. Check again shortly.", []);
     }
 
     /// <summary>
@@ -628,7 +700,7 @@ public sealed class ConfirmService(
 
         async Task<ConfirmResult> RefuseAsync(StepStatus stepTo, ActionPreviewStatus previewTo, string evidenceKind, ConfirmResult refusal, string? reason = null)
         {
-            if (!await TryEndStepAsync(preview, step, StepStatus.AwaitingConsent, stepTo, previewTo)) throw NoLongerAwaitingConsent();
+            if (!await TryMoveStepAsync(preview, step, StepStatus.AwaitingConsent, stepTo, previewTo)) throw NoLongerAwaitingConsent();
             await RecordAsync(session, evidenceKind, new JsonObject
             {
                 ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = reason ?? refusal.ErrorCode,
@@ -641,7 +713,8 @@ public sealed class ConfirmService(
             .Where(s => s.Id == step.Id && s.Status == StepStatus.AwaitingConsent)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Signed), CancellationToken.None);
         if (claimed == 0) throw NoLongerAwaitingConsent();
-        step.Status = StepStatus.Signed;
+        // Already persisted: not left dirty, or the next save on this context (evidence) would write it over whatever another request made of the step meanwhile.
+        AlreadyPersisted(db.Entry(step).Property(s => s.Status), StepStatus.Signed);
 
         try
         {
@@ -667,8 +740,7 @@ public sealed class ConfirmService(
                     return await SubmitAsync(tenant, session, preview, step, group, signed, mcpScopes, ct);
                 case WalletSignOutcome.Unavailable u:
                     // The consent token is not kept: the user confirms again, which asks for fresh consent.
-                    step.Status = StepStatus.Pending;
-                    preview.Status = ActionPreviewStatus.Confirmed;
+                    if (!await TryMoveStepAsync(preview, step, StepStatus.Signed, StepStatus.Pending, ActionPreviewStatus.Proposed)) return await MovedOnAsync(preview, step);
                     return await OutageAsync(session, preview, step, u.Reason, ct);
                 case WalletSignOutcome.Rejected { Error: WalletSigningClient.ConsentNotUsableError } when await TryNewConsentRoundAsync(session, preview, step, origin, remaining, ct) is { } again:
                     return again;
@@ -689,7 +761,7 @@ public sealed class ConfirmService(
         {
             // The approval is used up. If nothing was submitted yet the claimed step must not stay Signed: end it like an expired
             // consent, so the preview is rebuilt (the same outcome EndConsentAsync gave when the step was still AwaitingConsent).
-            if (!await TryEndStepAsync(preview, step, StepStatus.Signed, StepStatus.Expired, ActionPreviewStatus.Expired))
+            if (!await TryMoveStepAsync(preview, step, StepStatus.Signed, StepStatus.Expired, ActionPreviewStatus.Expired))
                 throw; // already submitted or otherwise moved on: leave it to Reconcile
             log.LogError("Resuming after consent failed: {ErrorType}", ex.GetType().Name);
             await RecordAsync(session, "consent_expired", new JsonObject
@@ -719,10 +791,6 @@ public sealed class ConfirmService(
             RequireConsent: true, MaxConsentSeconds: remaining, Origin: origin), ct);
         await RecordExtraAsync(session, EvidenceKinds.SigningOutcome, SigningOutcomePayload(preview.Id, step, outcome), CancellationToken.None);
         if (outcome is not WalletSignOutcome.StepUp s) return null; // anything else (even a signature without a challenge) is not taken
-        // The claim (Signed) was made in SQL while the tracked row still remembers AwaitingConsent: hand the row back explicitly, the same way it was claimed.
-        var reopened = await db.ActionSteps.Where(x => x.Id == step.Id && x.Status == StepStatus.Signed)
-            .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, StepStatus.AwaitingConsent), CancellationToken.None);
-        if (reopened == 0) return null;
         return await ConsentPendingAsync(session, preview, step, s, origin, "The first approval could not be used, so a new one is needed.");
     }
 
@@ -738,7 +806,7 @@ public sealed class ConfirmService(
         var snap = await previews.GetAsync(session.ConversationId, previewId, session.AbsoluteExpiresAt, ct);
         var step = snap.Steps.FirstOrDefault(s => s.Status == StepStatus.AwaitingConsent)
             ?? throw new PreviewException(PreviewError.InvalidState, "The preview has no step awaiting consent.");
-        if (!await TryEndStepAsync(snap.Preview, step, StepStatus.AwaitingConsent, denied ? StepStatus.Cancelled : StepStatus.Expired,
+        if (!await TryMoveStepAsync(snap.Preview, step, StepStatus.AwaitingConsent, denied ? StepStatus.Cancelled : StepStatus.Expired,
                 denied ? ActionPreviewStatus.Cancelled : ActionPreviewStatus.Expired, claim))
             throw NoLongerAwaitingConsent();
         await RecordAsync(session, denied ? "consent_denied" : "consent_expired", new JsonObject
@@ -761,11 +829,14 @@ public sealed class ConfirmService(
     private static PreviewException NoLongerAwaitingConsent() => new(PreviewError.InvalidState, "The action was cancelled or is no longer awaiting consent.");
 
     /// <summary>
-    /// Ends a step and its preview only if the step is still in <paramref name="from"/> in the database, whatever this context loaded earlier. False
-    /// means someone else moved it first, and then nothing is changed. The one way a step is ended while another request may be working on it.
+    /// Moves a step and its preview on (to its end, or to submitted) only if the step is still in <paramref name="from"/> in the database, whatever this
+    /// context loaded earlier. False means someone else moved it first, and then nothing is changed. The one way a step is moved while another request
+    /// may be working on it.
     /// </summary>
-    /// <param name="neverBroadcast">The group was refused before it was broadcast: the transaction ids stored in advance are removed, they will never exist.</param>
-    private async Task<bool> TryEndStepAsync(ActionPreview preview, ActionStep step, StepStatus from, StepStatus stepTo, ActionPreviewStatus previewTo, ConsentClaim? claim = null, bool neverBroadcast = false)
+    /// <param name="evenIfProposed">The preview may not have been confirmed yet: a step refused before that must not leave its preview on offer.</param>
+    /// <param name="opens">A consent request to store with the step, in the same transaction.</param>
+    /// <param name="txIds">The step's transaction ids from now on; empty when the group was refused before it was broadcast, so the ids stored in advance will never exist. Null leaves them.</param>
+    private async Task<bool> TryMoveStepAsync(ActionPreview preview, ActionStep step, StepStatus from, StepStatus stepTo, ActionPreviewStatus previewTo, ConsentClaim? claim = null, string[]? txIds = null, ConsentRequest? opens = null, bool evenIfProposed = false)
     {
         await using (var tx = await db.Database.BeginTransactionAsync(CancellationToken.None))
         {
@@ -775,23 +846,32 @@ public sealed class ConfirmService(
                     .ExecuteUpdateAsync(u =>
                     {
                         u.SetProperty(s => s.Status, stepTo);
-                        if (neverBroadcast) u.SetProperty(s => s.TxIds, Array.Empty<string>());
+                        if (txIds is not null) u.SetProperty(s => s.TxIds, txIds);
                     }, CancellationToken.None) == 0) return false; // the claim is rolled back with it
-            await db.ActionPreviews.Where(p => p.Id == preview.Id && (p.Status == ActionPreviewStatus.Confirmed || p.Status == ActionPreviewStatus.InProgress))
+            await db.ActionPreviews.Where(p => p.Id == preview.Id && (p.Status == ActionPreviewStatus.Confirmed || p.Status == ActionPreviewStatus.InProgress
+                    || (evenIfProposed && p.Status == ActionPreviewStatus.Proposed)))
                 .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, previewTo), CancellationToken.None);
+            if (opens is not null)
+            {
+                db.ConsentRequests.Add(opens);
+                try { await db.SaveChangesAsync(CancellationToken.None); }
+                catch { db.Entry(opens).State = EntityState.Detached; throw; }
+            }
             await tx.CommitAsync(CancellationToken.None);
         }
         // Already persisted: the tracked copies follow without becoming dirty, so a later save on this context (evidence) cannot write them again.
-        var s = db.Entry(step).Property(x => x.Status);
-        s.CurrentValue = stepTo; s.OriginalValue = stepTo;
-        if (neverBroadcast)
-        {
-            var ids = db.Entry(step).Property(x => x.TxIds);
-            ids.CurrentValue = []; ids.OriginalValue = [];
-        }
-        var p = db.Entry(preview).Property(x => x.Status);
-        p.CurrentValue = previewTo; p.OriginalValue = previewTo;
+        AlreadyPersisted(db.Entry(step).Property(x => x.Status), stepTo);
+        if (txIds is not null) AlreadyPersisted(db.Entry(step).Property(x => x.TxIds), txIds);
+        AlreadyPersisted(db.Entry(preview).Property(x => x.Status), previewTo);
         return true;
+    }
+
+    /// <summary>The tracked copy follows a change made in SQL. Equal current and original values alone leave the property marked as modified, and it would be written again.</summary>
+    private static void AlreadyPersisted<TEntity, T>(Microsoft.EntityFrameworkCore.ChangeTracking.PropertyEntry<TEntity, T> property, T value) where TEntity : class
+    {
+        property.CurrentValue = value;
+        property.OriginalValue = value;
+        property.IsModified = false;
     }
 
     /// <summary>
@@ -825,11 +905,14 @@ public sealed class ConfirmService(
         {
             case TxConfirmationState.Expired:
                 // Not on chain and past LastValid: it can never land, so the preview ends here and can be rebuilt.
-                if (!await TryEndStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed)) return await SettledElsewhereAsync(preview, step, txIds);
+                if (!await TryMoveStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed)) return await SettledElsewhereAsync(preview, step, txIds);
                 await RevokeCapAsync(step);
                 await RecordAsync(session, "submission_failed", new JsonObject { ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = "expired" }, ct);
                 return new ConfirmResult(ConfirmOutcome.Failed, "The transaction did not land before it expired. Nothing moved; the preview must be rebuilt.", txIds, ErrorCode: "expired");
             case TxConfirmationState.Confirmed:
+                // The confirm and a reconcile often follow the same step at the same time: the receipt is recorded once.
+                if (await db.ActionSteps.AsNoTracking().AnyAsync(s => s.Id == step.Id && s.Status == StepStatus.Confirmed, ct))
+                    return await SettledElsewhereAsync(preview, step, txIds);
                 await previews.MarkStepLandedAsync(session.ConversationId, preview.Id, step.Seq, txIds, IsFinalStep(preview, step), ct);
                 await NotifyLandedAsync(session, preview, step, tracked);
                 await RecordAsync(session, "action_receipt", new JsonObject
@@ -840,7 +923,7 @@ public sealed class ConfirmService(
                 }, ct);
                 return new ConfirmResult(ConfirmOutcome.Landed, "The transaction is confirmed on chain.", txIds);
             case TxConfirmationState.Rejected:
-                if (!await TryEndStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed)) return await SettledElsewhereAsync(preview, step, txIds);
+                if (!await TryMoveStepAsync(preview, step, StepStatus.Submitted, StepStatus.Failed, ActionPreviewStatus.Failed)) return await SettledElsewhereAsync(preview, step, txIds);
                 await RevokeCapAsync(step);
                 await RecordAsync(session, "submission_failed", new JsonObject { ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = "network_rejected" }, ct);
                 return new ConfirmResult(ConfirmOutcome.Failed, "The network rejected the transaction.", txIds, ErrorCode: "network_rejected");
@@ -849,6 +932,14 @@ public sealed class ConfirmService(
                     unknownSubmit ? "The submission could not be confirmed either way; the transaction may still land. Check again shortly."
                                   : "The transaction was submitted and is waiting to be confirmed.", txIds);
         }
+    }
+
+    /// <summary>What to report when another request moved the step on while this one was working on it. This one has then submitted nothing and changed nothing.</summary>
+    private async Task<ConfirmResult> MovedOnAsync(ActionPreview preview, ActionStep step)
+    {
+        var now = await db.ActionSteps.AsNoTracking().SingleAsync(s => s.Id == step.Id, CancellationToken.None);
+        return now.Status is StepStatus.Submitted or StepStatus.Confirmed or StepStatus.Cancelled or StepStatus.Failed
+            ? StoredOutcome(preview, now, Biatec.Chat.Core.Data.ConsentStatus.Approved)! : LapsedResult();
     }
 
     /// <summary>Another request followed the same step and settled it first (it may have seen it land): its outcome stands and is what is reported.</summary>
@@ -910,16 +1001,15 @@ public sealed class ConfirmService(
     private async Task<ConfirmResult> ConsentPendingAsync(ChatSession session, ActionPreview preview, ActionStep step, WalletSignOutcome.StepUp s, string origin, string? capNote = null)
     {
         var expires = clock.GetUtcNow().AddSeconds(s.ExpiresInSeconds);
-        step.Status = StepStatus.AwaitingConsent;
-        db.ConsentRequests.Add(new ConsentRequest
+        // The phone is already asked: storing and recording that does not depend on the caller still being there. An abort in between would be taken
+        // for a failed confirm or resume, and the step would end while its request stays open on the phone.
+        var opened = await TryMoveStepAsync(preview, step, step.Status, StepStatus.AwaitingConsent, ActionPreviewStatus.Confirmed, opens: new ConsentRequest
         {
             Id = Guid.NewGuid(), StepId = step.Id, SubjectHash = step.SubjectHash, AuthReqId = s.AuthReqId,
             BindingCode = s.BindingCode, ExpiresAt = expires, Status = Biatec.Chat.Core.Data.ConsentStatus.Pending, Origin = origin,
             PollIntervalSeconds = Math.Clamp(s.IntervalSeconds, 1, 30),
         });
-        // The phone is already asked: storing and recording that does not depend on the caller still being there. An abort in between would be taken
-        // for a failed confirm or resume, and the step would end while its request stays open on the phone.
-        await db.SaveChangesAsync(CancellationToken.None);
+        if (!opened) return await MovedOnAsync(preview, step); // given up meanwhile: an approval of this request is never redeemed
         await RecordAsync(session, "consent_requested", new JsonObject
         {
             ["previewId"] = preview.Id.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash,
@@ -950,15 +1040,17 @@ public sealed class ConfirmService(
     private async Task RevertAsync(ActionPreview preview, CancellationToken ct)
     {
         if (preview.Status != ActionPreviewStatus.Confirmed) return;
-        preview.Status = ActionPreviewStatus.Proposed;
-        await db.SaveChangesAsync(ct);
+        // Only a preview that is still confirmed: one that was ended meanwhile stays ended.
+        await db.ActionPreviews.Where(p => p.Id == preview.Id && p.Status == ActionPreviewStatus.Confirmed)
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.Proposed), ct);
+        AlreadyPersisted(db.Entry(preview).Property(p => p.Status), ActionPreviewStatus.Proposed);
     }
 
+    /// <summary>A refusal ends the step. One that another request moved on meanwhile stays as it is; the refusal is still the answer, since nothing was submitted here.</summary>
     private async Task FailAsync(ActionPreview preview, ActionStep step, CancellationToken ct)
     {
-        step.Status = StepStatus.Failed;
-        preview.Status = ActionPreviewStatus.Failed;
-        await db.SaveChangesAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        await TryMoveStepAsync(preview, step, step.Status, StepStatus.Failed, ActionPreviewStatus.Failed, evenIfProposed: true);
     }
 
     /// <summary>Evidence must never turn an already-signed action into an error; a failed append is logged by type only.</summary>

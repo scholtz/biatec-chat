@@ -303,6 +303,7 @@ onBeforeUnmount(() => {
         @sign-in="chat.signIn({ scope: $event })"
         @confirm-preview="chat.confirmPreview($event)"
         @cancel-preview="chat.cancelPreview($event)"
+        @check-preview="chat.checkPreview($event)"
         @authorize-preview="(id, scope) => chat.authorizePreview(id, scope)"
       />
       <template #banner>

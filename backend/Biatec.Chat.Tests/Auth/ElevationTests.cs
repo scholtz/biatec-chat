@@ -270,7 +270,7 @@ public sealed class ElevationTests : IAsyncLifetime
         Assert.All(_oidc.TokenRequests, r => Assert.Equal(MockOidc.Resource, r["resource"]));
         var body = await cb.Content.ReadAsStringAsync();
         Assert.DoesNotContain("TOKEN-SECRET", body);
-        Assert.DoesNotContain("eyJ", body);
+        JwtLeak.AssertNone(body);
     }
 
     [Fact]

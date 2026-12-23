@@ -121,7 +121,7 @@ public sealed class MockOidc : HttpMessageHandler
         }
     }
 
-    private string IdToken(string nonce)
+    internal string IdToken(string nonce)
     {
         var now = Now.UtcDateTime;
         var d = new SecurityTokenDescriptor

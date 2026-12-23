@@ -403,8 +403,9 @@ public sealed class SessionProfileTests : IAsyncLifetime
         var reads = _vault.Reads;
         for (var i = 0; i < 3; i++) await GetAsync("/session", cookie);
         Assert.Equal(reads, _vault.Reads); // polls are served from the cached profile: no vault read
-        foreach (var secret in new[] { "eyJ", "ACCESS-TOKEN-SECRET", "REFRESH-TOKEN-SECRET" })
+        foreach (var secret in new[] { "ACCESS-TOKEN-SECRET", "REFRESH-TOKEN-SECRET" })
             Assert.DoesNotContain(secret, body);
+        Auth.JwtLeak.AssertNone(body);
     }
 
     [Fact]

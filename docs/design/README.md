@@ -55,10 +55,12 @@ The design's fixed status set, mapped onto `ActionPreviewStatus` and `ConsentSta
 | Design state (glyph) | Protocol state | Label shown |
 | --- | --- | --- |
 | ◷ Awaiting approval (warning, dashed) | `AwaitingConfirmation` | Awaiting your confirmation |
+| none, plain text | `AwaitingConfirmation` step without a `groupHash`: planned, built after the previous step has landed | Not prepared yet |
 | ◷ Awaiting approval (warning, dashed) | `AwaitingScope` | Needs signing permission |
 | ◷ Awaiting approval (warning, dashed) | `AwaitingApproval` | Waiting for approval on your phone |
 | ⛉ Approved (brand, solid) | `Signing` | Approved · signing |
 | ◌ Pending execution (info, solid) | `Submitted` | Submitted · waiting for confirmation |
+| ? Outcome not known (warning, solid) | none: the widget lost track of a confirmed action and asks the backend | Outcome not known |
 | ✓ Completed (success, solid) | `Completed` | Completed |
 | ✕ Rejected (neutral, solid) | consent `Denied` | Rejected on your phone |
 | ! Failed (danger, solid) | `Failed` | Failed, with the reason the backend reports |
