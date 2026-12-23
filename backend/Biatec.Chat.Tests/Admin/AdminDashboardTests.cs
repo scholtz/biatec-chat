@@ -283,8 +283,9 @@ public sealed class AdminDashboardTests : IAsyncLifetime
         // Nothing of the OIDC response survives: no vault entry, and the browser saw neither a token nor the code.
         Assert.Empty(_vault.Items);
         var everything = string.Join("\n", cb.Headers.Select(h => h.Key + ": " + string.Join(",", h.Value)));
-        foreach (var secret in new[] { _oidc.AccessToken, _oidc.RefreshToken, "eyJ", MockOidc.ClientSecret })
+        foreach (var secret in new[] { _oidc.AccessToken, _oidc.RefreshToken, MockOidc.ClientSecret })
             Assert.DoesNotContain(secret, everything);
+        Auth.JwtLeak.AssertNone(everything);
         Assert.DoesNotContain(_oidc.AccessToken, string.Concat(_sessions.Items.Values.Select(System.Text.Encoding.UTF8.GetString)));
 
         var me = await SendAsync(f, HttpMethod.Get, "/admin/api/me", CookieHeader(set));
