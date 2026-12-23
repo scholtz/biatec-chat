@@ -1205,9 +1205,19 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
 
     // The answer "nothing was submitted" holds even against a request that is still running after all.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AStepGivenUpAsExpiredWhileItIsBeingSigned_IsNeverSubmitted(bool afterPhoneApproval)
+    [InlineData(false, "signed")]
+    [InlineData(true, "signed")]
+    [InlineData(false, "step_up")]
+    [InlineData(true, "step_up")]
+    [InlineData(true, "new_round")]
+    [InlineData(false, "unavailable")]
+    [InlineData(true, "unavailable")]
+    [InlineData(false, "rejected")]
+    [InlineData(true, "rejected")]
+    [InlineData(false, "invalid_token")]
+    [InlineData(false, "throws")]
+    [InlineData(true, "throws")]
+    public async Task AStepGivenUpAsExpiredWhileItIsBeingSigned_IsNeverSubmitted_WhateverBiatecOidcAnswers(bool afterPhoneApproval, string answer)
     {
         var b = await BuildPreviewAsync();
         if (afterPhoneApproval)
@@ -1221,17 +1231,36 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
             _clock.Now = _clock.Now.AddHours(1);
             using (var other = NewContext())
                 Assert.Equal("preview_expired", NewService(other).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash).GetAwaiter().GetResult().ErrorCode);
-            signing.Override = null;
-            return signing.SignAsync("x", request).GetAwaiter().GetResult();
+            signing.Override = answer == "new_round" ? _ => new WalletSignOutcome.StepUp("ar_round2", "1111", 300, 2) : null;
+            return answer switch
+            {
+                "signed" => signing.SignAsync("x", request).GetAwaiter().GetResult(),
+                "step_up" => new WalletSignOutcome.StepUp("ar_again", "1111", 300, 2),
+                "new_round" => new WalletSignOutcome.Rejected(403, WalletSigningClient.ConsentNotUsableError),
+                "unavailable" => new WalletSignOutcome.Unavailable("down"),
+                "throws" => throw new InvalidOperationException("boom"),
+                _ => new WalletSignOutcome.Rejected(403, answer),
+            };
         };
 
         await using var db = NewContext();
         var svc = NewService(db, signing, recorder: new SavingRecorder(db));
-        var r = afterPhoneApproval
-            ? await svc.ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)
-            : await svc.ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None);
+        Task<ConfirmResult> RunAsync() => afterPhoneApproval
+            ? svc.ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)
+            : svc.ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None);
+        if (answer == "throws") await Assert.ThrowsAsync<InvalidOperationException>(RunAsync);
+        else
+        {
+            var r = await RunAsync();
+            Assert.DoesNotContain(r.Outcome, new[] { ConfirmOutcome.Landed, ConfirmOutcome.Submitted, ConfirmOutcome.ConsentPending });
+            if (answer is "signed" or "new_round") Assert.Equal("preview_expired", r.ErrorCode);
+        }
+        await db.SaveChangesAsync(); // nothing stale is left on the context either
 
-        Assert.Equal((ConfirmOutcome.Failed, "preview_expired"), (r.Outcome, r.ErrorCode));
+        // Neither a second confirm nor a second approval brings the step back.
+        await using var later = NewContext();
+        await Assert.ThrowsAsync<PreviewException>(() => NewService(later).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None));
+        await Assert.ThrowsAsync<PreviewException>(() => NewService(later).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None));
         Assert.Empty(_mcp.Submits);
         var (preview, step) = await LoadAsync(b.PreviewId);
         Assert.Equal((StepStatus.Expired, ActionPreviewStatus.Expired), (step.Status, preview.Status));
