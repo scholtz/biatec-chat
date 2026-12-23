@@ -11,6 +11,10 @@
 # Every path checks npm first, and the publish job checks again right before `npm publish` (and treats npm's "cannot
 # publish over a previously published version" as already published), so a version is never published twice; the tag
 # this workflow creates doesn't start a workflow (pushed with GITHUB_TOKEN), and would be skipped if it did.
+# Nothing is tagged or released until npm serves the version with exactly the bytes this run packed (release job). A run
+# that published but did not tag is finished by re-running it, by the tag or by a manual run; it never publishes again.
+# Steps run with `bash -e` WITHOUT pipefail: a pipe reports only its last command. Don't pipe a command whose failure
+# matters; send its output to a file or a variable (BCHAT-089).
 # Only a version greater than the highest published release (semver) is published; a lower or equal one fails the
 # check, so a revert can never become `latest`. Prereleases (x.y.z-<id>…) go to the npm dist-tag <id> (`next` if <id>
 # isn't a word), never `latest`, and get a GitHub prerelease.
@@ -92,6 +96,8 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           BASE_REF: ${{ github.base_ref }}
           DRY_RUN: ${{ inputs.dry_run }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           pkg_json=packages/chat-widget/package.json
           version="$(node -p "require('./$pkg_json').version")"
@@ -175,8 +181,20 @@ jobs:
             echo "dist_tag=$dist_tag"
           } >> "$GITHUB_OUTPUT"
 
+          # Published but not released: an earlier run stopped between the publish and the GitHub release (made last). An explicit
+          # run, or a re-run of the push that bumped the version, goes through the jobs again: publish skips, and release
+          # tags only if npm has exactly what this commit packs. Other pushes never do.
+          # An unreadable release counts as missing: the release job keeps what exists.
+          unreleased=false
+          if [ "$on_npm" = "true" ] && { [ "$mode" = "explicit" ] || { [ "$mode" = "auto" ] && [ "$changed" = "true" ] && [ "${RUN_ATTEMPT:-1}" -gt 1 ]; }; } &&
+             ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            unreleased=true
+          fi
+
           level=notice
-          if [ "$on_npm" = "true" ]; then
+          if [ "$unreleased" = "true" ]; then
+            candidate=true; reason="$PACKAGE@$version is already on npm but has no GitHub release $tag; finishing that release without publishing again."
+          elif [ "$on_npm" = "true" ]; then
             candidate=false; reason="$PACKAGE@$version is already on npm; nothing to publish."
           elif [ "$changed" = "false" ]; then
             candidate=false
@@ -261,7 +279,8 @@ jobs:
         run: |
           mkdir -p ../../artifacts
           pnpm pack --pack-destination ../../artifacts
-          tar -tzf ../../artifacts/*.tgz | sort
+          tar -tzf ../../artifacts/*.tgz > "$RUNNER_TEMP/files.txt"
+          sort "$RUNNER_TEMP/files.txt"
       # npm rejects a dry run of a version it already has, so it runs only for a version not yet on npm.
       - name: Dry run
         if: needs.check.outputs.on_npm != 'true'
@@ -330,7 +349,9 @@ jobs:
           DIST_TAG: ${{ needs.check.outputs.dist_tag }}
         run: |
           # Another run (a tag and a merge for the same version) may have published it since the check job.
-          if npm view "$PACKAGE@$VERSION" version 2>/dev/null | grep -qxF "$VERSION"; then
+          # (A failing or late npm view only means that npm publish is tried and refused as a duplicate.)
+          on_npm="$(npm view "$PACKAGE@$VERSION" version 2>/dev/null)" || on_npm=""
+          if [ "$on_npm" = "$VERSION" ]; then
             echo "::notice::$PACKAGE@$VERSION is already on npm (published by another run); not publishing again."
             exit 0
           fi
@@ -340,7 +361,11 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/npm-publish.log"
-          if npm publish ./artifacts/*.tgz --provenance --access public --tag "$DIST_TAG" 2>&1 | tee "$log"; then
+          # No pipe to tee here: the condition would be tee's status, and a failed publish would look like a release (BCHAT-089).
+          rc=0
+          npm publish ./artifacts/*.tgz --provenance --access public --tag "$DIST_TAG" > "$log" 2>&1 || rc=$?
+          cat "$log"
+          if [ "$rc" -eq 0 ]; then
             echo "Published $PACKAGE@$VERSION (dist-tag $DIST_TAG)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -352,7 +377,8 @@ jobs:
           echo "::error::npm publish of $PACKAGE@$VERSION failed. If the log shows ENEEDAUTH, E401, E403 or E404, npm auth is not set up: configure the trusted publisher (repo scholtz/biatec-chat, workflow publish-widget.yml, environment npm) or set the NPM_TOKEN secret of environment npm, see packages/chat-widget/README.md (\"Publishing\"), then re-run."
           exit 1
 
-  # Tag and GitHub release for the published version. Idempotent: an existing tag or release is kept.
+  # Tag and GitHub release for the published version. Runs only after a successful publish job. Idempotent: an existing
+  # tag or release is kept.
   release:
     needs: [check, publish]
     runs-on: ubuntu-latest
@@ -367,6 +393,32 @@ jobs:
         with:
           name: chat-widget-tarball
           path: artifacts
+      # The gate before anything is tagged. npm's integrity is the sha512 of the published tarball, so one comparison shows that the version
+      # is on npm and that it is this run's build, also when another run published it. A new version can take minutes to appear.
+      - name: Confirm the version on npm
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          attempts="${CONFIRM_ATTEMPTS:-40}"
+          hash="$(openssl dgst -sha512 -binary artifacts/*.tgz | openssl base64 -A)"
+          [ -n "$hash" ] || { echo "::error::Could not hash the packed tarball."; exit 1; }
+          err="$RUNNER_TEMP/npm-confirm.txt"
+          for ((i = 1; i <= attempts; i++)); do
+            actual="$(npm view "$PACKAGE@$VERSION" dist.integrity --registry=https://registry.npmjs.org 2>"$err")" || actual=""
+            if [ "$actual" = "sha512-$hash" ]; then
+              echo "npm serves $PACKAGE@$VERSION with the integrity of this run's tarball ($actual)."
+              exit 0
+            fi
+            if [ -n "$actual" ]; then
+              echo "::error::$PACKAGE@$VERSION on npm is not what this commit packs (npm: $actual, this run: sha512-$hash). It was published from other contents, so nothing is tagged or released here. Release the commit it was published from, or bump the version."
+              exit 1
+            fi
+            echo "$PACKAGE@$VERSION is not visible on npm yet (attempt $i of $attempts)."
+            if [ "$i" -lt "$attempts" ]; then sleep "${CONFIRM_DELAY:-15}"; fi
+          done
+          cat "$err"
+          echo "::error::$PACKAGE@$VERSION is not visible on npm, so nothing is tagged or released. Check https://www.npmjs.com/package/$PACKAGE?activeTab=versions; once the version is there, re-run the failed jobs."
+          exit 1
       - name: Tag and GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -389,17 +441,25 @@ jobs:
           printf '\nSubresource Integrity of `dist/standalone/biatec-chat.standalone.iife.js`: `sha384-%s`\n' "$sri" >> notes.md
           echo "SRI sha384-$sri" >> "$GITHUB_STEP_SUMMARY"
 
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+          # Another run for the same version may create the tag or the release between the look and the create: a failed create
+          # is accepted only if the tag or release exists afterwards.
+          tag_exists() { gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; }
+          release_exists() { gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; }
+          if tag_exists; then
             echo "::notice::Tag $tag already exists; keeping it."
-          else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" --silent
+          elif gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$SHA" --silent; then
             echo "Created tag $tag at $SHA"
+          elif tag_exists; then
+            echo "::notice::Tag $tag was created by another run in the meantime; keeping it."
+          else
+            echo "::error::Could not create tag $tag."
+            exit 1
           fi
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if release_exists; then
             echo "::notice::GitHub release $tag already exists; keeping it."
             # An older release made before the hash was listed gets it added; its other notes stay as they are.
-            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body -q .body | grep -q "Subresource Integrity"; then
-              gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body -q .body > existing-notes.md
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body -q .body > existing-notes.md
+            if ! grep -q "Subresource Integrity" existing-notes.md; then
               printf '\nSubresource Integrity of `dist/standalone/biatec-chat.standalone.iife.js`: `sha384-%s`\n' "$sri" >> existing-notes.md
               gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file existing-notes.md
             fi
@@ -407,6 +467,7 @@ jobs:
             pre=()
             if [ "$PRERELEASE" = "true" ]; then pre=(--prerelease --latest=false); fi
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag "${pre[@]}" \
-              --title "$PACKAGE $VERSION" --notes-file notes.md
+              --title "$PACKAGE $VERSION" --notes-file notes.md || release_exists ||
+              { echo "::error::Could not create the GitHub release $tag."; exit 1; }
           fi
           echo "Tagged $tag and released $PACKAGE $VERSION" >> "$GITHUB_STEP_SUMMARY"
