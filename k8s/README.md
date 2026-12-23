@@ -70,9 +70,11 @@ another port. It cannot see where a host name points: an algod with a private ad
   hosts above needs an egress proxy or a plugin with DNS-aware policies, which is a change of the cluster.
 - The backend's port 443 includes private addresses: Biatec OIDC and MCP can be served by the same cluster, and then the connection ends at the
   ingress controller's pod or node. If they never are, use the same address ranges as for the builders.
+- The sidecar may reach port 443 of every public address. If the nodes of this cluster have public addresses, that includes them, and an ingress
+  controller that listens there; the sidecar could then call the backend through its public host, like anybody on the internet.
 - The sidecar has no rate limit of its own; only the backend can reach it, and it needs the shared secret.
 
-**Before the first deploy with these policies**, look at two things that the rules assume. Either differing would cut the backend off:
+**Before the first deploy with these policies** (for stage: before renewing an expired `KUBE_CONFIG`, because the next deploy then goes through), look at two things that the rules assume. Either differing would cut the backend off:
 
 ```
 # the cluster's DNS pods listen on 53 (not on 5353 or the like)
