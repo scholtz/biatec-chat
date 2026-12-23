@@ -127,8 +127,8 @@ For maintainers of [scholtz/biatec-chat](https://github.com/scholtz/biatec-chat)
    (build, typecheck, test, pack, list the tarball's files, `npm publish --dry-run`; the last step is skipped with a
    notice when the version is already on npm, which npm would reject, as in every PR that doesn't bump the version);
    for a PR into `main` its notice says whether merging would publish.
-2. Merge the PR. The push to `main` publishes the new version to npm (with provenance, in the `npm` environment), then
-   creates the tag **`chat-widget-v<version>`** on the merged commit and a GitHub release whose text is that version's
+2. Merge the PR. The push to `main` publishes the new version to npm (with provenance, in the `npm` environment), waits
+   (up to about 10 minutes) until npm serves exactly the tarball it packed, then creates the tag **`chat-widget-v<version>`** on the merged commit and a GitHub release whose text is that version's
    CHANGELOG section. Nothing else to do.
 
 **The version must be greater than the highest published release** (semver, prereleases not counted). A lower or
@@ -148,13 +148,23 @@ path checks npm before publishing, and the publish job checks again right before
 over the previously published version" also counts as already published), so no version is published twice, even
 when a tag and a merge for the same version run at once: the tag the workflow creates is skipped (and, pushed with
 `GITHUB_TOKEN`, it does not even start a workflow), and so is a tag or manual run for a published version. npm never
-accepts the same version twice, so a fix needs a new version. A run that failed before publishing (for example
-because auth is not set up yet) can be re-run; if only the tag and release failed, re-run the failed jobs (an existing
-tag or release is kept).
+accepts the same version twice, so a fix needs a new version.
+
+**When a run fails.** A failed `npm publish` fails the run, and no tag or GitHub release is made for a version that is
+not on npm.
+
+- Failed before publishing (for example because auth is not set up yet): re-run it.
+- Published, but the tag or release is missing (npm took too long to show the version, or GitHub failed): re-run the
+  failed jobs. Re-running all jobs, or a tag or manual run (below), finishes the release too. The version is not
+  published again, and an existing tag or release is kept.
+- "differs from the tarball this run packed": npm has this version with other contents, so nothing is tagged. If an
+  earlier run published it, re-run that run's failed jobs (they reuse its tarball). Otherwise run the workflow from the
+  commit it was published from, or bump the version.
 
 ### Other ways to publish
 
-Both only for a commit on `main`, both skip a version that is already on npm, and both follow the same version and
+Both only for a commit on `main`, both skip a version that is already on npm and has its GitHub release (one without a
+release gets its tag and release, not a second publish), and both follow the same version and
 prerelease rules as above:
 
 - **Tag:** push `chat-widget-v<version>`, exactly the version in `package.json`, pointing at a commit `main` contains:
@@ -198,9 +208,8 @@ publish waits for approval. The tag and the GitHub release are made by a separat
 
 1. **npm organization `biatec`** (reserves the `@biatec` scope): done by the scope owner (scholtz).
 2. **First publish**: done. `0.1.0` (dist-tag `latest`) and `0.0.0-stage` were published on 2026-10-20 by a manual
-   run of the earlier version of this workflow, which made no tag or GitHub release for them (the current workflow
-   skips published versions, so it won't either; push `chat-widget-v0.1.0` and create its release on GitHub by hand
-   if you want them). `0.0.0-stage` is a prerelease and lower, so the version check ignores it. **The next release is
+   run of the earlier version of this workflow, which made no tag or GitHub release; `0.1.0` got
+   both separately. `0.0.0-stage` is a prerelease and lower, so the version check ignores it. **The next release is
    simply a version bump** (above).
 3. **Configure the trusted publisher** (if not done yet): npmjs.com → package `@biatec/chat-widget` → Settings → **Trusted Publisher** →
    GitHub Actions: Organization or user `scholtz`, Repository `biatec-chat`, Workflow filename `publish-widget.yml`,
