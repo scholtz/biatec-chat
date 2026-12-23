@@ -1,7 +1,7 @@
 ---
 id: T-277
 title: "CI runs the authenticator contract tests (BCHAT-090)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: [".github/workflows/ci.yml", "docs/cicd.md"]
 parallel: no
 conflicts_with: [T-274, T-275, T-283]
 issue: "#478"
-branch: ""
-owner: ""
+branch: "task/T-277"
+owner: "worker-T-277"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -61,3 +61,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 23:26 · coordinator · backlog → in-progress · dispatched to worker
