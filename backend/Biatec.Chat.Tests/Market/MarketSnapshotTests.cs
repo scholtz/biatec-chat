@@ -85,6 +85,17 @@ public sealed class MarketSnapshotTests
         // Two hours: the higher one. The third bar is older than the window.
         Assert.Equal(0.22m, (await Client(new FakeHandler(_ => Json(History(0.2m, 0.000001m)))).GetPriceAsync(5, 0, TimeSpan.FromHours(2.5), default)).Price);
 
+        // A rising price counts from the last day's trades, a falling one stays at the week's median; old trades alone still make a price.
+        Assert.Equal(5m, await PriceOf(Enumerable.Repeat(1m, 108).Concat(Enumerable.Repeat(5m, 60))));
+        Assert.Equal(5m, await PriceOf(Enumerable.Repeat(5m, 108).Concat(Enumerable.Repeat(1m, 60))));
+        Assert.Equal(3m, await PriceOf([2m, 3m, 4m], hoursAgo: 48));
+        async Task<decimal> PriceOf(IEnumerable<decimal> closes, int hoursAgo = 0)
+        {
+            var c = closes.ToList();
+            var body = JsonSerializer.Serialize(new { s = "ok", t = c.Select((_, i) => LastBar - (hoursAgo + c.Count - 1 - i) * 3600L), c });
+            return (await Client(new FakeHandler(_ => Json(body))).GetPriceAsync(5, 0, TimeSpan.FromDays(7), default)).Price;
+        }
+
         foreach (var none in new[] { """{"s":"no_data"}""", """{"s":"ok","t":[],"c":[]}""", $$"""{"s":"ok","t":[{{LastBar - 8 * 86400}}],"c":[1]}""" })
             await Assert.ThrowsAsync<NoMarketException>(() => Client(new FakeHandler(_ => Json(none))).GetPriceAsync(5, 0, TimeSpan.FromDays(7), default));
         foreach (var bad in new[] { Json("oops"), Json("[]"), Json("""{"s":"error"}"""), Json("{}", HttpStatusCode.TooManyRequests), Json("""{"s":"no_data"}""", HttpStatusCode.BadGateway),

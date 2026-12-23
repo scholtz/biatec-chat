@@ -19,6 +19,7 @@ public sealed class BiatecDexMarketClient(HttpClient http, TimeProvider clock) :
     private const int MaxBars = 48;
     /// <summary>The most hours with trades the price is taken from: a week, the default <see cref="MarketOptions.MaxPriceAge"/>.</summary>
     private const int PriceBars = 168;
+    private static readonly TimeSpan LastDay = TimeSpan.FromHours(24);
 
     public Task<MarketSnapshot> GetSnapshotAsync(ulong assetA, ulong assetB, CancellationToken ct) =>
         ReadAsync(assetA, assetB, TimeSpan.FromHours(24), "", async body => Parse(body, $"{await NameAsync(assetA, ct)}/{await NameAsync(assetB, ct)}"), ct);
@@ -28,10 +29,13 @@ public sealed class BiatecDexMarketClient(HttpClient http, TimeProvider clock) :
     /// outage look like a pair without a market. The count ignores <c>from</c>, so older bars are dropped here.
     /// </remarks>
     public Task<MarketPrice> GetPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct) =>
-        ReadAsync(assetA, assetB, maxAge, $"&countback={PriceBars}", body => Task.FromResult(ParsePrice(body, clock.GetUtcNow() - maxAge)), ct);
+        ReadAsync(assetA, assetB, maxAge, $"&countback={PriceBars}", body => Task.FromResult(ParsePrice(body, clock.GetUtcNow() - maxAge, clock.GetUtcNow() - LastDay)), ct);
 
-    /// <summary>The median close of the hours with trades since <paramref name="notBefore"/>; of an even number the higher middle one, because a price that is too low lets more through.</summary>
-    private static MarketPrice ParsePrice(string json, DateTimeOffset notBefore)
+    /// <summary>
+    /// The higher of two medians of the hourly closes: since <paramref name="notBefore"/>, and since <paramref name="lastDay"/> when there are trades in it, so the
+    /// price does not stay days behind a rising market. A price that is too low lets more through, so of an even number the higher middle one counts too.
+    /// </summary>
+    private static MarketPrice ParsePrice(string json, DateTimeOffset notBefore, DateTimeOffset lastDay)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -41,9 +45,14 @@ public sealed class BiatecDexMarketClient(HttpClient http, TimeProvider clock) :
         if (status != "ok" || t.Count != c.Count) throw new MarketDataUnavailableException("Biatec DEX returned no usable data for this pair.");
         var bars = t.Zip(c, (at, close) => (At: DateTimeOffset.FromUnixTimeSeconds(at.GetInt64()), Close: Dec(close))).Where(x => x.At >= notBefore).ToList();
         if (bars.Count == 0) throw new NoMarketException("Biatec DEX has no recent trades of this pair.");
-        var closes = bars.Select(x => x.Close).Where(x => x > 0).Order().ToList();
-        if (closes.Count == 0) throw new MarketDataUnavailableException("Biatec DEX returned no usable price for this pair.");
-        return new MarketPrice(closes[closes.Count / 2], bars.Max(x => x.At));
+        var price = Median(bars.Select(x => x.Close)) ?? throw new MarketDataUnavailableException("Biatec DEX returned no usable price for this pair.");
+        return new MarketPrice(Math.Max(price, Median(bars.Where(x => x.At >= lastDay).Select(x => x.Close)) ?? 0m), bars.Max(x => x.At));
+    }
+
+    private static decimal? Median(IEnumerable<decimal> closes)
+    {
+        var sorted = closes.Where(x => x > 0).Order().ToList();
+        return sorted.Count == 0 ? null : sorted[sorted.Count / 2];
     }
 
     private async Task<T> ReadAsync<T>(ulong assetA, ulong assetB, TimeSpan window, string extra, Func<string, Task<T>> read, CancellationToken ct)

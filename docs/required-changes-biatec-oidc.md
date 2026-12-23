@@ -503,9 +503,10 @@ this request is processed by hand.
 - **How the backend predicts it** (T-260, `backend/Biatec.Chat.Tools/Caps/Valuation/`): when the user confirms a step, from the group that is about to be
   signed, so each step of an action counts what that step moves. All payments and asset transfers that leave the sender are added up; an opt-in and a transfer
   to oneself are zero; fees are not counted; LP tokens given back to a registered pool are worth their share of what the pool holds; `safe.approve` is worth its payload.
-  - *Prices* are the median hourly close of the last trades on Biatec DEX (`Market:BaseUrl`, the source of `market.snapshot`), against USDC and through ALGO; the higher one counts. The euro is EURS
+  - *Prices* are the median hourly close of the last week or of the last 24 hours, whichever is higher, on Biatec DEX (`Market:BaseUrl`, the source of `market.snapshot`), against USDC and through ALGO; the higher one counts. The euro is EURS
     (`Market:EurAssetId`), the dollar USDC (`Market:UsdAssetId`); while EURS/USDC has no usable price a dollar counts as one euro. A price older than `Market:MaxPriceAge` (7 days)
-    is no price; until then the last known one bridges an outage. When one of the two routes did not answer and has no last known price, the value is unknown: the other route alone is not enough. All lookups together get 5 seconds.
+    is no price; until then the last known one bridges an outage. When one of the two routes did not answer and has no last known price, the value is unknown: the other route alone is not enough. A token without a real market can have a known price that is not its worth, and then counts too little.
+    Last known prices are kept in memory: after a pod restart during an outage of the market service there are none, so ALGO payments count as unknown until it answers. All lookups together get 5 seconds.
   - *Unknown value* (an asset without a price, a failed price lookup without a last known price, a close-out, an unknown transaction type): `valueSource` is `unknown` and the action counts as the
     default consent threshold (1000 EUR), or as its priced part when that is more. So one such action still fits into an empty hour, and the next needs the phone or, while
     `Caps:OidcHonoursRequireConsent` is false, is refused with `soft_cap_unknown_value`. For a user without an active device an unknown value still needs the phone.

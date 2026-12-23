@@ -40,7 +40,7 @@ public sealed record MarketPrice(decimal Price, DateTimeOffset AsOf);
 public interface IMarketPriceReader
 {
     /// <summary>
-    /// The usual price of asset A in asset B (0 is ALGO) of the last <paramref name="maxAge"/>: the median hour, so one odd trade does not set it. Throws
+    /// The usual price of asset A in asset B (0 is ALGO) of the last <paramref name="maxAge"/>: the median hour of that time or of the last day, whichever is higher, so one odd trade does not set it. Throws
     /// <see cref="NoMarketException"/> when the source says the pair did not trade, and <see cref="MarketDataUnavailableException"/> when it could not say.
     /// </summary>
     Task<MarketPrice> GetPriceAsync(ulong assetA, ulong assetB, TimeSpan maxAge, CancellationToken ct);
