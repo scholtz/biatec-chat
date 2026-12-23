@@ -58,11 +58,17 @@ owner should run `kubectl kustomize k8s/stage | kubectl apply --dry-run=client -
 
 ## Secrets (never in git)
 
-Every secret is a GitHub environment secret; `deploy.yml` writes them into three cluster secrets on each deploy
-(docs/cicd.md): `biatec-chat-secrets` (`oidc-client-secret`), `biatec-chat-generated` (`postgres-password`,
-`redis-password`, `builders-internal-secret`, `vault-master-key`, `evidence-master-key`; the name is from an earlier
-design when they were generated in the cluster) and `biatec-chat-aws` (Roles Anywhere client certificate, key and AWS config file, see "AWS
-access"). Postgres and Redis run in the namespace (`base/postgres.yaml`, `base/redis.yaml`, reachable only from the
+`deploy.yml` writes three cluster secrets on each deploy (docs/cicd.md, "Who creates which secret"):
+
+- `biatec-chat-secrets` (`oidc-client-secret`, and the optional `admins`) and `biatec-chat-aws` (Roles Anywhere client
+  certificate, key and AWS config file, see "AWS access") come from GitHub environment secrets, which must be set (except `ADMINS`).
+- `biatec-chat-generated` holds the five random values `postgres-password`, `redis-password`, `builders-internal-secret`,
+  `vault-master-key` and `evidence-master-key`. For each one the deploy takes the GitHub environment secret if it is set, else the
+  value already in the cluster. Only when the cluster secret does not exist at all (first deploy) does it generate them. If the
+  secret cannot be read, or one of its keys is missing, the deploy stops and writes nothing. A generated value exists only in this
+  cluster secret: back up `vault-master-key` and `evidence-master-key`.
+
+Postgres and Redis run in the namespace (`base/postgres.yaml`, `base/redis.yaml`, reachable only from the
 backend through network policies); the backend's connection strings are built from those passwords. Schema
 migrations are a deploy step (docs/cicd.md).
 
@@ -93,25 +99,41 @@ setup with `infra/aws/rolesanywhere.sh`; the full walk-through is [docs/aws-setu
 - **Mounted hosts.** `stage` serves `beta.dex.biatec.io` under `/chat` (`Hosting__Mounts__*` in `backend-config.patch.yaml`).
   The backend answers that host only under the prefix. `dex-beta-ingress.yaml` routes `/chat` of that host to the backend
   Service with the full path (the DEX repo, in another cluster, owns the host, its certificate and the catch-all and forwards `/chat` here over HTTPS keeping the Host header; checked in kind by
-  `dex-beta-ingress-test/run.sh`); the deploy provisions the host's tenant (docs/cicd.md, "Mounted hosts"). The backend's
+  `dex-beta-ingress-test/run.sh`; plain HTTP is redirected, and the DEX side has to verify the certificate of `stage.chat.biatec.io`,
+  docs/integration-biatec-dex.md section 7); the deploy provisions the host's tenant (docs/cicd.md, "Mounted hosts"). The backend's
   own Ingress here is unchanged and keeps serving `stage.chat.biatec.io` without a prefix.
 - **Vault** uses the `Secret` key provider: `Vault__MasterKey` from `biatec-chat-generated` wraps the per-entry data keys
   (AES-GCM). Losing that key only forces users to sign in again.
 - **Evidence signing keys** (`Evidence__KeyStore=Secret`). `base/backend.yaml` reads `Evidence__Secret__MasterKey` from
-  the key `evidence-master-key` of `biatec-chat-generated`, which `deploy.yml` writes from the GitHub environment secret
-  `EVIDENCE_MASTER_KEY` like `VAULT_MASTER_KEY`: base64 of at least 32 random bytes (`openssl rand -base64 32`). The
+  the key `evidence-master-key` of `biatec-chat-generated` (see "Secrets"; the GitHub environment secret `EVIDENCE_MASTER_KEY`
+  pins it): base64 of at least 32 random bytes (`openssl rand -base64 32`). The
   reference is not optional, so the pods stay in `CreateContainerConfigError` without it. Every replica derives the same ES256 keys from it (HKDF), and the
   key metadata (kid, public point, created/retired dates, which key is active) lives in the PostgreSQL table
   `EvidenceSigningKeys`, so all replicas publish an identical JWKS and retired keys stay published across restarts and
   rollouts. Rotation is automatic: every replica checks hourly and, when the active key is older than
   `Evidence__RotationDays` (default 90, `0` disables), retires it and activates a new kid (one replica wins; others
   follow within 30 s, signing meanwhile with the retired kid, which still verifies). To rotate sooner, lower
-  `Evidence__RotationDays` (for example `1`) and roll out; there is no HTTP endpoint for it. Back the master key up and never change it: a new master cannot sign for the existing kids. Rotation
+  `Evidence__RotationDays` (for example `1`) and roll out; there is no HTTP endpoint for it. Back the master key up and never change it: a new master cannot sign for the existing kids (see "Evidence key mismatch"). Rotation
   retires the active key and activates a new kid; the database holds no private key material.
   Alternative `Evidence__KeyStore=Kms` with `Evidence__Kms__KeyIds__0=<key id>`, `...__1=...` (oldest first): operators
   pre-create ECC_NIST_P256 `SIGN_VERIFY` keys in eu-central-1 tagged `Project=biatec` (about 1 USD/month each plus
   per-sign requests; ask the user first), and the pod role needs `kms:Sign` and `kms:GetPublicKey` on them. The backend
-  never creates KMS keys. Outside Development the app refuses to start without a configured store.
+  never creates KMS keys. Add a new KMS key id and finish the rollout before the active key is due for rotation: a pod that does not
+  have the id yet refuses payments as soon as another pod activates it. Outside Development the app refuses to start without a configured store.
+- **Evidence key mismatch.** At start and every 5 minutes each replica compares the key it holds for the active kid with the public key
+  in `EvidenceSigningKeys`. If they differ (the master was replaced, the key store was switched, or another KMS key is behind the same
+  id), it logs a **critical** message with the kid, `/health` answers `Degraded` (still 200, so the pods stay in service), and until it
+  is fixed nothing is signed under that kid: the chat works but its turns are not recorded, payments and other signed actions are
+  refused (`evidence_unavailable`), letting the agent do more (resume, analyze to prepare), evidence export and administrator actions that need evidence fail, and the key is not rotated.
+  The same happens when there is no active key and every id in `Evidence__Kms__KeyIds` has been used. The comparison is also made for every payment, and
+  each signature is verified before it is stored, so a KMS alias that is pointed at another key is noticed at once.
+  A database or KMS error during the comparison is only a warning, and it is tried again.
+  *Fix:* restore the previous value (set the `EVIDENCE_MASTER_KEY` GitHub secret from the backup and deploy, which restarts the backend, see docs/cicd.md "Changing a secret"; or put the KMS key back, which is noticed within 5 minutes).
+  *Only if the old key is lost, or the switch is intended* (for example `Secret` to `Kms`): first make sure that every replica runs with the new key, then
+  retire the active kid in PostgreSQL: `UPDATE "EvidenceSigningKeys" SET "IsActive" = false, "RetiredAt" = now() WHERE "IsActive";`.
+  With `Kms`, first add a key id that was never used to `Evidence__Kms__KeyIds`: the kid is made from the id, so an id whose alias now
+  points to another key cannot be used again, and without an unused id no key can be activated and payments stay refused.
+  The next evidence entry, payment or check activates a new kid; entries signed before keep verifying, because the retired public key stays published. Never delete the row.
 - **Evidence anchoring** (`Evidence__Anchoring__Enabled=true`, network `testnet`, set in `base/backend.yaml`, so stage and
   main both anchor). Every 10 minutes the backend writes a Merkle root of the conversation heads into the note of a 0 ALGO
   self-payment from the *evidence account*, a dedicated account whose address is public (publish it so anyone can read

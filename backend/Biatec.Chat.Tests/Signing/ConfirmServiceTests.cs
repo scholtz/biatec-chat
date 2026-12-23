@@ -852,6 +852,60 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal(ActionPreviewStatus.Failed, preview.Status);
     }
 
+    /// <summary>An evidence key store whose check of the active key ends the given way (BCHAT-053).</summary>
+    private sealed class CheckedKeys(Exception? error) : IEvidenceKeyStore
+    {
+        public Task EnsureActiveKeyMatchesAsync(CancellationToken ct) => error is null ? Task.CompletedTask : Task.FromException(error);
+        public Task<string> GetActiveKidAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<EvidencePublicKey>> GetPublicKeysAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<string> RotateAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private ConfirmService WithKeys(ChatDbContext db, Exception? error, bool knownMismatch = false) => new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp,
+        _confirmer, _evidence, _clock, NullLogger<ConfirmService>.Instance, evidenceKeys: new CheckedKeys(error),
+        evidenceKeyStatus: new Biatec.Chat.Api.Evidence.Keys.EvidenceKeyStatus { Mismatched = knownMismatch });
+
+    [Fact]
+    public async Task Confirm_WithAMismatchedEvidenceKey_SignsNothing_AndThePreviewCanBeConfirmedLater()
+    {
+        var b = await BuildPreviewAsync();
+        await using (var db = NewContext())
+        {
+            var r = await WithKeys(db, new EvidenceKeyMismatchException("ev-1", "test")).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, "https://chat.biatec.io", CancellationToken.None);
+            Assert.Equal(ConfirmOutcome.Failed, r.Outcome);
+            Assert.Equal(ConfirmService.EvidenceUnavailableCode, r.ErrorCode);
+        }
+        Assert.Empty(_oidc.Calls);
+        Assert.Equal(ActionPreviewStatus.Proposed, (await LoadAsync(b.PreviewId)).Preview.Status);
+
+        // Known to be wrong, and the comparison cannot be made now: still refused.
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmService.EvidenceUnavailableCode, (await WithKeys(db, new TimeoutException(), knownMismatch: true).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, "https://chat.biatec.io", CancellationToken.None)).ErrorCode);
+        Assert.Empty(_oidc.Calls);
+
+        // A check that could not be made is not a mismatch: evidence stays best effort, as for every other failure.
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmOutcome.Landed, (await WithKeys(db, new TimeoutException()).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, "https://chat.biatec.io", CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public async Task ResumeAfterConsent_WithAMismatchedEvidenceKey_SignsNothing()
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_key", "4821", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _oidc.Override = null;
+        var signsBefore = _oidc.Calls.Count;
+
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmService.EvidenceUnavailableCode, (await WithKeys(db, new EvidenceKeyMismatchException("ev-1", "test"))
+                .ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)).ErrorCode);
+        Assert.Equal(signsBefore, _oidc.Calls.Count);
+        Assert.Empty(_mcp.Submits);
+        Assert.Equal(StepStatus.Failed, (await LoadAsync(b.PreviewId)).Step.Status);
+    }
+
     private sealed class StaleGate : IPreviewFreshnessGate
     {
         public Task<string?> CheckAsync(ActionPreview preview, ActionStep pendingStep, CancellationToken ct) => Task.FromResult<string?>("The fee rate moved.");
