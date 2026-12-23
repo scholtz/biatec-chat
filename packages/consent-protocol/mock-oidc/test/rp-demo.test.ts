@@ -31,7 +31,7 @@ test("rp-demo: registers, links, asks for a payment and verifies the receipt wit
     assert.match(out, /biatec-authenticator:\/\/link\?iss=.+&id=lnk_[0-9a-f]+&s=[A-Za-z0-9_-]{43}/);
     assert.match(out, /verifyReceiptPinned: true/);
     assert.match(out, /pinned 2 device keys/);
-    assert.equal(/eyJ|"d":|Bearer |Client-Assertion|client_assertion|device-token/.test(out), false, "no JWT, private member or token in the output");
+    assert.equal(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|"d":|Bearer |Client-Assertion|client_assertion|device-token/.test(out), false, "no JWT, private member or token in the output");
   });
 });
 

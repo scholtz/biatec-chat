@@ -75,10 +75,11 @@ public static class ConsentRegistration
 
 public static class ConsentEndpoints
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
-    };
+    /// <summary>
+    /// No enum converter here: it would outrank the one on <see cref="ConsentState"/> and write "pending" where the contract (openapi.json) says
+    /// "Pending", and the widget drops a consent whose state it does not know, binding code included.
+    /// </summary>
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>
     /// POST /chat/previews/{previewId}/consent polls once. POST /chat/previews/{previewId}/consent/stream is the consent
@@ -175,6 +176,8 @@ public static class ConsentEndpoints
             ConfirmOutcome.SignInUnavailable => "sign_in_unavailable",
             ConfirmOutcome.ScopeRequired => "scope_required",
             ConfirmOutcome.SignInRequired => "sign_in_required",
+            ConfirmOutcome.AwaitingConfirmation => "awaiting_confirmation",
+            ConfirmOutcome.InProgress => "in_progress",
             _ => "failed",
         },
         Message = r.Message, TxIds = r.TxIds, Consent = r.Consent, ReauthorizeScope = r.ReauthorizeScope, ResourceContent = r.ResourceContent, ErrorCode = r.ErrorCode,
