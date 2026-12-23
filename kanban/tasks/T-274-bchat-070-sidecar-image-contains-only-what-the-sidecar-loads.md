@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: []
 area: ["builders/sidecar/**", "docs/security-notes-dependencies.md"]
 parallel: yes
-conflicts_with: []
+conflicts_with: [T-277]
 issue: "#458"
 branch: "task/T-274"
 owner: "worker-T-274"

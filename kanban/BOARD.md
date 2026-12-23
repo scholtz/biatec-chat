@@ -473,4 +473,4 @@ flowchart LR
 
 ## Board warnings
 
-- T-277: invariant 9: conflicts_with T-274 isn't symmetric
+- T-274: invariant 9: parallel: yes with non-empty conflicts_with
