@@ -548,6 +548,9 @@ public sealed class ConfirmService(
             throw new PreviewException(PreviewError.InvalidState, "The preview is no longer awaiting consent.");
         // The gates ConfirmAsync enforces before signing are enforced again here (BCHAT-011): an approved consent never outranks them.
         // Every refusal ends the step with a conditional update, like a cancel, so a step that moved on meanwhile is never overwritten.
+        if (await EvidenceKeyMismatchedAsync(ct))
+            return await RefuseAsync(StepStatus.Failed, ActionPreviewStatus.Failed, "submission_failed",
+                new ConfirmResult(ConfirmOutcome.Failed, EvidenceUnavailableMessage, [], ErrorCode: EvidenceUnavailableCode));
         foreach (var gate in freshnessGates ?? []) // Bitcoin expiry, spent input, fee rate move
             if (await gate.CheckAsync(preview, step, ct) is { } stale)
                 return await RefuseAsync(StepStatus.Failed, ActionPreviewStatus.Failed, "submission_failed", new ConfirmResult(ConfirmOutcome.Failed, stale, [], ErrorCode: "preview_stale"));
@@ -578,9 +581,6 @@ public sealed class ConfirmService(
                 new ConfirmResult(ConfirmOutcome.AgentRestricted, restriction.Message + " Nothing was signed.", [], ErrorCode: restriction.Code));
         if (UnavailableCapability(tenant, preview) is { } unavailable)
             return await RefuseAsync(StepStatus.Failed, ActionPreviewStatus.Failed, "submission_failed", new ConfirmResult(ConfirmOutcome.Failed, unavailable.Message, [], ErrorCode: unavailable.Code));
-        if (await EvidenceKeyMismatchedAsync(ct))
-            return await RefuseAsync(StepStatus.Failed, ActionPreviewStatus.Failed, "submission_failed",
-                new ConfirmResult(ConfirmOutcome.Failed, EvidenceUnavailableMessage, [], ErrorCode: EvidenceUnavailableCode));
 
         async Task<ConfirmResult> RefuseAsync(StepStatus stepTo, ActionPreviewStatus previewTo, string evidenceKind, ConfirmResult refusal, string? reason = null)
         {
