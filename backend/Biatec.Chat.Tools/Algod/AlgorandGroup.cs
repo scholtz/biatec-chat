@@ -70,6 +70,19 @@ public static class AlgorandGroup
     public static IReadOnlyList<Transaction> Decode(IEnumerable<string> base64) =>
         base64.Select(Transaction.FromBase64String).ToList();
 
+    /// <summary>
+    /// The SDK model has no field for some close-outs and clawbacks, so decoding could drop them: re-encoding
+    /// <paramref name="decoded"/> must give back the builder's exact bytes.
+    /// </summary>
+    /// <exception cref="GroupException">A transaction carries something the decoded form does not show.</exception>
+    public static void RequireNoHiddenFields(IReadOnlyList<string> base64, IReadOnlyList<Transaction> decoded)
+    {
+        if (base64.Count != decoded.Count) throw new GroupException("The built group could not be verified.");
+        for (var i = 0; i < decoded.Count; i++)
+            if (!Encoder.EncodeToMsgPackOrdered(decoded[i]).AsSpan().SequenceEqual(Convert.FromBase64String(base64[i])))
+                throw new GroupException("A built transaction contains fields that cannot be verified.");
+    }
+
     private static bool HasGroup(Transaction t) => t.Group is { } g && g.Bytes.Any(b => b != 0);
 
     private static void Validate(IReadOnlyList<Transaction> transactions)

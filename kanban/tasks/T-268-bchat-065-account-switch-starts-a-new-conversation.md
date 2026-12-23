@@ -1,7 +1,7 @@
 ---
 id: T-268
 title: "Account switch starts a new conversation (BCHAT-065)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Api/Auth/AuthEndpoints.cs", "backend/Biatec.Chat.Api
 parallel: no
 conflicts_with: [T-267]
 issue: "#453"
-branch: ""
-owner: ""
+branch: "task/T-268"
+owner: "worker-T-268"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -35,6 +35,11 @@ The findings above can be retested as fixed.
 - In: When the subject differs, the old conversation stays with the first user and their open previews are cancelled.
 - In, noticed during T-259 (PR #490): `TokenVault.RefreshAsync` lets a timeout of the token endpoint through as if the caller had cancelled, so a refresh timeout
   during a confirm gives a plain error instead of the "sign-in unavailable" answer. Only a cancellation of the caller's own token may end the request.
+- In, noticed during T-267 (PR #498): `Admin/Dashboard/AdminLogin.cs` drops the refresh token it receives without revoking it. Revoke or park it like the other
+  sign-ins do, and correct `docs/admin-dashboard.md`.
+- In, from the review of PR #490: the filter in `OidcClient.cs` (code exchange and refresh) has the same defect as `TokenVault.RefreshAsync` above.
+- In, from the review of PR #498: logout answers 500 and keeps the cookie when PostgreSQL is down (the session lookup is outside the `try`), and a logout request the
+  browser aborts midway leaves the cookie, the vault entry and the session until the sweeper runs.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
@@ -60,3 +65,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 17:59 · coordinator · backlog → in-progress · dispatched to worker

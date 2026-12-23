@@ -18,9 +18,10 @@ alice@example.com;bob@example.com
 - Comparison is case-insensitive and ignores surrounding whitespace. Empty entries and entries without an `@` are ignored
   (and counted in a startup warning).
 - No admin configured means the dashboard does not exist: every `/admin/**` route answers 404.
-- The list is read at start. Changing the secret needs a deploy (a restart). An admin removed from the list loses access
-  at the next restart; their sessions are re-checked against the list on **every** request, so a restart is enough, no
-  session sweep is needed.
+- The list is read at start, so changing the GitHub secret alone changes nothing: run a deploy. It restarts the backend because the secret
+  changed, also when the version stays the same ([cicd.md, "Changing a secret"](cicd.md#changing-a-secret)). An admin removed from the
+  list has lost access once that deploy has **finished successfully**; until then, and if it fails, old pods may still let them in. Their sessions are
+  re-checked against the list on **every** request, so no session sweep is needed.
 - The email comes from the validated ID token. With `Admin:RequireVerifiedEmail` (default `true`) the token must also
   carry `email_verified: true`; set it to `false` only if Biatec OIDC does not issue that claim, and only after reading
   the note below.
@@ -72,7 +73,7 @@ perform the sign-in, and the session stays bound to it (it is refused on any oth
 1. Repository (or environment) secret `ADMINS`: `a@x.com;b@y.com`.
 2. `deploy.yml` writes it into the cluster secret `biatec-chat-secrets` (key `admins`); `k8s/base/backend.yaml` maps it to
    `Admin__Admins` (optional: when the secret has no value the dashboard is off).
-3. Redeploy. The host the admins use has to be in `Admin:Hosts` (above; set for stage and production). Local development: `dotnet user-secrets set Admin:Admins "me@example.com"` in `backend/Biatec.Chat.Api`.
+3. Deploy: `deploy-stage` for stage, `promote-production` with the version production already runs for production, and wait until it is green. The host the admins use has to be in `Admin:Hosts` (above; set for stage and production). Local development: `dotnet user-secrets set Admin:Admins "me@example.com"` in `backend/Biatec.Chat.Api`.
 
 ## Sign-in
 

@@ -20,7 +20,7 @@ production has none. See "Demo site" below and [demo-site.md](demo-site.md).
 | [`deploy-stage.yml`](../.github/workflows/deploy-stage.yml) | push to `main` (except `kanban/**`, `docs/**`, `*.md`) and manual run | runs `ci.yml`, builds and pushes `scholtz2/biatec-chat-backend`, `scholtz2/biatec-chat-builders` and `scholtz2/biatec-chat-demo` (built with `BACKEND_URL` from `STAGE_URL`) as `<version>-beta` and the moving `stage` tag, then `deploy.yml` to `Stage` with `url` = `STAGE_URL` |
 | [`promote-production.yml`](../.github/workflows/promote-production.yml) | manual only (Actions → promote-production → Run workflow) | takes a stage version (empty = what `stage` runs now), re-tags the backend and builders images `<version>-beta` → `<version>-main` without rebuilding (same digest, checked; the demo image is not re-tagged), resolves the commit those images were built from (see "Promoting an older version"), then `deploy.yml` to `Production` with `url` `https://chat.biatec.io` |
 | [`publish-widget.yml`](../.github/workflows/publish-widget.yml) | push to `main` and pull requests touching `packages/chat-widget/**`, `packages/chat-protocol/**` or the workflow; `chat-widget-v<version>` tag push; manual run (publishes only with "dry_run" unticked) | **Releasing = merge a PR that bumps `version` in `packages/chat-widget/package.json` and adds its CHANGELOG.md section.** First checks whether the version changed in the push and whether it is already on npm (public registry, no auth). Push to `main` with a new, unpublished version: builds, typechecks and tests `@biatec/chat-widget`, packs it, publishes the tarball to npm with provenance in the `npm` environment, then (job `release`, the only one with `contents: write`) waits until npm serves the version with the same integrity as the tarball it packed, and only then creates the tag `chat-widget-v<version>` and a GitHub release with that CHANGELOG section. Unchanged or already published version: publishes nothing, `::notice` says why (a `::warning` when the unchanged version is not on npm, i.e. an earlier release failed). Only a version greater than the highest published release (semver) is published; a lower or equal one fails the check. Prereleases (`x.y.z-<id>…`) go to the npm dist-tag `<id>` (`next` if it isn't a word), never `latest`, and get a GitHub prerelease. Tag push or manual non-dry run: the same publish, tag and release for the version in `package.json`, only for a commit on `main` (other refs fail), skipped if that version is on npm and has its GitHub release, so the workflow's own tag never publishes twice (published but without a release: only the tag and the release are made); the publish job re-checks npm right before publishing, so a tag and a merge racing for one version publish it once. Pull requests and dry runs: build, test, pack, `npm publish --dry-run` (skipped with a notice for a version already on npm, which npm rejects), and (for a PR into `main`) a notice saying whether merging would publish. Auth: npm trusted publishing (OIDC); fallback the `npm` environment secret `NPM_TOKEN` (0.1.0, the first publish, is done). See [packages/chat-widget/README.md, "Publishing"](../packages/chat-widget/README.md#publishing) |
-| [`deploy.yml`](../.github/workflows/deploy.yml) | called by the two above | in the given environment (namespace must already exist): verifies the cosign signature of each overlay image and pins its digest (see "Image signing"), syncs `biatec-chat-generated`, `biatec-chat-secrets` and `biatec-chat-aws`, pins the tag in the overlay, renders it with `kubectl kustomize` and applies the result, waits for Postgres and Redis, applies database migrations, upserts the tenant, registers the demo origin when the overlay has the demo (see "Demo site"), waits for builders, backend and, when present, the demo |
+| [`deploy.yml`](../.github/workflows/deploy.yml) | called by the two above | in the given environment (namespace must already exist): verifies the cosign signature of each overlay image and pins its digest (see "Image signing"), syncs `biatec-chat-generated`, `biatec-chat-secrets` and `biatec-chat-aws`, pins the tag in the overlay, renders it with `kubectl kustomize`, marks the pods with the versions of the secrets they read (see "Changing a secret") and applies the result, waits for Postgres and Redis, applies database migrations, upserts the tenant, registers the demo origin when the overlay has the demo (see "Demo site"), waits for builders, backend and, when present, the demo |
 | [`kanban-sync.yml`](../.github/workflows/kanban-sync.yml) | push to `main`; manual run | marks merged task PRs done on the kanban board, moves unblocked dependants to backlog and regenerates `kanban/BOARD.md` (commits to `main`) |
 
 Production is never deployed by a push. Production deploys need a human approval: the `Production` environment must have required
@@ -92,7 +92,7 @@ Settings → Secrets and variables → Actions:
 | `AWS_ROLE_ARN` | `Stage` and `Production` | Bedrock role from `infra/aws/rolesanywhere.sh` (aws-setup.md §3), e.g. `arn:aws:iam::<account>:role/biatec-chat-bedrock-role` |
 | `AWS_TRUST_ANCHOR_ARN`, `AWS_PROFILE_ARN` | `Stage` and `Production` | IAM Roles Anywhere trust anchor and profile ARNs, printed by the same script |
 | `AWS_CLIENT_CERT`, `AWS_CLIENT_KEY` | `Stage` and `Production`, each its own | PEM client certificate and private key for that environment (`rolesanywhere-out/stage/…` for `Stage`, `…/main/…` for `Production`); expire after 90 days (`CERT_DAYS`), see aws-setup.md "Renewing" |
-| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `Stage` and `Production`, each its own | Passwords of the in-cluster Postgres and Redis: `openssl rand -hex 24`. **Never change `POSTGRES_PASSWORD` after the first deploy** (Postgres reads it only when its volume is first created) |
+| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `Stage` and `Production`, each its own | Passwords of the in-cluster Postgres and Redis: `openssl rand -hex 24`. **Never change `POSTGRES_PASSWORD` after the first deploy** (Postgres reads it only when its volume is first created; the new backend pods could not sign in to it and the deploy would fail) |
 | `BUILDERS_INTERNAL_SECRET` | `Stage` and `Production`, each its own | Shared secret between backend and builders: `openssl rand -hex 32` |
 | `VAULT_MASTER_KEY` | `Stage` and `Production`, each its own | Token-vault master key, base64 of 32 bytes: `openssl rand -base64 32`. Losing it signs every user out; GitHub never shows a secret again, so keep a copy in the team password manager |
 | `NPM_TOKEN` | `npm` environment only (optional) | **Fallback only** for `publish-widget.yml` when npm trusted publishing (GitHub OIDC, no secret) is not configured yet, and required for the very first publish of `@biatec/chat-widget` through the workflow (a trusted publisher needs an existing package): an npmjs.com granular access token with read and write on the `@biatec` packages and a short expiry. A repository admin adds it under Settings → Environments → `npm` of scholtz/biatec-chat, and deletes it once the trusted publisher is configured. See [packages/chat-widget/README.md, "Publishing"](../packages/chat-widget/README.md#publishing) |
@@ -110,9 +110,37 @@ writes three cluster secrets: `biatec-chat-generated` (those five; the backend b
 and the in-cluster service names), `biatec-chat-secrets` (`OIDC_CLIENT_SECRET`, and the optional `ADMINS`: emails separated by `;` who may open the
 [administrator dashboard](admin-dashboard.md), empty means off; `OIDC_CLIENT_ID` goes into the tenant row,
 see "Tenant") and `biatec-chat-aws` (certificate, key and the AWS config file; the five `AWS_*` secrets are validated:
-certificate matches key, expiry warning). Postgres is the exception to rotating by deploy (above). Generated values exist
+certificate matches key, expiry warning). Postgres is the exception to rotating by deploy (above and "Changing a secret"). Generated values exist
 only in the cluster secret, so back up `vault-master-key` and `evidence-master-key` from it
 (`kubectl get secret biatec-chat-generated -n <ns> -o jsonpath='{.data.vault-master-key}' | base64 -d`).
+
+### Changing a secret
+
+A changed GitHub secret does nothing until a deploy has run **and finished**: the deploy writes it into the cluster secret and restarts the
+pods that read it, also when it deploys the version that is already running. Until "Wait for rollout" is green, old pods can still
+answer with the old value: a removed administrator keeps access, a replaced secret stays in use.
+
+- **Stage:** run `deploy-stage` by hand from `main`.
+- **Production:** run `promote-production` with the version production runs now (the tag of its images without `-main`). An empty version
+  promotes what *stage* runs, which can be newer.
+
+| Workload | Reads | Restarted by a deploy when |
+|---|---|---|
+| backend | `biatec-chat-generated`, `biatec-chat-secrets`, `biatec-chat-aws` | one of the three changed; rolling, no interruption |
+| builders | `biatec-chat-generated` | that secret changed; rolling, no interruption. While `BUILDERS_INTERNAL_SECRET` is being replaced, calls between old and new pods are refused until both rollouts are done |
+| Redis | `biatec-chat-generated` | that secret changed, whichever of its values it was. One replica, so the chat is unavailable for some seconds, longer when `REDIS_PASSWORD` itself changed (until the new backend pods are ready). Sessions are on its volume and survive |
+| Postgres | `biatec-chat-generated` | never by a secret: it uses the password only to initialise an empty volume, so a restart would be an outage without an effect |
+
+How it works: the apply step puts the annotation `checksum/secrets` on the pod templates of the rendered overlay, a hash of the `uid` and
+`resourceVersion` that the API server gave the secrets. It is not made from their values, so neither the annotation nor the log helps to
+guess one (a plain hash of `ADMINS` would). A deploy that changes no secret keeps the versions and restarts nothing. A secret that was
+edited directly in the cluster has a new version, so the next deploy restarts its readers, also when it writes the old value back.
+The step belongs to the workflow and not to `k8s/`, so a promoted older version gets the annotation too. The first deploy with
+this step adds the annotation and so restarts Redis once; a new `kubectl` release that writes the secrets' bookkeeping annotation differently
+can do the same. Tested by `infra/ci/test-secret-restart.sh`.
+
+Not covered: `biatec-chat-evidence-anchor`, which is created by hand and which the deploy may not read, and any edit made in the
+cluster that no deploy follows. Restart the pods yourself then: `kubectl rollout restart deployment/biatec-chat-backend -n <ns>`.
 
 ## Tenant
 

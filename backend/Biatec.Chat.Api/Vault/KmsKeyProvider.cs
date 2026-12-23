@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Amazon;
 using Amazon.KeyManagementService;
 using Amazon.KeyManagementService.Model;
@@ -34,7 +35,15 @@ public sealed class KmsKeyProvider : IKeyProvider
     public async Task<byte[]> UnwrapDataKeyAsync(byte[] wrapped, CancellationToken ct)
     {
         using var ms = new MemoryStream(wrapped);
-        var r = await _kms.DecryptAsync(new DecryptRequest { KeyId = _keyId, CiphertextBlob = ms, EncryptionContext = Context }, ct);
-        return r.Plaintext.ToArray();
+        try
+        {
+            var r = await _kms.DecryptAsync(new DecryptRequest { KeyId = _keyId, CiphertextBlob = ms, EncryptionContext = Context }, ct);
+            return r.Plaintext.ToArray();
+        }
+        catch (Exception ex) when (ex is InvalidCiphertextException or IncorrectKeyException)
+        {
+            // Permanent: this key will never open the blob. Callers treat it like the other providers' unreadable entries; throttling, access and network errors stay retryable.
+            throw new CryptographicException("KMS cannot unwrap the data key.", ex);
+        }
     }
 }

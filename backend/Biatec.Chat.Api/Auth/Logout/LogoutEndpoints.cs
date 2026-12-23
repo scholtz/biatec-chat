@@ -15,6 +15,7 @@ public static class LogoutRegistration
         services.Configure<RevocationOptions>(config.GetSection(RevocationOptions.Section));
         services.Configure<SweeperOptions>(config.GetSection(SweeperOptions.Section));
         services.AddScoped<IRevocationService, RevocationService>();
+        services.AddSingleton<IRefreshTokenRetirement, RefreshTokenRetirement>();
         services.AddScoped<SessionSweeper>();
         services.AddHostedService<SweeperHostedService>();
         return services;
@@ -54,23 +55,15 @@ public static class LogoutEndpoints
                     try
                     {
                         TokenVaultEntry? entry = null;
-                        try { entry = await vault.GetAsync(vaultId, ctx.RequestAborted); }
+                        // Not even parked: the fallback is to destroy the entry and let the token age out.
+                        try { entry = await vault.EndAsync(vaultId, e => revocation.TryRevokeOrParkAsync(tenant, e.RefreshToken, log, ctx.RequestAborted), ctx.RequestAborted); }
                         catch (CryptographicException)
                         {
                             // Unreadable entry: nothing to revoke or hint with; delete it and let the token age out.
                             log.LogError("A vault entry could not be decrypted at logout; it is deleted without revocation.");
+                            await vault.DeleteAsync(vaultId, ctx.RequestAborted);
                         }
-                        if (entry is not null)
-                        {
-                            idToken = entry.IdToken;
-                            try { await revocation.RevokeOrParkAsync(tenant, entry.RefreshToken, ctx.RequestAborted); }
-                            catch (Exception ex) when (ex is not OperationCanceledException)
-                            {
-                                // Not even parked: the fallback is to destroy the entry and let the token age out.
-                                log.LogError("A refresh token could be neither revoked nor parked: {ErrorType}", ex.GetType().Name);
-                            }
-                        }
-                        await vault.DeleteAsync(vaultId, ctx.RequestAborted);
+                        idToken = entry?.IdToken;
                         await db.ChatSessions.Where(s => s.Id == id).ExecuteDeleteAsync(ctx.RequestAborted);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)

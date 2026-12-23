@@ -319,7 +319,7 @@ public sealed class LimitsFlowTests : IAsyncLifetime
         await using (var db = NewContext())
         {
             var snap = await new ActionPreviewService(db, _clock).CreateAsync(new NewPreviewSpec(_session.ConversationId, "wallet.transfer", "{\"k\":1}",
-                [new NewStepSpec(ActionStepKind.Sign, hash, _clock.Now.AddMinutes(10), UnsignedGroup: "[]", SenderAddress: "ADDR", Network: "testnet")]));
+                [new NewStepSpec(ActionStepKind.Sign, hash, _clock.Now.AddMinutes(10), UnsignedGroup: "[]", SenderAddress: "ADDR", Network: "algorand-testnet")]));
             id = snap.Preview.Id;
         }
         _session.Paused = paused;

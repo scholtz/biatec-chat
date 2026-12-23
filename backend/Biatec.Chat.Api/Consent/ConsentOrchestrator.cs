@@ -269,7 +269,7 @@ public sealed class ConsentOrchestrator(
             if (recorder is not null) await recorder.RecordAsync(session.ConversationId, kind, payload, CancellationToken.None);
             else await evidence.AppendAsync(session.ConversationId, kind, payload, ct: CancellationToken.None);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) // never the caller leaving: no caller token is used here
         {
             log.LogError("Could not record {Kind}: {ErrorType}", kind, ex.GetType().Name);
         }
