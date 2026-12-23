@@ -76,8 +76,8 @@ commands, files, secrets or defaults in the code.
   ingress controller's pod or node. If they never are, it can be limited to the address ranges of the builders, but **not by adding `to` to the
   existing rule**: that rule also carries port 53, and the backend would lose the cluster's DNS and go offline. First make port 443 a rule of
   its own, then give only that one the ranges. In `check_overlays.py`, replace the 443 entry of the backend in `EGRESS` by the one of the sidecar, and
-  remove the check "Biatec OIDC and MCP can be served by this same cluster" with its case in the self-test. The backend's rows for private
-  addresses in `networkpolicy-test/run.sh` change from yes to no.
+  remove the check "Biatec OIDC and MCP can be served by this same cluster" with its case in the self-test. The backend's rows on 443 for the
+  cluster's own ingress, a node and a private address in `networkpolicy-test/run.sh` change from yes to no.
 - The sidecar may reach port 443 of every public address. If the nodes of this cluster have public addresses, that includes them, and an ingress
   controller that listens there; the sidecar could then call the backend through its public host, like anybody on the internet.
 - The sidecar has no rate limit of its own; only the backend can reach it, and it needs the shared secret.
