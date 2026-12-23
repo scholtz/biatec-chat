@@ -1161,6 +1161,93 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal((step, preview), (after.Step.Status, after.Preview.Status));
     }
 
+    // "Submitted" is stored before the broadcast: past the expiry (and a margin) an unfinished confirm can never land, and says so instead of "in progress" for ever.
+    [Theory]
+    [InlineData(StepStatus.Pending, null)]
+    [InlineData(StepStatus.Signed, ConsentStatus.Approved)]
+    [InlineData(StepStatus.AwaitingConsent, ConsentStatus.Approved)]
+    public async Task ReconcileOfAConfirmThatNeverFinished_IsExpired_OnlyWellAfterTheExpiry(StepStatus stuck, ConsentStatus? consent)
+    {
+        var b = await BuildPreviewAsync(expiresInSeconds: 1500);
+        await using (var seed = NewContext())
+        {
+            if (consent is { } c)
+                seed.ConsentRequests.Add(new ConsentRequest { Id = Guid.NewGuid(), StepId = (await LoadAsync(b.PreviewId)).Step.Id, SubjectHash = b.Group.GroupHash, AuthReqId = "ar_1", BindingCode = "4821", ExpiresAt = _clock.Now.AddMinutes(5), Status = c });
+            await seed.SaveChangesAsync();
+            await seed.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, stuck));
+            await seed.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.Confirmed));
+        }
+        async Task<ConfirmResult> AskAsync()
+        {
+            await using var db = NewContext();
+            return await NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash);
+        }
+
+        _clock.Now = _clock.Now.AddSeconds(1500) + ConfirmService.LapsedAfter - TimeSpan.FromSeconds(1);
+        Assert.Equal(ConfirmOutcome.InProgress, (await AskAsync()).Outcome);
+        Assert.Equal(stuck, (await LoadAsync(b.PreviewId)).Step.Status);
+
+        _clock.Now = _clock.Now.AddSeconds(1);
+        var r = await AskAsync();
+        Assert.Equal((ConfirmOutcome.Failed, "preview_expired"), (r.Outcome, r.ErrorCode));
+        var after = await LoadAsync(b.PreviewId);
+        Assert.Equal((StepStatus.Expired, ActionPreviewStatus.Expired), (after.Step.Status, after.Preview.Status));
+        Assert.Single(_evidence.Entries, e => e.Kind == "confirm_aborted");
+        Assert.Equal(ConfirmOutcome.Failed, (await AskAsync()).Outcome); // and it stays an end
+        Assert.Empty(_mcp.Submits);
+    }
+
+    // The answer "nothing was submitted" holds even against a request that is still running after all.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStepGivenUpAsExpiredWhileItIsBeingSigned_IsNeverSubmitted(bool afterPhoneApproval)
+    {
+        var b = await BuildPreviewAsync();
+        if (afterPhoneApproval)
+        {
+            _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_late", "4821", 300, 2);
+            await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        }
+        var signing = new FakeOidc(_user);
+        signing.Override = request =>
+        {
+            _clock.Now = _clock.Now.AddHours(1);
+            using (var other = NewContext())
+                Assert.Equal("preview_expired", NewService(other).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash).GetAwaiter().GetResult().ErrorCode);
+            signing.Override = null;
+            return signing.SignAsync("x", request).GetAwaiter().GetResult();
+        };
+
+        await using var db = NewContext();
+        var svc = NewService(db, signing);
+        var r = afterPhoneApproval
+            ? await svc.ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)
+            : await svc.ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None);
+
+        Assert.Equal((ConfirmOutcome.Failed, "preview_expired"), (r.Outcome, r.ErrorCode));
+        Assert.Empty(_mcp.Submits);
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal((StepStatus.Expired, ActionPreviewStatus.Expired), (step.Status, preview.Status));
+        Assert.Empty(step.TxIds);
+    }
+
+    // The second step of a two-step action is planned, not built: its hash on the card is blank. Asking about it must not be answered with step 1's landing.
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ReconcileWithABlankHash_IsRefused_NeverAnsweredForAnotherStep(string blank)
+    {
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Pending);
+        var b = await BuildPreviewAsync();
+        Assert.Equal(ConfirmOutcome.Submitted, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Confirmed, 777);
+        await using var db = NewContext();
+        var ex = await Assert.ThrowsAsync<PreviewException>(() => NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, blank));
+        Assert.Equal(PreviewError.HashMismatch, ex.Error);
+        Assert.Equal(StepStatus.Submitted, (await LoadAsync(b.PreviewId)).Step.Status);
+    }
+
     [Fact]
     public async Task ReconcileWithTheHashOfNoStep_IsRefused()
     {

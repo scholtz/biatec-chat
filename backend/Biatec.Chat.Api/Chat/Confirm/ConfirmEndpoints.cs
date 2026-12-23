@@ -20,7 +20,7 @@ public sealed record ConfirmRequest
 
 public sealed record ReconcileRequest
 {
-    /// <summary>The group hash of the step to ask about. Without it only a submitted or completed preview has an answer.</summary>
+    /// <summary>The group hash of the step to ask about. Without it only a submitted or completed preview has an answer; a blank one is refused.</summary>
     public string? GroupHash { get; init; }
 }
 
@@ -113,6 +113,8 @@ public static class ConfirmEndpoints
             var tenant = ctx.GetTenant()!;
             var session = await AuthEndpoints.FindLiveAsync(db, tenant, SessionEndpoints.ReadCookie(ctx.Request), clock.GetUtcNow(), ctx.RequestAborted);
             if (session is null || session.Tier == SessionTier.Anonymous) return Results.Unauthorized();
+            // A planned step has no hash yet, so nobody can have confirmed it: refused rather than answered for another step.
+            if (body?.GroupHash is { } asked && string.IsNullOrWhiteSpace(asked)) return Results.Problem("groupHash must not be blank.", statusCode: StatusCodes.Status400BadRequest);
             try { return ToHttp(await confirm.ReconcileAsync(session, previewId, ctx.RequestAborted, body?.GroupHash)); }
             catch (PreviewException ex)
             {

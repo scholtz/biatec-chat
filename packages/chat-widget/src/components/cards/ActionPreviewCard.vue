@@ -13,7 +13,9 @@ import {
   consentFor,
   downside,
   formatClock,
+  isPlannedStep,
   networkLabel,
+  nextStepIsPlanned,
   primaryAmount,
   remainingSeconds,
   safeUrl,
@@ -78,12 +80,15 @@ const consentRemaining = computed(() => {
 });
 
 const isOpen = computed(() => props.preview.status === "AwaitingConfirmation" && !activeConsent.value);
+/** The next step is not built yet: there is nothing to review or confirm, and the validity shown would be that of the step before. */
+const planned = computed(() => isOpen.value && nextStepIsPlanned(props.preview));
+const previousDone = computed(() => !props.preview.steps.some((s) => s.status === "Submitted"));
 const dashed = computed(() => !confirmed.value && ["awaitingConfirmation", "awaitingScope"].includes(key.value));
 const net = computed(() => networkLabel(props.preview));
 const fall = computed(() => downside(props.preview));
 const multi = computed(() => props.preview.steps.length > 1);
 const live = computed(() => !["completed", "failed", "cancelled", "expired", "rejected", "timedOut", "unknown"].includes(key.value));
-const countdownShown = computed(() => live.value && !waitingForPhone.value);
+const countdownShown = computed(() => live.value && !waitingForPhone.value && !planned.value);
 
 const confirmLabel = computed(() => {
   const action = actionWord(props.preview);
@@ -94,7 +99,7 @@ const confirmLabel = computed(() => {
 });
 const tooLittle = computed(() => remaining.value < CONFIRM_MIN_SECONDS);
 const canConfirm = computed(
-  () => isOpen.value && reviewed.value && acknowledged.value && !tooLittle.value && !props.submitting && !confirmed.value,
+  () => isOpen.value && !planned.value && reviewed.value && acknowledged.value && !tooLittle.value && !props.submitting && !confirmed.value,
 );
 const hint = computed(() => {
   if (!isOpen.value) return "";
@@ -158,7 +163,8 @@ function onConfirm() {
   >
     <header class="bc-card-head">
       <h3 class="bc-card-title">{{ preview.intent }}</h3>
-      <StatusBadge :status="key" />
+      <span v-if="planned" class="bc-muted">{{ t("cards.preview.planned") }}</span>
+      <StatusBadge v-else :status="key" />
     </header>
     <div class="bc-card-meta">
       <span class="bc-tag" :data-network="net">{{ t(`cards.preview.${net}`) }}</span>
@@ -169,7 +175,8 @@ function onConfirm() {
       <li v-for="s in preview.steps" :key="s.stepId" class="bc-step" :data-status="stepStatusKey(s)">
         <span class="bc-step-n bc-num">{{ t("cards.preview.step", { n: Number(s.index) + 1 }) }}</span>
         <span class="bc-step-title">{{ s.title }}</span>
-        <StatusBadge :status="outcomeUnknown && s.status === 'Signing' ? 'unknown' : stepStatusKey(s)" />
+        <span v-if="isPlannedStep(s)" class="bc-muted">{{ t("cards.preview.planned") }}</span>
+        <StatusBadge v-else :status="outcomeUnknown && s.status === 'Signing' ? 'unknown' : stepStatusKey(s)" />
         <template v-if="s.transactionId">
           <a v-if="safeUrl(s.explorerUrl)" class="bc-link bc-num bc-break" :href="safeUrl(s.explorerUrl)!" target="_blank" rel="noopener noreferrer">{{ s.transactionId }}</a>
           <span v-else class="bc-num bc-break">{{ s.transactionId }}</span>
@@ -216,7 +223,7 @@ function onConfirm() {
       <span>{{ t("cards.preview.validFor") }}</span>
       <time class="bc-num" data-test="countdown">{{ formatClock(remaining) }}</time>
     </p>
-    <p v-if="live && remaining === 0 && !waitingForPhone" class="bc-note" role="status">{{ t("cards.preview.expired") }}</p>
+    <p v-if="countdownShown && remaining === 0" class="bc-note" role="status">{{ t("cards.preview.expired") }}</p>
 
     <div v-if="warnSession && live" class="bc-note" role="status" data-test="session-warning">
       <p>{{ t("cards.preview.sessionWarn", { time: formatClock(sessionLeft ?? 0) }) }}</p>
@@ -246,6 +253,8 @@ function onConfirm() {
       <Button variant="soft" @click="emit('authorize', 'sign')">{{ t("cards.preview.authorize") }}</Button>
       <Button variant="ghost" @click="emit('cancel', preview.previewId)">{{ t("cards.preview.cancel") }}</Button>
     </div>
+
+    <p v-else-if="planned" class="bc-note" role="status" data-test="next-step">{{ t(previousDone ? "cards.preview.nextStepReady" : "cards.preview.nextStepWaits") }}</p>
 
     <template v-else-if="isOpen">
       <p v-if="hint" class="bc-hint" data-test="hint">{{ hint }}</p>

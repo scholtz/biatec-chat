@@ -65,6 +65,7 @@
     "previewConfirmFailed": "The confirmation was not accepted. Please try again.",
     "previewFailed": "The action could not be completed.",
     "previewOutcomeUnknown": "It is not known whether this action went through: the answer did not arrive. It may have been signed and may still complete. Look at the latest transactions in your wallet before you ask for it again.",
+    "previewNow": "{action}: {status}",
     "previewNotConfirmed": "The confirmation did not go through, and nothing was submitted. You can confirm again.",
     "previewNotLanded": "The transaction did not go through before it expired, so nothing moved. Ask for a fresh preview to try again.",
     "previewNetworkRejected": "The network rejected the transaction, so nothing moved. Ask for a fresh preview to try again.",

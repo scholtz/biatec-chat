@@ -443,20 +443,20 @@ describe("following a phone approval", () => {
     expect(m.entry().prediction).toBe("fresh text");
   });
 
-  it("a card the backend re-sends as awaiting the phone after this widget timed it out is asked about, not left half-closed", async () => {
+  it("a card the backend re-sends as awaiting the phone after its consent timed out is asked about, not left half-closed", async () => {
     const shortExpiry = iso(Date.now() + 1_000);
     const consent = fakeConsent({
       stream: vi.fn(async function* () {
         throw new TransportError("down", 503);
       }),
-      poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: pending({ expiresAt: shortExpiry }), result: null })),
+      poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: Date.now() < Date.parse(shortExpiry) ? pending({ expiresAt: shortExpiry }) : ended("TimedOut"), result: null })),
     });
     const events: ChatEvent[] = [{ type: "preview_card", preview: preview() }];
     const m = await mountChat(consent, events);
     wrapper = m.wrapper;
     m.confirm.mockResolvedValueOnce(result("consent_pending", { consent: pending({ expiresAt: shortExpiry }) }));
     await m.chat.confirmPreview("p1");
-    await advance(12_000); // past the consent's expiry and the grace: timed out on this side's clock
+    await advance(12_000); // past the consent's expiry and the grace: the backend says it timed out
     expect(m.entry().preview.status).toBe("Expired");
     const polls = consent.poll.mock.calls.length;
     events.length = 0;
@@ -955,8 +955,50 @@ describe("when the stream fails", () => {
     }
   });
 
-  it("gives up ten seconds after the consent's expiry and says it timed out", async () => {
+  it("a browser clock that runs ahead does not end a consent the backend still calls pending", async () => {
     const expiresAt = iso(Date.now() + 20_000);
+    let answer: ConsentPoll = { ok: true, consent: pending({ expiresAt }), result: null };
+    const consent = fakeConsent({
+      stream: vi.fn(async function* () {
+        throw new TransportError("down", 503);
+      }),
+      poll: vi.fn(async (): Promise<ConsentPoll> => answer),
+    });
+    const m = await mountChat(consent, [{ type: "preview_card", preview: preview() }]);
+    wrapper = m.wrapper;
+    m.confirm.mockResolvedValueOnce(result("consent_pending", { consent: pending({ expiresAt }) }));
+    await m.chat.confirmPreview("p1");
+    await advance(240_000); // minutes past expiry + 10 s by this clock: the phone can still approve
+    expect(m.entry().preview.status).toBe("AwaitingApproval");
+    expect(m.entry().consent).toMatchObject({ state: "Pending", bindingCode: CODE });
+    expect(m.entry().note).toBe("");
+    expect(consent.poll.mock.calls.length).toBeLessThan(40); // asked with pauses, not in a tight loop
+    answer = { ok: true, consent: ended("TimedOut"), result: null }; // only the backend's answer ends it
+    await advance(16_000);
+    expect(m.entry().preview.status).toBe("Expired");
+    expect(m.entry().consent).toMatchObject({ state: "TimedOut", bindingCode: null });
+    expect(m.entry().note).toContain("timed out");
+    const polls = consent.poll.mock.calls.length;
+    await advance(60_000);
+    expect(consent.poll.mock.calls.length).toBe(polls);
+  });
+
+  it("an approval given while this clock is already past the deadline is shown", async () => {
+    const expiresAt = iso(Date.now() + 5_000);
+    let answer: ConsentPoll = { ok: true, consent: pending({ expiresAt }), result: null };
+    const consent = fakeConsent({ poll: vi.fn(async (): Promise<ConsentPoll> => answer) });
+    const m = await mountChat(consent, [{ type: "preview_card", preview: preview() }]);
+    wrapper = m.wrapper;
+    m.confirm.mockResolvedValueOnce(result("consent_pending", { consent: pending({ expiresAt }) }));
+    await m.chat.confirmPreview("p1");
+    await advance(60_000);
+    answer = { ok: true, consent: ended("Approved"), result: result("landed", { txIds: ["TXC"] }) };
+    await advance(16_000);
+    expect(m.entry().preview.status).toBe("Completed");
+  });
+
+  it("a consent the backend never ends is not followed for ever, and the card then makes no claim", async () => {
+    const expiresAt = iso(Date.now() + 5_000);
     const consent = fakeConsent({
       stream: vi.fn(async function* () {
         throw new TransportError("down", 503);
@@ -967,14 +1009,11 @@ describe("when the stream fails", () => {
     wrapper = m.wrapper;
     m.confirm.mockResolvedValueOnce(result("consent_pending", { consent: pending({ expiresAt }) }));
     await m.chat.confirmPreview("p1");
-    await advance(29_000);
-    expect(m.entry().preview.status).toBe("AwaitingApproval");
-    await advance(2_000); // past expiry + 10 s: the last look at the backend, which still says pending
-    expect(m.entry().preview.status).toBe("Expired");
-    expect(m.entry().consent).toMatchObject({ state: "TimedOut", bindingCode: null });
-    expect(m.entry().note).toContain("timed out");
+    await advance(30 * 60_000);
+    expect(m.entry().unknown).toBe("HASH-1");
+    expect(m.entry().note).not.toMatch(/Nothing was signed|fresh preview/);
     const polls = consent.poll.mock.calls.length;
-    await advance(60_000);
+    await advance(600_000);
     expect(consent.poll.mock.calls.length).toBe(polls);
   });
 
@@ -1004,6 +1043,7 @@ describe("when the stream fails", () => {
         yield status(soon());
         await open(signal); // never ends on its own
       }),
+      poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: ended("TimedOut"), result: null })),
     });
     const m = await mountChat(consent, [{ type: "preview_card", preview: preview() }]);
     wrapper = m.wrapper;
@@ -1036,13 +1076,13 @@ describe("when the stream fails", () => {
     expect(consent.poll.mock.calls.length).toBe(whileHidden + 1);
   });
 
-  it("a hidden tab still shows the time-out when the consent's deadline passes", async () => {
+  it("a hidden tab still shows the end when the consent's deadline passes", async () => {
     const expiresAt = iso(Date.now() + 100_000);
     const consent = fakeConsent({
       stream: vi.fn(async function* () {
         throw new TransportError("down", 503);
       }),
-      poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: pending({ expiresAt }), result: null })),
+      poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: Date.now() < Date.parse(expiresAt) ? pending({ expiresAt }) : ended("TimedOut"), result: null })),
     });
     const m = await mountChat(consent, [{ type: "preview_card", preview: preview() }]);
     wrapper = m.wrapper;
@@ -1267,15 +1307,97 @@ describe("a card that is already waiting for the phone", () => {
     expect(m.entry().preview.status).toBe("Submitted");
   });
 
-  it("an expired one shows timed out without a request", async () => {
-    const consent = fakeConsent();
+  it("one that is expired by this clock is asked about, and only the backend's answer ends it", async () => {
+    const consent = fakeConsent({ poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: ended("TimedOut"), result: null })) });
     const m = await mountChat(consent, [{ type: "preview_card", preview: preview("AwaitingApproval", { expiresAt: iso(Date.now() - 60_000) }) }]);
     wrapper = m.wrapper;
     await settle();
-    expect(consent.poll).not.toHaveBeenCalled();
+    expect(consent.poll).toHaveBeenCalledTimes(1);
     expect(consent.stream).not.toHaveBeenCalled();
     expect(m.entry().preview.status).toBe("Expired");
     expect(m.entry().consent!.state).toBe("TimedOut");
+  });
+
+  // The backend maps a confirmed action to "Signing" for the whole card, also while its step waits for the phone.
+  it("one sent as Signing whose step waits for the phone is followed too", async () => {
+    const consent = fakeConsent();
+    const p = preview("Signing");
+    const m = await mountChat(consent, [{ type: "preview_card", preview: { ...p, steps: [{ ...p.steps[0]!, status: "AwaitingApproval" }] } }]);
+    wrapper = m.wrapper;
+    await settle();
+    expect(m.entry().preview.status).toBe("AwaitingApproval");
+    expect(m.entry().consent).toMatchObject({ bindingCode: CODE });
+    expect(consent.stream).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The same request asked again: the backend sends the card as it is stored, "Signing" while a confirm or an approval is being finished.
+describe("a card sent again as Signing", () => {
+  const signing: ChatEvent = { type: "preview_card", preview: preview("Signing") };
+
+  it("keeps an unknown outcome unknown, and goes on asking", async () => {
+    const events: ChatEvent[] = [{ type: "preview_card", preview: preview() }];
+    const reconcile = vi.fn(async () => result("in_progress"));
+    const m = await mountChat(undefined, events, { previews: { confirm: vi.fn(async () => Promise.reject(new Error("offline"))), reconcile } });
+    wrapper = m.wrapper;
+    await m.chat.confirmPreview("p1");
+    await settle();
+    events.splice(0, 1, signing);
+    await m.chat.send("again");
+    expect(m.entry().unknown).toBe("HASH-1");
+    expect(m.entry().note).toContain("not known whether this action went through");
+    reconcile.mockResolvedValue(result("landed", { txIds: ["TX1"] }));
+    await advance(6_000);
+    expect(m.entry().preview.status).toBe("Completed");
+  });
+
+  it("starts asking again when the checks had run out", async () => {
+    const events: ChatEvent[] = [{ type: "preview_card", preview: preview() }];
+    const reconcile = vi.fn(async () => result("in_progress"));
+    const m = await mountChat(undefined, events, { previews: { confirm: vi.fn(async () => Promise.reject(new Error("offline"))), reconcile } });
+    wrapper = m.wrapper;
+    await m.chat.confirmPreview("p1");
+    await advance(1_000_000);
+    const asked = reconcile.mock.calls.length;
+    events.splice(0, 1, signing);
+    await m.chat.send("again");
+    await settle();
+    expect(reconcile.mock.calls.length).toBe(asked + 1);
+  });
+
+  it("does not stop a running phone-approval follower", async () => {
+    const events: ChatEvent[] = [{ type: "preview_card", preview: preview() }];
+    let finish!: () => void;
+    const consent = fakeConsent({
+      stream: vi.fn(async function* () {
+        yield status(pending());
+        await new Promise<void>((r) => (finish = r));
+        yield status(ended("Approved"));
+        yield done(result("landed", { txIds: ["TX2"] }));
+      }),
+    });
+    const m = await mountChat(consent, events);
+    wrapper = m.wrapper;
+    await m.chat.confirmPreview("p1");
+    await settle();
+    events.splice(0, 1, signing);
+    await m.chat.send("again");
+    await settle();
+    expect(m.entry().preview.status).toBe("AwaitingApproval");
+    expect(m.entry().consent).toMatchObject({ bindingCode: CODE });
+    finish();
+    await settle();
+    expect(consent.stream).toHaveBeenCalledTimes(1);
+    expect(m.entry().preview.status).toBe("Completed");
+  });
+
+  it("found by a widget that follows nothing (another tab, a reload) is asked about", async () => {
+    const reconcile = vi.fn(async () => result("landed", { txIds: ["TX3"] }));
+    const m = await mountChat(undefined, [signing], { previews: { confirm: vi.fn(), reconcile } });
+    wrapper = m.wrapper;
+    await settle();
+    expect(reconcile).toHaveBeenCalledWith("p1", "HASH-1", expect.any(AbortSignal));
+    expect(m.entry().preview.status).toBe("Completed");
   });
 
   it("a poll that finds the consent already ended finishes the card", async () => {

@@ -192,6 +192,8 @@ public sealed class ConsentStreamEndpointTests : IAsyncLifetime
         Assert.Contains("\"status\":\"awaiting_confirmation\"", text);
 
         Assert.Equal(HttpStatusCode.Conflict, (await ReconcileAsync(new { groupHash = new string('b', 64) })).Code);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ReconcileAsync(new { groupHash = "" })).Code);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ReconcileAsync(new { groupHash = " " })).Code);
         Assert.Equal(HttpStatusCode.Conflict, (await ReconcileAsync(new { })).Code);
         Assert.Equal(HttpStatusCode.Conflict, (await ReconcileAsync(null)).Code);
     }

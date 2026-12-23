@@ -65,6 +65,7 @@
     "previewConfirmFailed": "Potvrdenie nebolo prijaté. Skúste to prosím znova.",
     "previewFailed": "Akciu sa nepodarilo dokončiť.",
     "previewOutcomeUnknown": "Nie je známe, či táto akcia prebehla: odpoveď neprišla. Mohla byť podpísaná a ešte sa môže dokončiť. Skôr než o ňu požiadate znova, pozrite si posledné transakcie vo svojej peňaženke.",
+    "previewNow": "{action}: {status}",
     "previewNotConfirmed": "Potvrdenie neprešlo a nič sa neodoslalo. Môžete potvrdiť znova.",
     "previewNotLanded": "Transakcia neprebehla pred uplynutím svojej platnosti, takže sa nič nepresunulo. Ak to chcete skúsiť znova, požiadajte o nový náhľad.",
     "previewNetworkRejected": "Sieť transakciu odmietla, takže sa nič nepresunulo. Ak to chcete skúsiť znova, požiadajte o nový náhľad.",

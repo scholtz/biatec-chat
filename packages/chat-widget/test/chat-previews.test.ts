@@ -167,6 +167,69 @@ describe("preview cards in the conversation", () => {
     expect(w.text()).toContain("TX2");
   });
 
+  // The second step of a transfer or a safe creation is only planned: it is built after the first one has landed, and has no hash until then.
+  describe("a step that is not built yet", () => {
+    const planned = () =>
+      preview("AwaitingConfirmation", {
+        steps: [
+          { ...preview().steps[0]!, stepId: "s1", index: 0, title: "Opt in", groupHash: "H1", assets: [] },
+          { ...preview().steps[0]!, stepId: "p1:1", index: 1, title: "Send 5 USDC", groupHash: "" },
+        ],
+      });
+
+    it.each([
+      ["submitted", "after the previous one has completed"],
+      ["landed", "The previous step is done"],
+    ])("is not offered for confirmation after step 1 %s; the card says what happens next", async (status, text) => {
+      const { svc, confirm } = setup([card(planned())], [result(status, { txIds: ["TX1"] })]);
+      const reconcile = vi.fn(async (_id: string, _hash: string) => result("submitted", { txIds: ["TX1"] }));
+      svc.previews = { confirm, reconcile };
+      const w = await chat(svc);
+      expect(w.text()).toContain("Not prepared yet"); // from the start, for step 2 only
+      await confirmClick(w);
+      expect(w.find("[data-test=confirm]").exists()).toBe(false);
+      expect(w.find("[data-test=review]").exists()).toBe(false);
+      expect(w.findAll("button").some((b) => b.text() === "Cancel")).toBe(false);
+      expect(w.get("[data-test=next-step]").text()).toContain(text);
+      expect(w.text()).not.toContain("This preview has expired");
+      expect(w.find("[data-testid=check-outcome]").exists()).toBe(status === "submitted");
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(reconcile.mock.calls.every(([, hash]) => hash === "H1")).toBe(true);
+    });
+
+    it("never gets step 1's landing: step 2 stays planned, and is confirmed once the backend has built it", async () => {
+      const events = [card(planned())];
+      const { svc, confirm } = setup(events, [result("submitted", { txIds: ["TX1"] }), result("landed", { txIds: ["TX2"] })]);
+      svc.previews = { confirm, reconcile: vi.fn(async () => result("landed", { txIds: ["TX1"] })) };
+      const w = await chat(svc);
+      await confirmClick(w);
+      await w.get("[data-testid=check-outcome]").trigger("click");
+      await vi.waitFor(() => expect(w.get("[data-test=next-step]").text()).toContain("The previous step is done"));
+      const rows = w.findAll(".bc-step");
+      expect(rows[0]!.attributes("data-status")).toBe("completed");
+      expect(rows[1]!.attributes("data-status")).toBe("awaitingConfirmation");
+      expect(rows[1]!.text()).not.toContain("TX1");
+
+      const p = planned();
+      events.splice(0, 1, card({ ...p, steps: [{ ...p.steps[0]!, status: "Completed", transactionId: "TX1" }, { ...p.steps[1]!, stepId: "s2", groupHash: "H2" }] }));
+      await w.get("textarea").setValue("continue");
+      await w.get("[data-testid=send]").trigger("click");
+      await flushPromises();
+      expect(w.find("[data-test=next-step]").exists()).toBe(false);
+      await confirmClick(w);
+      expect(confirm).toHaveBeenLastCalledWith("p1", "H2");
+      expect(w.get("article.bc-card").attributes("aria-label")).toBe("Receipt");
+    });
+
+    it("a card the backend sends between the two steps is not a receipt of an open submission", async () => {
+      const p = planned();
+      const { svc } = setup([card({ ...p, status: "Submitted", steps: [{ ...p.steps[0]!, status: "Completed", transactionId: "TX1" }, p.steps[1]!] })], []);
+      const w = await chat(svc);
+      expect(w.get("[data-test=next-step]").text()).toContain("The previous step is done");
+      expect(w.find("[data-testid=check-outcome]").exists()).toBe(false);
+    });
+  });
+
   it("a double click on Cancel posts one cancel", async () => {
     const { svc, cancelPreview } = setup([card(preview())], []);
     let release!: (v: boolean) => void;
@@ -327,6 +390,15 @@ describe("preview cards in the conversation", () => {
       expect(w.get("article.bc-card").attributes("data-status")).toBe("failed");
       expect(w.get(".bc-preview-note").text()).toContain("did not go through before it expired");
       expect(w.find("[data-testid=check-outcome]").exists()).toBe(false);
+    });
+
+    it.each([
+      [result("landed", { txIds: ["TX5"] }), "Swap 100 USDC for ALGO: Completed"],
+      [result("failed", { errorCode: "expired" }), "Swap 100 USDC for ALGO: Failed"],
+      [result("consent_pending", { consent: { previewId: "p1", stepId: "s1", state: "Pending", bindingCode: "4821" } }), "Swap 100 USDC for ALGO: Waiting for approval on your phone"],
+    ])("a screen reader hears how it ended (%#)", async (answer, heard) => {
+      const { w } = await lost(answer);
+      expect(w.findAll("[aria-live=polite]").map((e) => e.text())).toContain(heard);
     });
 
     it("a lost session asks to sign in, and still makes no claim", async () => {

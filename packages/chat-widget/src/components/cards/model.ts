@@ -100,6 +100,17 @@ export function downside(p: ActionPreview): { amount: string; currency: string }
   return currency && total > 0 ? { amount: (total * 0.1).toFixed(2), currency } : null;
 }
 
+/** A later step of a multi-step action that is only planned: the backend builds it after the previous one has landed. Until then it has no group hash, so there is nothing to confirm. */
+export function isPlannedStep(step: ActionStep): boolean {
+  return step.status === "AwaitingConfirmation" && !step.groupHash?.trim();
+}
+
+/** The next step the user would decide on is only planned. */
+export function nextStepIsPlanned(preview: ActionPreview): boolean {
+  const next = preview.steps.find((s) => s.status === "AwaitingConfirmation");
+  return preview.status === "AwaitingConfirmation" && !!next && isPlannedStep(next);
+}
+
 export function stepStatusKey(step: ActionStep): StatusKey {
   return PREVIEW_STATUS[step.status];
 }

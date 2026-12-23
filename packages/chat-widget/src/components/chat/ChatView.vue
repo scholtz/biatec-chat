@@ -158,7 +158,7 @@ const toolState = (s: string) => (TOOL_STATE_KEY[s] ? t(TOOL_STATE_KEY[s]!) : ""
 const toolIcon = (s: string): Component => (s === "Succeeded" ? Check : s === "Failed" ? TriangleAlert : Loader);
 const cardText = (m: ChatMessage) => m.signIn?.description ?? t(m.signIn?.reason === "ElevateScope" ? "chat.elevateCard" : "chat.signInCard");
 /** The action was confirmed and it is not known (yet) whether it landed: the user can ask again. */
-const outcomeOpen = (pv: PreviewEntry) => !!pv.unknown || pv.preview.status === "Submitted";
+const outcomeOpen = (pv: PreviewEntry) => pv.unknown != null || pv.preview.status === "Submitted" || pv.preview.steps.some((s) => s.status === "Submitted");
 const showThinking = (m: ChatMessage) => m.role === "assistant" && m.streaming && !m.text && !m.signIn && !m.error && !m.previews?.length;
 </script>
 
@@ -215,7 +215,7 @@ const showThinking = (m: ChatMessage) => m.role === "assistant" && m.streaming &
                 :prediction="pv.prediction"
                 :session-expires-at="sessionExpiresAt"
                 :submitting="pv.submitting"
-                :outcome-unknown="!!pv.unknown"
+                :outcome-unknown="pv.unknown != null"
                 @confirm="emit('confirmPreview', $event)"
                 @cancel="emit('cancelPreview', $event)"
                 @authorize="(scope) => emit('authorizePreview', pv.preview.previewId, scope)"
