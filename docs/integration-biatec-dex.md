@@ -153,6 +153,17 @@ is `backendUrl` plus the route (`packages/chat-widget/test/path-mount.test.ts`).
 
 The DEX page and the chat now share an origin, and the `__Host-` cookie (which has to be `Path=/`) is sent with every request to `beta.dex.biatec.io`, also to the DEX static-site server and anything else behind that ingress, not only to `/chat`. It is `HttpOnly`, so page script cannot read it, but keep cookie values out of the access logs of everything on that host. That does not widen trust: `dex.biatec.io` is already an allowed origin of the Biatec tenant, so script on a DEX page could always call the backend with the cookie; the cookie is `HttpOnly` and fund-moving actions still need the phone. All of `/chat` is forwarded on purpose: the backend answers only the widget's routes on that host (`session`, `chat`, `auth`, `public`, `.well-known`) and gives everything else a clean 404 (`/chat/health`, `/chat/onboarding/**`, `/chat/contracts`, ...), where an ingress that forwarded only those routes would hand every other `/chat/...` URL to the DEX single-page app as HTML with a 200 and need an edit whenever the widget gains a route.
 
+Not supported: an ingress that strips the prefix (a `rewrite-target` that captures less than the whole path), and forwarded-prefix or forwarded-host headers. The
+backend reads neither, by design (see PRODUCT-DESCRIPTION.md, "Path-mounted hosts"). Check after a deploy:
+
+```bash
+curl -i https://beta.dex.biatec.io/chat/session/probe   # 200 and a Set-Cookie: __Host-biatec_session=...; path=/; secure; httponly; samesite=lax
+curl -i http://stage.chat.biatec.io/chat/session/probe -H 'Host: beta.dex.biatec.io'   # 308 to https: the chat cluster does not serve the host over plain http
+curl -i https://beta.dex.biatec.io/health               # the DEX app, not the chat backend
+curl -i https://beta.dex.biatec.io/chat/health          # 404: no probe route behind the mount
+curl -i https://stage.chat.biatec.io/health             # 200 Healthy: the backend itself
+```
+
 #### Verifying the hop (to do by the owner of BiatecDEX, BiatecDEX#87)
 
 The DEX cluster forwards sessions to the chat cluster over the internet, so it has to check whom it talks to. The certificate to expect is the
@@ -187,17 +198,6 @@ another certificate authority: add the new root first, change the issuer afterwa
 already presents the right certificate when it is asked for `stage.chat.biatec.io`. `k8s/stage/dex-beta-ingress-test/run.sh` proves the
 annotations with a second ingress-nginx: a certificate of the trusted root is accepted, also after a renewal with a new key and another
 intermediate, and one of another root or for another name is refused with a 502.
-
-Not supported: an ingress that strips the prefix (a `rewrite-target` that captures less than the whole path), and forwarded-prefix or forwarded-host headers. The
-backend reads neither, by design (see PRODUCT-DESCRIPTION.md, "Path-mounted hosts"). Check after a deploy:
-
-```bash
-curl -i https://beta.dex.biatec.io/chat/session/probe   # 200 and a Set-Cookie: __Host-biatec_session=...; path=/; secure; httponly; samesite=lax
-curl -i http://stage.chat.biatec.io/chat/session/probe -H 'Host: beta.dex.biatec.io'   # 308 to https: the chat cluster does not serve the host over plain http
-curl -i https://beta.dex.biatec.io/health               # the DEX app, not the chat backend
-curl -i https://beta.dex.biatec.io/chat/health          # 404: no probe route behind the mount
-curl -i https://stage.chat.biatec.io/health             # 200 Healthy: the backend itself
-```
 
 ## Known limitations
 
