@@ -3,11 +3,13 @@
 
     python infra/ci/check_dependencies.py             # npm (pnpm-lock.yaml, development packages included) and NuGet (backend, transitive)
     python infra/ci/check_dependencies.py --npm       # one of the two; also --nuget
+    python infra/ci/check_dependencies.py --unreachable-warns   # the stage deploy: an unreachable registry is a warning, nothing else is
     python infra/ci/check_dependencies.py --self-test
 
 Advisories of moderate severity and above fail, low ones are printed. An advisory that cannot be fixed yet goes on
 infra/ci/dependency-allowlist.json with a reason and an expiry date (docs/security-notes-dependencies.md); an expired entry fails.
-Exit code 1: an advisory or a bad allow-list. Exit code 2: the scan did not run (registry unreachable), so nothing is known either way.
+Exit code 1: an advisory, a bad allow-list, or pnpm's own ignore list (auditConfig). Exit code 2: a registry could not be reached, so nothing
+is known either way. Exit code 3: there was an answer, but not a usable one.
 """
 import datetime
 import json
@@ -25,19 +27,57 @@ FIELDS = {"ecosystem", "advisory", "package", "reason", "expires"}
 MAX_DAYS = 180
 GHSA = re.compile(r"GHSA(?:-[0-9a-z]{4}){3}")
 WAITS = (5, 20)  # seconds between the attempts
+NETWORK = re.compile(r"\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ECONNABORTED|EHOSTUNREACH|ENETUNREACH|EPIPE|ETIMEDOUT|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT)\b"
+                     r"|network timeout at")
+OUTAGE = r"(?:408|429|5\d\d)\b"  # HTTP statuses of a registry that is down or overloaded
 
 
 class NotScanned(Exception):
-    """The registry gave no answer, or one that is not an audit result."""
+    """The answer is not an audit result."""
+
+
+class Unreachable(NotScanned):
+    """No answer from the registry. Only what is recognised as an outage counts: the stage deploy goes on after it."""
+
+
+def npm_failure(code, message):
+    outage = NETWORK.search(f"{code} {message}") or re.search(rf"audit endpoint .* responded with {OUTAGE}", message)
+    return (Unreachable if outage else NotScanned)(f"{code}: {message}")
+
+
+def nuget_failure(text):
+    """dotnet has no error code for it: a remote source failed, and not with a certificate error or a status such as 401 or 404."""
+    statuses = re.findall(r"does not indicate success: (\d+)", text)
+    outage = (re.search(r"Unable to load the service index|Failed to retrieve information about .* from remote source", text)
+              and all(re.match(OUTAGE, s) for s in statuses)
+              and not re.search(r"\bSSL\b|certificate", text, re.IGNORECASE)
+              and set(re.findall(r"error (NU\d+)", text)) <= {"NU1301"})
+    return (Unreachable if outage else NotScanned)(text.strip()[-800:])
+
+
+def check_audit_config(workspace, package):
+    """pnpm leaves the advisories that auditConfig ignores out of its answer, with no reason and no date."""
+    found = []
+    if any(re.search(r"\bauditConfig\b", line) for line in workspace.splitlines() if not line.lstrip().startswith("#")):
+        found.append("pnpm-workspace.yaml")
+    if "auditConfig" in (json.loads(package).get("pnpm") or {}):
+        found.append("package.json")
+    return [f"{name} sets auditConfig, which hides advisories from this check. Remove it and use infra/ci/dependency-allowlist.json" for name in found]
 
 
 def parse_npm(text):
     """(ecosystem, package, advisory, severity, detail) of each advisory in the output of `pnpm audit --json`."""
     data = parse_json(text)
     if "error" in data:
-        raise NotScanned(f"{data['error'].get('code')}: {data['error'].get('message')}" if isinstance(data["error"], dict) else data["error"])
+        error = data["error"] if isinstance(data["error"], dict) else {"message": data["error"]}
+        raise npm_failure(error.get("code"), str(error.get("message")))
     if not isinstance(data.get("advisories"), dict) or not data.get("metadata", {}).get("totalDependencies"):
         raise NotScanned("the answer is not an audit result: no advisories field, or no dependencies were checked")
+    counts = data["metadata"].get("vulnerabilities")
+    if not isinstance(counts, dict):
+        raise NotScanned("the answer has no count of the advisories")
+    if sum(counts.values()) > len(data["advisories"]):
+        raise NotScanned(f"the answer counts {sum(counts.values())} advisories but lists {len(data['advisories'])}: some are hidden, by pnpm's auditConfig for example")
     found = []
     for a in data["advisories"].values():
         paths = [p for f in a.get("findings", []) for p in f.get("paths", [])]
@@ -50,7 +90,7 @@ def parse_nuget(text, expected):
     """The same for `dotnet list package --vulnerable --format json`. `expected` is how many projects the solution has."""
     data = parse_json(text)
     if data.get("problems"):
-        raise NotScanned("; ".join(str(p.get("text", p)) for p in data["problems"]))
+        raise nuget_failure("; ".join(str(p.get("text", p)) for p in data["problems"]))
     projects = data.get("projects") or []
     if not expected or len(projects) != expected:
         raise NotScanned(f"{len(projects)} projects were checked, {SOLUTION} has {expected}")
@@ -129,12 +169,12 @@ def run(*command):
     if not exe:
         sys.exit(f"{command[0]} is required")
     # with_retries does the retrying: pnpm would add more than a minute to every attempt with its own.
-    env = {**os.environ, "npm_config_fetch_retries": "0"}
+    env = {**os.environ, "npm_config_fetch_retries": "0", "DOTNET_CLI_UI_LANGUAGE": "en"}
     # The exit code says little: pnpm gives 1 for an advisory and for no answer, dotnet 0 for an advisory. The output decides.
     try:
         return subprocess.run([exe, *command[1:]], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     except subprocess.TimeoutExpired:
-        raise NotScanned(f"{' '.join(command)} gave no answer in 5 minutes")
+        raise Unreachable(f"{' '.join(command)} gave no answer in 5 minutes")
 
 
 def scan_npm():
@@ -145,10 +185,10 @@ def scan_npm():
 def scan_nuget():
     r = run("dotnet", "restore", SOLUTION)
     if r.returncode:
-        raise NotScanned(f"dotnet restore failed: {(r.stdout + r.stderr).strip()[-500:]}")
+        raise nuget_failure(f"dotnet restore failed: {r.stdout}{r.stderr}")
     r = run("dotnet", "list", SOLUTION, "package", "--vulnerable", "--include-transitive", "--format", "json")
     if r.returncode:
-        raise NotScanned((r.stderr + r.stdout).strip()[:500])
+        raise nuget_failure(r.stderr + r.stdout)
     with open(os.path.join(ROOT, SOLUTION), encoding="utf-8") as f:
         return parse_nuget(r.stdout, len(re.findall(r"<Project\s", f.read())))
 
@@ -160,33 +200,51 @@ def with_retries(scan, waits=WAITS):
         except NotScanned as e:
             if wait is None:
                 raise
-            print(f"no answer, trying again in {wait} s: {e}", flush=True)
+            print(f"no usable answer, trying again in {wait} s: {e}", flush=True)
             time.sleep(wait)
 
 
-def check(scans, entries, today, waits=WAITS):
+def check(scans, entries, today, waits=WAITS, config_errors=(), unreachable_warns=False):
     """Prints the outcome and returns the exit code."""
-    errors, not_scanned, found, scanned = check_allowlist(entries, today), [], [], []
+    errors, not_scanned, found, scanned = [*config_errors, *check_allowlist(entries, today)], [], [], []
     for name, scan in scans.items():
         try:
             found += with_retries(scan, waits)
             scanned.append(name)
         except NotScanned as e:
-            not_scanned.append((name, " ".join(str(e).split())))
+            not_scanned.append((name, isinstance(e, Unreachable), " ".join(str(e).split())))
     more, notes = judge(found, entries, scanned)
     errors += more
     for note in notes:
         print(note)
     for e in errors:
         print(f"::error::{e}")
-    for name, why in not_scanned:
-        print(f"::error::The {name} dependencies were NOT scanned: the registry gave no usable answer after {len(waits) + 1} attempts. "
-              f"This is not a finding and says nothing about the change; run the job again. Answer: {why}")
+    code = 1 if errors else 0
+    for name, unreachable, why in not_scanned:
+        attempts = f"after {len(waits) + 1} attempts"
+        if not unreachable:
+            code = code or 3
+            print(f"::error::The {name} dependencies were NOT scanned: no usable answer {attempts}. Answer: {why}")
+            continue
+        text = f"The {name} dependencies were NOT scanned: the registry could not be reached {attempts}. This is not a finding and says nothing about the change"
+        if unreachable_warns:
+            print(f"::warning::{text}. Answer: {why}")
+            summarize(f"**Warning.** {text}. The deploy goes on; run the workflow `dependency-scan` when the registry is back.")
+        else:
+            code = code or 2
+            print(f"::error::{text}; run the job again. Answer: {why}")
     if more:
         print("Update the package, or see 'When the check fails' in docs/security-notes-dependencies.md")
     if not errors and not not_scanned:
         print(f"no advisory that fails the check: {', '.join(scanned)}")
-    return 1 if errors else 2 if not_scanned else 0
+    return code
+
+
+def summarize(text):
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text + "\n\n")
 
 
 def self_test():
@@ -196,9 +254,9 @@ def self_test():
     today = datetime.date(2026, 12, 23)
     ghsa = "GHSA-aaaa-bbbb-cccc"
 
-    def npm(severity=None):
+    def npm(severity=None, hidden=0):
         advisory = {"id": 1, "module_name": "p", "github_advisory_id": ghsa, "severity": severity, "title": "t", "findings": [{"paths": ["a>p"]}]}
-        return json.dumps({"advisories": {"1": advisory} if severity else {}, "metadata": {"totalDependencies": 3}})
+        return json.dumps({"advisories": {"1": advisory} if severity else {}, "metadata": {"totalDependencies": 3, "vulnerabilities": {"low": 0, "high": bool(severity) + hidden}}})
 
     def nuget(severity=None, projects=2, **more):
         package = {"id": "p", "resolvedVersion": "1.0.0", "vulnerabilities": [{"severity": severity, "advisoryurl": f"https://github.com/advisories/{ghsa}"}]}
@@ -208,13 +266,20 @@ def self_test():
     def entry(**change):
         return {"ecosystem": "npm", "advisory": ghsa, "package": "p", "reason": "r", "expires": "2027-01-31", **change}
 
-    def outcome(npm_text, nuget_text, *entries):
+    def outcome(npm_text, nuget_text, *entries, **options):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = check({"npm": lambda: parse_npm(npm_text), "nuget": lambda: parse_nuget(nuget_text, 2)}, entries, today, waits=(0,))
+            code = check({"npm": lambda: parse_npm(npm_text), "nuget": lambda: parse_nuget(nuget_text, 2)}, entries, today, waits=(0,), **options)
         return code, out.getvalue()
 
-    unreachable = json.dumps({"error": {"code": "ENOTFOUND", "message": "request failed"}})
+    def npm_error(code, message="request failed"):
+        return json.dumps({"error": {"code": code, "message": message}})
+
+    def bad_response(status):
+        return npm_error("ERR_PNPM_AUDIT_BAD_RESPONSE", f"The audit endpoint (at https://r/-/npm/v1/security/audits) responded with {status}: x")
+
+    unreachable = npm_error("ENOTFOUND")
+    no_index = "Unable to load the service index for source https://api.nuget.org/v3/index.json"
     cases = (
         ("clean", 0, "no advisory", npm(), nuget()),
         ("low", 0, "does not fail", npm("low"), nuget("Low")),
@@ -235,16 +300,40 @@ def self_test():
         ("twice", 1, "listed twice", npm("high"), nuget(), entry(), entry()),
         ("npm unreachable", 2, "npm dependencies were NOT scanned", unreachable, nuget()),
         ("npm unreachable, nuget advisory", 1, "npm dependencies were NOT scanned", unreachable, nuget("High")),
-        ("npm garbage", 2, "NOT scanned", "<html>502</html>", nuget()),
-        ("npm empty", 2, "NOT scanned", "", nuget()),
-        ("npm nothing checked", 2, "NOT scanned", json.dumps({"advisories": {}, "metadata": {"totalDependencies": 0}}), nuget()),
-        ("nuget problem", 2, "nuget dependencies were NOT scanned", npm(), nuget(problems=[{"level": "error", "text": "no source"}])),
-        ("nuget project missing", 2, "1 projects were checked", npm(), nuget(projects=1)),
+        ("npm down", 2, "could not be reached", bad_response(503), nuget()),
+        ("npm endpoint retired", 3, "no usable answer", bad_response(410), nuget()),
+        ("npm certificate", 3, "no usable answer", npm_error("CERT_HAS_EXPIRED"), nuget()),
+        ("npm garbage", 3, "NOT scanned", "<html>502</html>", nuget()),
+        ("npm empty", 3, "NOT scanned", "", nuget()),
+        ("npm hides an advisory", 3, "counts 1 advisories but lists 0", npm(hidden=1), nuget()),
+        ("npm hides one of two", 3, "counts 2 advisories but lists 1", npm("low", hidden=1), nuget()),
+        ("npm without a count", 3, "no count", json.dumps({"advisories": {}, "metadata": {"totalDependencies": 3}}), nuget()),
+        ("npm nothing checked", 3, "NOT scanned", json.dumps({"advisories": {}, "metadata": {"totalDependencies": 0}}), nuget()),
+        ("nuget problem", 3, "nuget dependencies were NOT scanned", npm(), nuget(problems=[{"level": "error", "text": "no source"}])),
+        ("nuget unreachable", 2, "could not be reached", npm(), nuget(problems=[{"text": f"{no_index}. No such host is known."}])),
+        ("nuget project missing", 3, "1 projects were checked", npm(), nuget(projects=1)),
         ("unused entry of an unscanned registry", 2, "NOT scanned", unreachable, nuget(), entry()),
     )
     for name, code, text, *args in cases:
         got, out = outcome(*args)
         assert got == code and text in out, f"{name}: expected {code} with '{text}', got {got}:\n{out}"
+        # In the stage deploy only an unreachable registry turns into a warning; every other outcome is the same.
+        got, out = outcome(*args, unreachable_warns=True)
+        assert got == (0 if code == 2 else code), f"{name}, --unreachable-warns: got {got}:\n{out}"
+        assert code != 2 or ("::warning::The" in out and "::error::" not in out and "no advisory" not in out), f"{name}, --unreachable-warns:\n{out}"
+    for text, expected in ((f"error NU1301: {no_index}.", Unreachable),
+                           (f"{no_index}. Response status code does not indicate success: 503 (Service Unavailable).", Unreachable),
+                           (f"{no_index}. Response status code does not indicate success: 401 (Unauthorized).", NotScanned),
+                           (f"{no_index}. The SSL connection could not be established, see inner exception.", NotScanned),
+                           (f"error NU1301: {no_index}. error NU1101: Unable to find package X.", NotScanned),
+                           ("error NU1301: The local source '/x' doesn't exist.", NotScanned), ("error MSB1009: Project file does not exist.", NotScanned)):
+        assert type(nuget_failure(text)) is expected, f"{text}: expected {expected.__name__}"
+    for workspace, package, count in (("packages:\n  - a\n# auditConfig: no\n", "{}", 0), ("auditConfig:\n  ignoreGhsas: [GHSA-a]\n", "{}", 1),
+                                      ('"auditConfig": {ignoreCves: [a]}\n', "{}", 1), ("", '{"pnpm": {"auditConfig": {"ignoreCves": ["a"]}}}', 1),
+                                      ("auditConfig:\n", '{"pnpm": {"auditConfig": {}}}', 2), ("", '{"pnpm": {"overrides": {}}}', 0)):
+        errors = check_audit_config(workspace, package)
+        assert len(errors) == count, f"auditConfig: {workspace!r} {package!r}: {errors}"
+        assert outcome(npm(), nuget(), config_errors=errors, unreachable_warns=True)[0] == bool(count)
     assert "matches nothing" not in outcome(unreachable, nuget(), entry())[1]
     answers = iter((unreachable, npm()))
     with contextlib.redirect_stdout(io.StringIO()):
@@ -260,7 +349,10 @@ def main():
     wanted = [name for name in scans if f"--{name}" in sys.argv]
     with open(ALLOWLIST, encoding="utf-8") as f:
         entries = json.load(f)["entries"]
-    return check({name: scans[name] for name in wanted or scans}, entries, datetime.date.today())
+    with open(os.path.join(ROOT, "pnpm-workspace.yaml"), encoding="utf-8") as workspace, open(os.path.join(ROOT, "package.json"), encoding="utf-8") as package:
+        config_errors = check_audit_config(workspace.read(), package.read())
+    return check({name: scans[name] for name in wanted or scans}, entries, datetime.date.today(), config_errors=config_errors,
+                 unreachable_warns="--unreachable-warns" in sys.argv)
 
 
 if __name__ == "__main__":

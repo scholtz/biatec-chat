@@ -4,7 +4,7 @@ State after T-275: no known advisory in the npm lockfile or the NuGet packages (
 
 ## The check
 
-CI job `dependencies` runs on every pull request and before every stage deploy. It covers `pnpm-lock.yaml` (development packages included) and the four backend projects
+CI job `dependencies` runs on every pull request and before every stage deploy, and the workflow `dependency-scan` runs the same check on `main` every day. It covers `pnpm-lock.yaml` (development packages included) and the four backend projects
 with their transitive packages. The authenticator's `pubspec.lock` has its own OSV scan (job `authenticator-security`). Run it locally with Python 3, pnpm and the .NET SDK:
 
 ```bash
@@ -14,15 +14,17 @@ python infra/ci/check_dependencies.py --self-test
 
 | Result | Meaning |
 | --- | --- |
-| Exit code 1 | An advisory of moderate severity or above, or an invalid or expired allow-list entry. Low advisories are printed and do not fail. |
-| Exit code 2, "were NOT scanned" | npm or NuGet gave no usable answer in three attempts. Nothing is known about the dependencies, so the job fails, but it is not a finding: run it again. |
+| Exit code 1 | An advisory of moderate severity or above, an invalid or expired allow-list entry, or `auditConfig` in `pnpm-workspace.yaml` or `package.json`. Low advisories are printed and do not fail. |
+| Exit code 2, "the registry could not be reached" | No answer from npm or NuGet in three attempts. Nothing is known about the dependencies, so the job fails, but it is not a finding: run it again. In a stage deploy (`--unreachable-warns`) this is a warning, also in the job summary, and the deploy goes on. |
+| Exit code 3, "no usable answer" | npm or NuGet answered, but not with a complete result: a changed format, a refused request, or fewer advisories listed than counted. Blocks a stage deploy too. |
 
 ### When the check fails
 
 A new advisory can fail it without a change in this repository.
 
 1. Update the package. For a transitive one: `pnpm update -r --depth Infinity --no-save <package>` (it does not move a package that is only an optional peer, such as `terser`: change its version
-   and `integrity`, from `npm view <package>@<version> dist.integrity`, in the lockfile, then check with `pnpm install --frozen-lockfile`), or a direct reference in the `.csproj` as for `MessagePack` below. Prefer a release that is
+   and `integrity`, from `npm view <package>@<version> dist.integrity`, in the lockfile, then check with `pnpm install --frozen-lockfile`. That does not compare the
+   dependencies with the registry: compare `npm view <package>@<version> dependencies peerDependencies` with its entries under `snapshots` (dependencies) and `packages` (peer dependencies)), or a direct reference in the `.csproj` as for `MessagePack` below. Prefer a release that is
    at least a week old, as Dependabot does here (`cooldown`), unless the fix is newer.
 2. If the package is declared but never loaded, leave it out with an override of value `"-"` in `pnpm-workspace.yaml`.
 3. If neither is possible, add an entry to [`infra/ci/dependency-allowlist.json`](../infra/ci/dependency-allowlist.json), reviewed in a pull request like any change:
@@ -42,7 +44,7 @@ A new advisory can fail it without a change in this repository.
 ```
 
 `ecosystem` is `npm` or `nuget`. All fields are required. `expires` is the last day the entry counts, at most 180 days ahead; after it the check fails until the package is updated or the entry is
-reviewed again. An entry that matches nothing any more gives a warning: remove it. Do not use pnpm's own ignore list (`auditConfig`): it has no reason and no date.
+reviewed again. An entry that matches nothing any more gives a warning: remove it. The check fails when pnpm's own ignore list (`auditConfig`) is set: it has no reason and no date.
 
 ## .NET
 
