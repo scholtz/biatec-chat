@@ -1,4 +1,5 @@
 using Biatec.Chat.Api.Agent;
+using Biatec.Chat.Api.Auth.Logout;
 using Biatec.Chat.Api.Hosting;
 using Biatec.Chat.Api.Sessions;
 using Biatec.Chat.Api.Tenancy;
@@ -155,7 +156,7 @@ public static class ElevationCompletion
     /// (docs/required-changes-biatec-oidc.md). That last step never undoes the elevation.
     /// </summary>
     public static async Task<bool> CompleteAsync(Tenant tenant, ChatSession session, PendingAuth pending, string code, TimeProvider clock,
-        IOidcClient oidc, IIdTokenValidator validator, ITokenVault vault, Logout.IRevocationService revocation, ILogger log, CancellationToken ct)
+        IOidcClient oidc, IIdTokenValidator validator, ITokenVault vault, IRevocationService revocation, ILogger log, CancellationToken ct)
     {
         var requestedScope = pending.Elevate;
         if (!ElevationScopes.IsAllowed(requestedScope)) return false;
@@ -164,6 +165,20 @@ public static class ElevationCompletion
         if (old is null || session.Tier != SessionTier.Authenticated) return false;
 
         var tokens = await oidc.ExchangeCodeAsync(tenant, code, pending.Verifier, ct);
+        var stored = false;
+        try { return stored = await StoreAsync(tenant, session, pending, requestedScope!, old, tokens, clock, validator, vault, revocation, log, ct); }
+        finally
+        {
+            // Refused, failed, or the session ended meanwhile: the new tokens are kept nowhere, so their refresh token must not stay valid (BCHAT-063).
+            if (!stored && !string.IsNullOrEmpty(tokens.RefreshToken) && tokens.RefreshToken != old.RefreshToken)
+                await revocation.TryRevokeOrParkAsync(tenant, tokens.RefreshToken, log, ct);
+        }
+    }
+
+    private static async Task<bool> StoreAsync(Tenant tenant, ChatSession session, PendingAuth pending, string requestedScope, TokenVaultEntry old, OidcTokenResponse tokens,
+        TimeProvider clock, IIdTokenValidator validator, ITokenVault vault, IRevocationService revocation, ILogger log, CancellationToken ct)
+    {
+        var sessionId = session.Id.ToString("N");
         if (string.IsNullOrEmpty(tokens.IdToken) || string.IsNullOrEmpty(tokens.RefreshToken)) return false;
         var identity = await validator.ValidateAsync(tokens.IdToken, tenant.OidcClientId, pending.Nonce, ct);
         // The consent must have been given by the account that owns this session, never another one.
@@ -172,7 +187,7 @@ public static class ElevationCompletion
         // No scope in the response means nothing was confirmed as granted: an elevation is refused rather than assumed (BCHAT-034).
         if (tokens.Scopes is not { } granted) return false;
         // The new scope must really have been granted (the user may have declined it).
-        if (Array.IndexOf(granted, requestedScope!) < 0) return false;
+        if (Array.IndexOf(granted, requestedScope) < 0) return false;
         // Scopes only grow within a session: a response that drops an allow-listed scope already held is refused,
         // so signing is never silently lost by a later elevation.
         foreach (var held in old.Scopes)
@@ -208,13 +223,7 @@ public static class ElevationCompletion
 
         // The replaced refresh token is still valid at Biatec OIDC: revoke it, or park it so the sweeper does.
         if (!string.IsNullOrEmpty(superseded.RefreshToken) && superseded.RefreshToken != tokens.RefreshToken)
-        {
-            try { await revocation.RevokeOrParkAsync(tenant, superseded.RefreshToken, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                log.LogWarning("The refresh token superseded by an elevation could not be revoked or parked: {ErrorType}", ex.GetType().Name);
-            }
-        }
+            await revocation.TryRevokeOrParkAsync(tenant, superseded.RefreshToken, log, ct);
         return true;
     }
 }

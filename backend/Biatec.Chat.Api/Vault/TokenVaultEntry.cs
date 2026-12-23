@@ -1,3 +1,5 @@
+using Biatec.Chat.Core.Data;
+
 namespace Biatec.Chat.Api.Vault;
 
 /// <summary>
@@ -28,6 +30,9 @@ public sealed class TokenRefreshResult
     public string? IdToken { get; init; }
     public string[]? Scopes { get; init; }
 
+    /// <summary>The tenant whose client the tokens were issued to; once the session has ended it can no longer be looked up.</summary>
+    public required Tenant Tenant { get; init; }
+
     public override string ToString() => "TokenRefreshResult { [redacted] }";
 }
 
@@ -36,6 +41,13 @@ public interface ITokenRefresher
 {
     /// <summary>The session id identifies the tenant (client credentials) the refresh token was issued to.</summary>
     Task<TokenRefreshResult> RefreshAsync(string sessionId, string refreshToken, CancellationToken ct);
+}
+
+/// <summary>Takes a rotated refresh token that no vault entry holds, because its session ended during the refresh.</summary>
+public interface IRefreshTokenRetirement
+{
+    /// <summary>Revokes the token or parks it for revocation. Throws when neither was possible.</summary>
+    Task RetireAsync(Tenant tenant, string refreshToken);
 }
 
 public sealed class VaultRefreshException(string message, Exception? inner = null) : Exception(message, inner);

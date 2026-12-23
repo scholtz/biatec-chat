@@ -281,4 +281,17 @@ public sealed class LogoutTests : IAsyncLifetime
         await using var db = NewContext();
         Assert.False(await db.ChatSessions.AnyAsync());
     }
+
+    [Fact]
+    public async Task Vault_FromTheAppsContainer_CanParkARotatedTokenOfAnEndedSession()
+    {
+        // The other tests replace the vault, so this one proves the production registration (BCHAT-063).
+        Assert.NotNull(ActivatorUtilities.CreateInstance<TokenVault>(_factory.Services));
+        await _factory.Services.GetRequiredService<IRefreshTokenRetirement>().RetireAsync(TenantSeed.BiatecChat(), "REFRESH-ROTATED");
+
+        await using var db = NewContext();
+        var parked = Assert.Single(await db.PendingRevocations.ToListAsync());
+        Assert.Equal("biatec-chat", parked.TenantId);
+        Assert.DoesNotContain("REFRESH-ROTATED", System.Text.Encoding.UTF8.GetString(parked.EncryptedRefreshToken));
+    }
 }
