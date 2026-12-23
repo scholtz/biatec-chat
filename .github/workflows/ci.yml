@@ -326,3 +326,7 @@ jobs:
       - name: Check the promotion steps
         if: ${{ !cancelled() }}
         run: bash infra/ci/test-promotion.sh
+      # A changed secret restarts the pods that read it (BCHAT-054): the committed apply step with the real kustomize and yq, fake cluster.
+      - name: Check the restart after a secret change
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-secret-restart.sh
