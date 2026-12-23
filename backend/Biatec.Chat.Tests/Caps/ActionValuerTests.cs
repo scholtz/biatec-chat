@@ -29,6 +29,20 @@ internal sealed class FakePrices : IMarketPriceReader
     }
 }
 
+/// <summary>Values a group that an executor really built. The fixtures build on the test network, so the group is moved to mainnet and the given ids stand for EURS and USDC.</summary>
+internal static class BuiltGroups
+{
+    public static Task<ActionValue> ValueAsync(string capability, IEnumerable<string> unsigned, ulong eurs, ulong usdc, ILiquidityPoolRegistry? pools = null)
+    {
+        var group = unsigned.Select(Transaction.FromBase64String).ToArray();
+        foreach (var t in group) (t.GenesisId, t.GenesisHash) = ("mainnet-v1.0", new Digest(Convert.FromBase64String(AlgorandGenesis.MainnetHash)));
+        var market = Options.Create(new MarketOptions { EurAssetId = eurs, UsdAssetId = usdc });
+        var prices = new FakePrices { AsOf = DateTimeOffset.UtcNow, Prices = { [(usdc, eurs)] = 0.9m } };
+        return new ActionValuer(new EurPrices(prices, market, TimeProvider.System), null, pools, market)
+            .ValueAsync(new ActionPreview { Capability = capability, CanonicalJson = "{}" }, group);
+    }
+}
+
 /// <summary>T-260: what a group is worth for the backend's caps. No database, no network.</summary>
 public sealed class ActionValuerTests
 {
