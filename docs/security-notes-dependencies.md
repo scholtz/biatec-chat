@@ -21,7 +21,8 @@ python infra/ci/check_dependencies.py --self-test
 
 A new advisory can fail it without a change in this repository.
 
-1. Update the package. For a transitive one: `pnpm update -r --depth Infinity --no-save <package>`, or a direct reference in the `.csproj` as for `MessagePack` below. Prefer a release that is
+1. Update the package. For a transitive one: `pnpm update -r --depth Infinity --no-save <package>` (it does not move a package that is only an optional peer, such as `terser`: change its version
+   and `integrity`, from `npm view <package>@<version> dist.integrity`, in the lockfile, then check with `pnpm install --frozen-lockfile`), or a direct reference in the `.csproj` as for `MessagePack` below. Prefer a release that is
    at least a week old, as Dependabot does here (`cooldown`), unless the fix is newer.
 2. If the package is declared but never loaded, leave it out with an override of value `"-"` in `pnpm-workspace.yaml`.
 3. If neither is possible, add an entry to [`infra/ci/dependency-allowlist.json`](../infra/ci/dependency-allowlist.json), reviewed in a pull request like any change:

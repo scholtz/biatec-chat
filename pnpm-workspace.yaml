@@ -24,5 +24,6 @@ overrides:
   "@algorandfoundation/algokit-utils>buffer": "-"
   # Only js-beautify's command line loads these; @vue/test-utils (tests) uses the library. Their glob, minimatch and semver have advisories
   # that js-beautify's version ranges do not let us fix (BCHAT-046).
+  # If an update of the library needs one, the tests of the widget, demo and admin packages fail on the import.
   "js-beautify>editorconfig": "-"
   "js-beautify>glob": "-"
