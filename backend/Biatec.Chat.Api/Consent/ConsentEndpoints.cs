@@ -49,7 +49,8 @@ public sealed record ConsentPollResponse
     public required Contracts.ConsentStatus Consent { get; init; }
     /// <summary>
     /// Set once the consent has ended: the outcome of the confirm path (landed, submitted, failed), with its transaction ids. The same for every
-    /// caller: one that did not end the consent itself gets the outcome stored on the step. Null with state Approved: signing is still under way.
+    /// caller: one that did not end the consent itself gets the outcome stored on the step. Null with state Approved or Denied: another caller is
+    /// still finishing it, ask again; when it stays null for longer than <see cref="ConsentOrchestrator.SettleWait"/>, the outcome is unknown.
     /// </summary>
     public ConfirmResponse? Result { get; init; }
 }
@@ -126,8 +127,6 @@ public static class ConsentEndpoints
                         if (step.Result is not null) await WriteAsync(ctx.Response, "confirm_result", ToResponse(step.Result), ctx.RequestAborted);
                         break;
                     }
-                    // Approved, but no outcome long after the window: the follower that was signing is gone. The stream does not wait for it for ever.
-                    if (step.Status is { State: ConsentState.Approved, ExpiresAt: { } end } && clock.GetUtcNow() >= end + SessionPolicy.InFlightGrace) break;
                     // Never faster than the interval Biatec OIDC asked for (and raised on slow_down).
                     var wait = step.PollAfter is { } asked && asked > options.Value.Interval ? asked : options.Value.Interval;
                     await Task.Delay(wait, clock, ctx.RequestAborted);

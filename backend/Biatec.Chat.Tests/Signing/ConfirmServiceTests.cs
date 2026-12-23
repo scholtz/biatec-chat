@@ -73,12 +73,14 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         public bool SubmitFails;
         public bool SubmitThrows;
         public bool SubmitCancels;
-        public Task<McpToolResult> SubmitTransactionToBlockchainAsync(McpCallContext ctx, string network, string signedTransactionBase64, CancellationToken ct = default)
+        public Func<Task>? DuringSubmit;
+        public async Task<McpToolResult> SubmitTransactionToBlockchainAsync(McpCallContext ctx, string network, string signedTransactionBase64, CancellationToken ct = default)
         {
             Submits.Add((ctx, network, signedTransactionBase64));
+            if (DuringSubmit is not null) await DuringSubmit();
             if (SubmitCancels) throw new OperationCanceledException("request aborted");
             if (SubmitThrows) throw new TimeoutException("submit timed out");
-            return Task.FromResult(new McpToolResult(SubmitFails, "", null));
+            return (new McpToolResult(SubmitFails, "", null));
         }
         public Task<IReadOnlyList<McpToolInfo>> GetToolsAsync(McpCallContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<McpToolResult> ListAlgorandAddressesAsync(McpCallContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
@@ -100,8 +102,11 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
     private sealed class FakeEvidence : IEvidenceLog
     {
         public readonly List<(string Kind, JsonObject Payload)> Entries = [];
+        public Action<string>? BeforeAppend;
         public Task<EvidenceEntry> AppendAsync(Guid conversationId, string kind, JsonObject payload, string? anchorRef = null, CancellationToken ct = default)
         {
+            BeforeAppend?.Invoke(kind);
+            ct.ThrowIfCancellationRequested();
             Entries.Add((kind, payload));
             return Task.FromResult(new EvidenceEntry());
         }
@@ -737,6 +742,46 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal(moved, step.Status);
         Assert.Equal(previewMoved, preview.Status);
         Assert.Equal(recorded, _evidence.Entries.Count);
+    }
+
+    // The same overwrite one step earlier: a parallel /reconcile saw the group land while the submit call was out, and the call then answers with an error.
+    [Fact]
+    public async Task ASubmitError_NeverOverwritesALandingAnotherRequestRecorded()
+    {
+        var b = await BuildPreviewAsync();
+        _mcp.SubmitFails = true;
+        _mcp.DuringSubmit = () => InAnotherRequestAsync(async o =>
+        {
+            await o.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Confirmed));
+            await o.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.Completed));
+        });
+        var r = await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+
+        Assert.Equal(ConfirmOutcome.Landed, r.Outcome);
+        Assert.Equal(b.Group.TxIds, r.TxIds);
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(StepStatus.Confirmed, step.Status);
+        Assert.Equal(b.Group.TxIds, step.TxIds);
+        Assert.Equal(ActionPreviewStatus.Completed, preview.Status);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "submission_failed");
+    }
+
+    // The caller goes away right after the new round is stored: the round stays open, because the phone is asked for it.
+    [Fact]
+    public async Task ACallerThatDisconnectsWhileANewConsentRoundIsRecorded_DoesNotAbortTheRound()
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_first", "482193", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _oidc.Override = r => r.RequireConsent
+            ? new WalletSignOutcome.StepUp("ar_second", "193820", 300, 2)
+            : new WalletSignOutcome.Rejected(401, WalletSigningClient.ConsentNotUsableError);
+        using var caller = new CancellationTokenSource();
+        _evidence.BeforeAppend = kind => { if (kind == "consent_requested") caller.Cancel(); };
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmOutcome.ConsentPending, (await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", caller.Token)).Outcome);
+        Assert.Equal(StepStatus.AwaitingConsent, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.Equal(2, _evidence.Entries.Count(e => e.Kind == "consent_requested"));
     }
 
     /// <summary>A follower whose node lags: while it waits, another request sees the group land and settles the step.</summary>

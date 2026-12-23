@@ -19,12 +19,12 @@ namespace Biatec.Chat.Api.Consent;
 /// <summary>
 /// One step of a consent: the status the widget shows and, once the consent has ended, the outcome of the confirm
 /// path it completed (signed and submitted, denied, or expired). A caller that did not end the consent itself (a second tab, a
-/// reconnected stream) gets the outcome stored on the step, with its transaction ids.
+/// reconnected stream) gets the outcome stored on the step, with its transaction ids. <paramref name="Settling"/>: the consent is decided, but
+/// another follower is still finishing it (signing, handing the group on, ending a denial), so its outcome is still to come.
 /// </summary>
-public sealed record ConsentAdvance(Contracts.ConsentStatus Status, ConfirmResult? Result, TimeSpan? PollAfter = null)
+public sealed record ConsentAdvance(Contracts.ConsentStatus Status, ConfirmResult? Result, TimeSpan? PollAfter = null, bool Settling = false)
 {
-    /// <summary>Approved without a result is not the end: another follower is signing right now, and its outcome is still to come.</summary>
-    public bool Terminal => Result is not null || Status.State is not (ConsentState.Pending or ConsentState.Approved);
+    public bool Terminal => Status.State != ConsentState.Pending && !Settling;
 }
 
 /// <summary>
@@ -49,6 +49,12 @@ public sealed class ConsentOrchestrator(
 {
     /// <summary>Upper bound of the poll interval after repeated <c>slow_down</c> answers.</summary>
     public const int MaxPollIntervalSeconds = 60;
+
+    /// <summary>
+    /// How long after the poll that brought the decision other followers wait for the one that finishes it: signing, submitting and the wait for the
+    /// chain. After that it has most likely gone away, and the last stored state is reported as it is.
+    /// </summary>
+    public static readonly TimeSpan SettleWait = TimeSpan.FromMinutes(2);
 
     public async Task<ConsentAdvance> AdvanceAsync(Tenant tenant, ChatSession session, Guid previewId, CancellationToken ct)
     {
@@ -174,7 +180,12 @@ public sealed class ConsentOrchestrator(
             var elapsed = justPolled || request.LastPolledAt is not { } last ? TimeSpan.Zero : clock.GetUtcNow() - last;
             pollAfter = elapsed < interval ? interval - elapsed : TimeSpan.Zero;
         }
-        return new ConsentAdvance(StatusOf(preview.Id, step.Id, state, request.BindingCode, request.ExpiresAt), ConfirmService.StoredOutcome(preview, step, request.Status), pollAfter);
+        var outcome = ConfirmService.StoredOutcome(preview, step, request.Status);
+        // Submitted is stored BEFORE the group is handed on, so it is not yet an outcome either: the network side may still refuse it.
+        // The decided request is not polled again, so its last poll is when the decision arrived.
+        var settling = state != ConsentState.Pending && (outcome is null || step.Status == StepStatus.Submitted)
+            && request.LastPolledAt is { } decided && clock.GetUtcNow() < decided + SettleWait;
+        return new ConsentAdvance(StatusOf(preview.Id, step.Id, state, request.BindingCode, request.ExpiresAt), settling ? null : outcome, pollAfter, settling);
     }
 
     private async Task<ConsentAdvance> ApprovedAsync(Tenant tenant, ChatSession session, Guid previewId, ConsentRequest request, Biatec.Chat.Core.Data.ActionStep step,

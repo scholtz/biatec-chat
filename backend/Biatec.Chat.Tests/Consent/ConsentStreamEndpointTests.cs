@@ -156,13 +156,13 @@ public sealed class ConsentStreamEndpointTests : IAsyncLifetime
         Assert.DoesNotContain("confirm_result", rest);
     }
 
-    // Another follower claimed the step and never finished (a crash): the stream ends some time after the consent window, with no outcome claimed.
+    // Another follower claimed the step and never finished (a crash): the stream ends after a while, with no outcome claimed.
     [Fact]
-    public async Task AStreamWhoseActionIsNeverFinished_EndsAfterTheWindow_WithoutAResult()
+    public async Task AStreamWhoseActionIsNeverFinished_EndsAfterAWhile_WithoutAResult()
     {
         var rest = await StreamAsync(async db =>
         {
-            await db.ConsentRequests.ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentStatus.Approved).SetProperty(c => c.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-10)));
+            await db.ConsentRequests.ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentStatus.Approved).SetProperty(c => c.LastPolledAt, DateTimeOffset.UtcNow.AddMinutes(-10)));
             await db.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Signed));
         });
         Assert.Contains("\"state\":\"approved\"", rest, StringComparison.OrdinalIgnoreCase);
