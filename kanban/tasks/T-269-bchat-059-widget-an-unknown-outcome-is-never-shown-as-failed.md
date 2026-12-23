@@ -34,6 +34,9 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: Backend returns the stored outcome of a step that moved on; the widget reconciles and has a neutral text (English and Slovak).
+- In, found in the reviews of T-258 (PR #482, read its response table) and T-266: after `sign_in_required` or `agent_paused` the card must not offer a
+  confirm that answers 409; texts for `action_cancelled` and `action_failed`; an `Approved` consent without a result is "outcome unknown", not failed; reconcile
+  after `submitted`; the screen-reader announcer reads the error instead of the text when a reply has both.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
