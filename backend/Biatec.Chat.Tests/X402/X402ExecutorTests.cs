@@ -44,7 +44,7 @@ public abstract class X402ExecutorBase
     protected readonly string _dbName = "biatec_test_" + Guid.NewGuid().ToString("N");
     protected string Cs => new NpgsqlConnectionStringBuilder(AdminCs) { Database = _dbName, Pooling = false }.ConnectionString;
 
-    protected X402PayExecutor Executor(string[] owned, bool tenantFlag, out IServiceProvider sp, Func<IReadOnlyList<string>>? built = null)
+    protected X402PayExecutor Executor(string[] owned, bool tenantFlag, out IServiceProvider sp, Func<IReadOnlyList<string>>? built = null, IX402Facilitator? facilitator = null)
     {
         var options = new X402Options { Enabled = true, AllowedHosts = ["shop.example.com"] };
         var services = new ServiceCollection();
@@ -56,7 +56,7 @@ public abstract class X402ExecutorBase
             : new HttpResponseMessage(HttpStatusCode.PaymentRequired) { Content = new StringContent(X402Fixtures.Requirements()) });
         services.AddSingleton<MockX402Facilitator>();
         services.AddTransient(p => new X402PayService(new X402HostPolicy(options, new FakeResolver("93.184.216.34")), new HttpClient(stub),
-            new FakeBuilders(built ?? (() => [X402Fixtures.Good])), p.GetRequiredService<MockX402Facilitator>(), options));
+            new FakeBuilders(built ?? (() => [X402Fixtures.Good])), facilitator ?? p.GetRequiredService<MockX402Facilitator>(), options));
         sp = services.BuildServiceProvider();
         _ = tenantFlag;
         return new X402PayExecutor(sp.GetRequiredService<IServiceScopeFactory>(), new FakeMcp(owned), TimeProvider.System);

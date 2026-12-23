@@ -155,7 +155,7 @@ public sealed class ConfirmService(
                     await RecordAsync(session, "confirm_aborted", new JsonObject
                     {
                         ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(),
-                        ["reason"] = ex is OperationCanceledException ? "cancelled" : ex.GetType().Name,
+                        ["reason"] = ex is OperationCanceledException && ct.IsCancellationRequested ? "cancelled" : ex.GetType().Name,
                     }, CancellationToken.None);
                 }
                 catch (Exception revertEx)
@@ -435,8 +435,8 @@ public sealed class ConfirmService(
         catch (Exception ex)
         {
             // A timeout, network error or abort after the request left may still have been broadcast: the outcome is
-            // unknown. The step stays Submitted so Reconcile resolves it.
-            unknownError = ex is OperationCanceledException ? "cancelled" : ex.GetType().Name;
+            // unknown. The step stays Submitted so Reconcile resolves it. A timeout is a cancellation too: only the caller's own ends the request.
+            unknownError = ex is OperationCanceledException && ct.IsCancellationRequested ? "cancelled" : ex.GetType().Name;
         }
         if (unknownError is null && (result is null || result.IsError))
         {
@@ -477,7 +477,7 @@ public sealed class ConfirmService(
 
         SettlementResult result;
         try { result = await handler.SettleAsync(preview, step, raw.Select(Convert.ToBase64String).ToArray(), ct); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) // a timeout is not the caller leaving
         {
             result = new SettlementResult(SettlementKind.Unknown, "The payment could not be confirmed either way; it may still settle. Check again shortly.", ErrorCode: ex.GetType().Name);
         }
@@ -632,7 +632,7 @@ public sealed class ConfirmService(
             {
                 ["previewId"] = previewId.ToString(), ["stepId"] = step.Id.ToString(), ["groupHash"] = step.SubjectHash, ["reason"] = "resume_failed",
             }, CancellationToken.None);
-            if (ex is OperationCanceledException) throw;
+            if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
             return new ConfirmResult(ConfirmOutcome.Failed, "The approved action could not be completed. Nothing was submitted; ask for the preview again.", [], ErrorCode: "resume_failed");
         }
     }
@@ -901,7 +901,7 @@ public sealed class ConfirmService(
     private async Task RecordAsync(ChatSession session, string kind, JsonObject payload, CancellationToken ct)
     {
         try { await evidence.AppendAsync(session.ConversationId, kind, payload, ct: ct); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogError("Could not record evidence {Kind}: {ErrorType}", kind, ex.GetType().Name);
         }
