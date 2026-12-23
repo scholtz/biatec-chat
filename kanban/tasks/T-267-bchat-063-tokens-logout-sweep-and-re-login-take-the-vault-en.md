@@ -1,7 +1,7 @@
 ---
 id: T-267
 title: "Tokens: logout, sweep and re-login take the vault entry atomically (BCHAT-063, BCHAT-064)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -57,8 +57,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 17:59 · approve · PR #498 merged into main @ 37ab333 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:29 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 17:15 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 17:59 · user · review → done · PR #498 merged into main @ 37ab333 (synced by kanban-sync)
