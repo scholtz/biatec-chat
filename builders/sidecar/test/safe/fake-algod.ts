@@ -40,6 +40,8 @@ export class FakeAlgod {
   failure: string | undefined;
   /** Resources a simulated transaction reports as touched. Default: none. */
   accessed: (index: number, txn: algosdk.Transaction) => algosdk.modelsv2.SimulateUnnamedResourcesAccessed | undefined = () => undefined;
+  /** Answers a GET this fake has no route for (accounts, other apps); undefined falls through to the built-in routes. */
+  extra: (path: string) => unknown = () => undefined;
   private server: Server | undefined;
   url = "";
 
@@ -98,6 +100,8 @@ export class FakeAlgod {
         });
         return;
       }
+      const answer = req.method === "GET" ? this.extra(url.pathname) : undefined;
+      if (answer !== undefined) return send(200, answer);
       const app = /^\/v2\/applications\/(\d+)(\/box|\/boxes)?$/.exec(url.pathname);
       if (url.pathname === "/v2/transactions/params") {
         return send(200, { "consensus-version": "future", fee: 0, "genesis-hash": GENESIS_HASH, "genesis-id": "testnet-v1.0", "last-round": 1000, "min-fee": 1000 });
