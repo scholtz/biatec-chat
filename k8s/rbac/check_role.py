@@ -112,8 +112,8 @@ def check_rules(rules, label):
 # What deploy.yml may run. A call of another shape (kubectl delete, patch, get secret X, apply --prune, rollout restart, exec into a
 # deployment, ...) is a conscious change of the Role and of this file.
 ALLOWED_GET = {"secret", "pods", "pvc", "pv", "events"}
-# The secrets the deploy may read: the keys it keeps in the cluster, and the versions of the three it writes.
-READABLE_SECRETS = {"biatec-chat-generated", "biatec-chat-secrets", "biatec-chat-aws"}
+# The secrets the deploy writes, whose metadata it may read back.
+WRITTEN_SECRETS = {"biatec-chat-generated", "biatec-chat-secrets", "biatec-chat-aws"}
 ALLOWED_VERBS = {"kustomize", "apply", "config", "create", "rollout", "exec", "describe", "logs", "get"}
 
 
@@ -135,11 +135,16 @@ def kubectl_calls(deploy_yaml):
     return calls
 
 
-def secret_names(words):
-    """The secrets named in `kubectl get secret <words>`, or nothing if there is none or one that the deploy may not read. The value of
-    `-o` and a redirection are not names."""
+def may_read_secret(words, raw):
+    """Whether `kubectl get secret <words>` is one of the two reads of the deploy: the values of biatec-chat-generated, or the metadata (never
+    the values) of secrets that it writes, all named literally."""
     names = [w for w in words if not re.match(r"""['"]?jsonpath=|\d?>""", w)]
-    return names if set(names) <= READABLE_SECRETS else []
+    if names == ["biatec-chat-generated"]:
+        return True
+    # Not all of .metadata: the annotation of `kubectl apply` holds the values.
+    field = r"\w+:\.metadata\.(?:name|uid|resourceVersion)"
+    metadata_only = re.search(r"\s(?:-o|--output)=custom-columns=" + field + "(?:," + field + r")*(?=[\s)]|$)", raw)
+    return bool(names) and set(names) <= WRITTEN_SECRETS and bool(metadata_only) and len(re.findall(r"(?:^|\s)(?:-o|--output)", raw)) == 1
 
 
 def check_kubectl_calls(deploy_yaml):
@@ -157,8 +162,8 @@ def check_kubectl_calls(deploy_yaml):
             errors.append(f"{where}: only 'kubectl rollout status' is expected")
         elif verb == "get" and not set(a1.split(",")) <= ALLOWED_GET:
             errors.append(f"{where} reads a resource the deploy Role was not written for")
-        elif verb == "get" and "secret" in a1.split(",") and not secret_names(words[2:]):
-            errors.append(f"{where} reads a secret other than {', '.join(sorted(READABLE_SECRETS))}, or none by name")
+        elif verb == "get" and "secret" in a1.split(",") and not (a1 == "secret" and may_read_secret(words[2:], raw)):
+            errors.append(f"{where} reads a secret other than biatec-chat-generated, or more than the metadata of one the deploy writes")
         elif verb == "exec" and not a1.startswith("statefulset/"):
             errors.append(f"{where} is not the statefulset the Role allows exec on")
     return errors
@@ -266,7 +271,9 @@ def self_test(role, cluster_role, overlays, deploy_yaml):
         "exec without get": lambda rs: rule(rs, "pods/exec", True)["verbs"].remove("get"),
     }
     failed = []
-    for bad in ("kubectl delete deployment x", "kubectl patch secret x", "kubectl get secret other -n a", "kubectl get secret -n a", "kubectl get secret biatec-chat-aws other -n a", 'kubectl get secret "$s" -n a', "kubectl get pods,secret -n a", "kubectl create namespace x", "kubectl get nodes",
+    for bad in ("kubectl delete deployment x", "kubectl patch secret x", "kubectl get secret other -n a", "kubectl get secret -n a", "kubectl get secret biatec-chat-aws other -n a", 'kubectl get secret "$s" -n a', "kubectl get pods,secret -n a",
+                "kubectl get secret biatec-chat-secrets -n a", "kubectl get secret biatec-chat-secrets -n a -o jsonpath={.data.admins}", "kubectl get secret biatec-chat-aws -n a -o=yaml",
+                "kubectl get secret biatec-chat-aws -n a -o=custom-columns=N:.metadata.name,K:.data", "kubectl get secret biatec-chat-aws -n a -o=custom-columns=A:.metadata.annotations", "kubectl get secret biatec-chat-aws -n a -o=custom-columns=N:.metadata.name -o json", "kubectl create namespace x", "kubectl get nodes",
                 "kubectl -n x delete deployment y", "kubectl --namespace=x get secret other", "kubectl apply --prune -f x", "kubectl rollout restart deployment/x", "kubectl exec deployment/b -- env", "kubectl get \\\n  secret other"):
         if not check_kubectl_calls(deploy_yaml + "\n" + bad):
             failed.append(bad)
@@ -283,7 +290,7 @@ def self_test(role, cluster_role, overlays, deploy_yaml):
     if failed:
         print("SELF-TEST FAILED, these were not caught:", ", ".join(failed))
         return 1
-    print(f"self-test passed: {len(cases) + 1} bad roles and 15 unexpected kubectl calls are all rejected")
+    print(f"self-test passed: {len(cases) + 1} bad roles and 21 unexpected kubectl calls are all rejected")
     return 0
 
 
