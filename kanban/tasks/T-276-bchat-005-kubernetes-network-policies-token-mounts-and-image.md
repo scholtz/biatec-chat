@@ -1,7 +1,7 @@
 ---
 id: T-276
 title: "Kubernetes: network policies, token mounts and image signature check (BCHAT-005, BCHAT-015, BCHAT-016, BCHAT-018, BCHAT-021)"
-status: backlog
+status: in-progress
 priority: P3
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["k8s/**", ".github/workflows/deploy.yml", "docs/cicd.md"]
 parallel: no
 conflicts_with: [T-254, T-255, T-256, T-265, T-278, T-285]
 issue: "#258"
-branch: ""
-owner: ""
+branch: "task/T-276"
+owner: "worker-T-276"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -68,3 +68,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 23:21 · coordinator · backlog → in-progress · dispatched to worker
