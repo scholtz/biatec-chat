@@ -104,7 +104,7 @@ jobs:
           pnpm --filter @biatec/consent-protocol test
           pnpm --filter mock-oidc test
           pnpm --filter @biatec/consent-protocol conformance
-          pnpm --filter @biatec/evidence-verifier test
+          pnpm --filter evidence-verifier test
       - name: Build builders
         run: pnpm --filter builders build
       # The demo site (apps/demo) typechecks and builds against the widget's dist; its tests run axe on the page.
@@ -318,3 +318,7 @@ jobs:
           python3 k8s/rbac/check_role.py
           python3 k8s/rbac/check_role.py --self-test
           bash k8s/rbac/test-preflight.sh
+      # The deploy generates keys only when the cluster secret does not exist (BCHAT-053): the committed step against a fake kubectl.
+      - name: Check the generated-secret step of the deploy
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-generated-secret.sh

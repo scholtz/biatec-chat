@@ -45,6 +45,9 @@ public sealed partial class HostingOptionsValidator : IValidateOptions<HostingOp
     [GeneratedRegex(HostRegex)]
     private static partial Regex HostPattern();
 
+    /// <summary>A lower-case DNS name without scheme, port or path.</summary>
+    internal static bool IsHostName(string host) => host.Length is > 0 and <= 253 && HostPattern().IsMatch(host);
+
     public ValidateOptionsResult Validate(string? name, HostingOptions options)
     {
         var failures = new List<string>();
@@ -53,7 +56,7 @@ public sealed partial class HostingOptionsValidator : IValidateOptions<HostingOp
         {
             var m = options.Mounts[i];
             var at = $"Hosting:Mounts:{i}";
-            if (m.Host.Length is 0 or > 253 || !HostPattern().IsMatch(m.Host))
+            if (!IsHostName(m.Host))
                 failures.Add($"{at}:Host must be a lower-case DNS name without scheme, port or path (got '{m.Host}').");
             else if (!seen.Add(m.Host))
                 failures.Add($"{at}:Host '{m.Host}' is mounted twice.");

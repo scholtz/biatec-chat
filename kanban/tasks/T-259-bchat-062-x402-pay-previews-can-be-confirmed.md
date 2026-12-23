@@ -1,7 +1,7 @@
 ---
 id: T-259
 title: "x402.pay previews can be confirmed (BCHAT-062)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Api/X402/**", "backend/Biatec.Chat.Tests/X402/**"]
 parallel: no
 conflicts_with: [T-260]
 issue: "#450"
-branch: ""
-owner: ""
+branch: "task/T-259"
+owner: "worker-T-259"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -58,3 +58,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:04 · coordinator · backlog → in-progress · dispatched to worker

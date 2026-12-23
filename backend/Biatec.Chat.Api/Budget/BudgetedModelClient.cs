@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Amazon.BedrockRuntime;
 using Amazon.BedrockRuntime.Model;
+using Biatec.Chat.Api.Config;
 using Biatec.Chat.Api.Model;
 using Biatec.Chat.Api.Tenancy;
 using SessionTier = Biatec.Chat.Core.Data.SessionTier;
@@ -27,11 +28,13 @@ public sealed class HttpBudgetTenantSource(IHttpContextAccessor http) : IBudgetT
 public sealed class BudgetExhaustedException() : Exception("The Bedrock budget for this window is used up.");
 
 /// <summary>
-/// Caps Bedrock spend per tenant and globally around any <see cref="IModelClient"/>. Each call's usage is priced
-/// and added to the window's counters. Before a call, anonymous sessions are held to <c>(1 - reserved share)</c> of
+/// Caps Bedrock spend per tenant and globally around any <see cref="IModelClient"/>. Each call reserves its largest
+/// likely cost in the window's counters and settles it once, however it ends: to the priced usage, or, when no usage
+/// arrived (caller gone, stall, error), to the input plus the output produced so far, or to nothing when the model never
+/// ran. If the process dies in between, the reservation stays counted until the window ends. Before a call, anonymous sessions are held to <c>(1 - reserved share)</c> of
 /// each budget: past it the breaker answers from the cached-answer store, or with a refusal, and Bedrock is not
 /// called. Authenticated sessions may use the whole budget and get <see cref="BudgetExhaustedException"/> past it.
-/// The check reads the counters before the call, so calls already in flight can overshoot a budget by their own
+/// The check reads the counters before the call, so calls that start at the same moment can overshoot a budget by their own
 /// cost; it is a cost limiter, not an exact quota. Redis errors fail open (logged), because the budget must never
 /// take the chat down on its own.
 /// </summary>
@@ -41,6 +44,7 @@ public sealed class BudgetedModelClient(
     IAnswerCache cache,
     IBudgetTenantSource tenants,
     IOptions<BudgetOptions> options,
+    IOptions<BedrockOptions> bedrock,
     TimeProvider clock,
     ILogger<BudgetedModelClient> log,
     Biatec.Chat.Api.Telemetry.ChatMetrics? metrics = null) : IModelClient
@@ -68,9 +72,12 @@ public sealed class BudgetedModelClient(
         var tenantCap = ToMicro(TenantUsd(tenant));
         var globalCap = ToMicro(_o.GlobalUsdPerWindow);
         var anonymous = request.Profile == ModelProfile.Anonymous;
-        var question = anonymous ? SingleQuestion(request.Messages) : null;
+        var modelId = BedrockModelClient.ModelIdFor(request, bedrock.Value);
+        var answerKey = tenant is null ? null : AnswerKey.For(tenantId, request, modelId);
 
-        var spend = await TryGetSpendAsync(tenantId, ct);
+        // Reservation and settlement go to the same window, also when the call outlives it.
+        var now = clock.GetUtcNow();
+        var spend = await TryGetSpendAsync(tenantId, now, ct);
         if (spend is { } s)
         {
             var fullyUsed = s.TenantMicroUsd >= tenantCap || s.GlobalMicroUsd >= globalCap;
@@ -79,7 +86,7 @@ public sealed class BudgetedModelClient(
             if (anonymous && anonymousUsed)
             {
                 log.LogWarning("Bedrock budget breaker open for anonymous sessions of tenant {Tenant}", tenantId);
-                var cached = question is null ? null : await TryGetCachedAsync(tenantId, question, ct);
+                var cached = answerKey is null ? null : await TryGetCachedAsync(answerKey, ct);
                 if (cached is null) metrics?.Refusal(SessionTier.Anonymous, RefusalReason);
                 foreach (var e in Answer(cached ?? AnonymousRefusal + (fullyUsed ? "" : SignInHint)))
                     yield return e;
@@ -96,21 +103,47 @@ public sealed class BudgetedModelClient(
         var text = new StringBuilder();
         var toolUse = false;
         string? stopReason = null;
-        await foreach (var e in inner.StreamAsync(request, ct))
+        var meter = new ModelCallMeter();
+        var price = ModelPrices.For(modelId, _o.Prices);
+        var inputTokens = ModelCostEstimate.InputTokens(request);
+        long? usageCost = null;
+        var started = false;
+        long seenBytes = 0;
+
+        // With the counters unreadable there is nothing to hold the reservation against; the cost is still added at the end.
+        var reserved = spend is null ? 0 : ModelCostEstimate.MicroUsd(inputTokens, Math.Max(0, BedrockModelClient.MaxTokensFor(request, bedrock.Value)), price);
+        if (!await TryAddAsync(tenantId, reserved, now)) reserved = 0;
+        try
         {
-            switch (e)
+            await foreach (var e in inner.StreamAsync(request with { Meter = meter }, ct))
             {
-                case ModelTextDelta d: text.Append(d.Text); break;
-                case ModelToolUse: toolUse = true; break;
-                case ModelMessageStop stop: stopReason = stop.StopReason; break;
-                case ModelUsage u: await TryAddAsync(tenantId, ModelPrices.MicroUsd(u, ModelPrices.For(u.ModelId, _o.Prices)), ct); break;
+                started = true;
+                switch (e)
+                {
+                    case ModelTextDelta d: text.Append(d.Text); seenBytes += Encoding.UTF8.GetByteCount(d.Text); break;
+                    case ModelToolUse t: toolUse = true; seenBytes += Encoding.UTF8.GetByteCount(t.InputJson); break;
+                    case ModelMessageStop stop: stopReason = stop.StopReason; break;
+                    case ModelUsage u: usageCost = (usageCost ?? 0) + ModelPrices.MicroUsd(u, ModelPrices.For(u.ModelId, _o.Prices)); break;
+                }
+                yield return e;
             }
-            yield return e;
+        }
+        finally
+        {
+            var (attempts, outputBytes) = meter.Unreported(lastReported: usageCost is not null);
+            if (usageCost is null && started)
+            {
+                // Also right for a client that doesn't fill the meter.
+                attempts = Math.Max(1, attempts);
+                outputBytes = Math.Max(outputBytes, seenBytes);
+            }
+            var cost = (usageCost ?? 0) + ModelCostEstimate.MicroUsd(attempts * inputTokens, ModelCostEstimate.Tokens(outputBytes), price);
+            await TryAddAsync(tenantId, cost - reserved, now);
         }
 
         // Only a complete, tool-free answer to a conversation's single question is reusable as a cached answer.
-        if (question is not null && !toolUse && stopReason == "end_turn" && text.Length > 0)
-            await TryPutCachedAsync(tenantId, question, text.ToString(), ct);
+        if (answerKey is not null && !toolUse && stopReason == "end_turn" && text.Length > 0)
+            await TryPutCachedAsync(answerKey, text.ToString(), ct);
     }
 
     /// <summary>The tenant's <c>bedrockBudgets.usdPerWindow</c>, or the configured default.</summary>
@@ -130,18 +163,6 @@ public sealed class BudgetedModelClient(
         }
     }
 
-    /// <summary>
-    /// The visitor's question when the conversation holds exactly one user text turn, else null (a later turn
-    /// depends on the conversation, so its answer is not reusable). Host page context blocks are not part of it.
-    /// </summary>
-    public static string? SingleQuestion(IReadOnlyList<Message> messages)
-    {
-        var userTurns = messages.Where(m => m.Role == ConversationRole.User && m.Content is { Count: > 0 } c && c[0].Text is not null).ToList();
-        if (userTurns.Count != 1) return null;
-        var q = userTurns[0].Content[0].Text;
-        return string.IsNullOrWhiteSpace(q) ? null : q;
-    }
-
     private static IEnumerable<ModelStreamEvent> Answer(string text)
     {
         yield return new ModelTextDelta(text);
@@ -150,9 +171,9 @@ public sealed class BudgetedModelClient(
 
     private static long ToMicro(decimal usd) => (long)Math.Min(usd * 1_000_000m, long.MaxValue);
 
-    private async Task<BudgetSpend?> TryGetSpendAsync(string tenantId, CancellationToken ct)
+    private async Task<BudgetSpend?> TryGetSpendAsync(string tenantId, DateTimeOffset now, CancellationToken ct)
     {
-        try { return await ledger.GetAsync(tenantId, clock.GetUtcNow(), ct); }
+        try { return await ledger.GetAsync(tenantId, now, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogWarning("Bedrock budget read failed, not enforcing: {ErrorType}", ex.GetType().Name);
@@ -160,19 +181,25 @@ public sealed class BudgetedModelClient(
         }
     }
 
-    private async Task TryAddAsync(string tenantId, long microUsd, CancellationToken ct)
+    private async Task<bool> TryAddAsync(string tenantId, long microUsd, DateTimeOffset now)
     {
-        // The model was already paid for, so the spend is recorded even if the caller has gone.
-        try { await ledger.AddAsync(tenantId, microUsd, clock.GetUtcNow(), CancellationToken.None); }
+        if (microUsd == 0) return true;
+        // The model is paid for either way, so the spend is recorded even if the caller has gone.
+        try
+        {
+            await ledger.AddAsync(tenantId, microUsd, now, CancellationToken.None);
+            return true;
+        }
         catch (Exception ex)
         {
             log.LogWarning("Bedrock budget update failed, {MicroUsd} micro-USD not counted: {ErrorType}", microUsd, ex.GetType().Name);
+            return false;
         }
     }
 
-    private async Task<string?> TryGetCachedAsync(string tenantId, string question, CancellationToken ct)
+    private async Task<string?> TryGetCachedAsync(string key, CancellationToken ct)
     {
-        try { return await cache.GetAsync(tenantId, question, ct); }
+        try { return await cache.GetAsync(key, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogWarning("Cached answer read failed: {ErrorType}", ex.GetType().Name);
@@ -180,9 +207,9 @@ public sealed class BudgetedModelClient(
         }
     }
 
-    private async Task TryPutCachedAsync(string tenantId, string question, string answer, CancellationToken ct)
+    private async Task TryPutCachedAsync(string key, string answer, CancellationToken ct)
     {
-        try { await cache.PutAsync(tenantId, question, answer, ct); }
+        try { await cache.PutAsync(key, answer, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogWarning("Cached answer write failed: {ErrorType}", ex.GetType().Name);

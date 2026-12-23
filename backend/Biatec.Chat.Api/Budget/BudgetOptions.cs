@@ -1,4 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text;
+using Amazon.Runtime.Documents;
+using Biatec.Chat.Api.Model;
 
 namespace Biatec.Chat.Api.Budget;
 
@@ -72,4 +75,30 @@ public static class ModelPrices
             + u.CacheReadInputTokens * p.CacheReadUsdPerMTok + u.CacheWriteInputTokens * p.CacheWriteUsdPerMTok) / 1_000_000m;
         return (long)Math.Ceiling(usd * 1_000_000m);
     }
+}
+
+/// <summary>What a call costs when Bedrock reported no usage: before it runs, and when it ended early.</summary>
+public static class ModelCostEstimate
+{
+    /// <summary>Tokens of so many UTF-8 bytes, on the high side: English text has four to five bytes per token.</summary>
+    public static long Tokens(long utf8Bytes) => (utf8Bytes + 2) / 3;
+
+    /// <summary>Cached input is priced as plain input, because the prompt cache may be cold.</summary>
+    public static long MicroUsd(long inputTokens, long outputTokens, ModelPrice p) =>
+        (long)Math.Ceiling(inputTokens * p.InputUsdPerMTok + outputTokens * p.OutputUsdPerMTok);
+
+    public static long InputTokens(ModelRequest r) => Tokens(
+        Bytes(r.Persona) + Bytes(r.Catalogue)
+        + r.Tools.Sum(t => Bytes(t.Name) + Bytes(t.Description) + (t.InputSchema is { } s ? Bytes(s.Json) : 0))
+        + r.Messages.Sum(m => (m.Content ?? []).Sum(c => Bytes(c.Text)
+            + (c.ToolUse is { } use ? Bytes(use.Name) + Bytes(use.Input) : 0)
+            + (c.ToolResult?.Content ?? []).Sum(x => Bytes(x.Text)))));
+
+    private static long Bytes(string? s) => s is null ? 0 : Encoding.UTF8.GetByteCount(s);
+
+    private static long Bytes(Document d) =>
+        d.IsDictionary() ? d.AsDictionary().Sum(p => Bytes(p.Key) + 4 + Bytes(p.Value))
+        : d.IsList() ? d.AsList().Sum(x => 1 + Bytes(x))
+        : d.IsString() ? 2 + Bytes(d.AsString())
+        : 8;
 }

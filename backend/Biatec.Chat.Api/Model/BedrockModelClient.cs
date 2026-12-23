@@ -63,6 +63,12 @@ public sealed class BedrockModelClient(
     private readonly BedrockClientOptions _c = clientOptions.Value;
     private readonly SemaphoreSlim _gate = new(clientOptions.Value.MaxConcurrency, clientOptions.Value.MaxConcurrency);
 
+    /// <summary>The model a request runs on: the tenant's validated override, else the profile's configured model.</summary>
+    public static string ModelIdFor(ModelRequest request, BedrockOptions o) =>
+        TenantModels.IsAllowed(request.ModelIdOverride) ? request.ModelIdOverride! : request.Profile == ModelProfile.Authenticated ? o.AuthenticatedModelId : o.AnonymousModelId;
+
+    public static int MaxTokensFor(ModelRequest request, BedrockOptions o) => Math.Min(request.MaxTokens ?? o.MaxTokens, o.MaxTokens);
+
     public ConverseStreamRequest BuildRequest(ModelRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Persona))
@@ -75,7 +81,7 @@ public sealed class BedrockModelClient(
             system.Add(CachePoint());
         }
 
-        var maxTokens = Math.Min(request.MaxTokens ?? _o.MaxTokens, _o.MaxTokens);
+        var maxTokens = MaxTokensFor(request, _o);
         if (maxTokens < 1)
             throw new ArgumentOutOfRangeException(nameof(request), "MaxTokens must be at least 1.");
         // Bedrock requires a tool config whenever the history holds tool blocks, and rejects an empty tool list.
@@ -84,7 +90,7 @@ public sealed class BedrockModelClient(
 
         return new ConverseStreamRequest
         {
-            ModelId = TenantModels.IsAllowed(request.ModelIdOverride) ? request.ModelIdOverride! : request.Profile == ModelProfile.Authenticated ? _o.AuthenticatedModelId : _o.AnonymousModelId,
+            ModelId = ModelIdFor(request, _o),
             System = system,
             // With tools a follow-up call (the tool result) is likely to reuse the history; without, it would be a paid write nobody reads.
             Messages = request.Tools.Count > 0 ? WithHistoryCachePoint(Guarded(request.Messages)) : Guarded(request.Messages),
@@ -110,7 +116,7 @@ public sealed class BedrockModelClient(
         var pumpCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Unbounded is fine: one answer is at most maxTokens of output.
         var channel = Channel.CreateUnbounded<ModelStreamEvent>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
-        var pump = PumpAsync(converse, channel.Writer, pumpCts.Token);
+        var pump = PumpAsync(converse, request.Meter, channel.Writer, pumpCts.Token);
         var stopSeen = false;
         try
         {
@@ -144,12 +150,12 @@ public sealed class BedrockModelClient(
         }
     }
 
-    private async Task PumpAsync(ConverseStreamRequest converse, ChannelWriter<ModelStreamEvent> writer, CancellationToken ct)
+    private async Task PumpAsync(ConverseStreamRequest converse, ModelCallMeter? meter, ChannelWriter<ModelStreamEvent> writer, CancellationToken ct)
     {
         Exception? failure = null;
         try
         {
-            await RunAttemptsAsync(converse, writer, ct);
+            await RunAttemptsAsync(converse, meter, writer, ct);
         }
         catch (Exception ex)
         {
@@ -158,7 +164,7 @@ public sealed class BedrockModelClient(
         writer.TryComplete(failure);
     }
 
-    private async Task RunAttemptsAsync(ConverseStreamRequest converse, ChannelWriter<ModelStreamEvent> writer, CancellationToken ct)
+    private async Task RunAttemptsAsync(ConverseStreamRequest converse, ModelCallMeter? meter, ChannelWriter<ModelStreamEvent> writer, CancellationToken ct)
     {
         // One budget for time spent waiting on a slot, shared by all attempts (backoff doesn't count).
         var budget = TimeSpan.FromMilliseconds(_c.QueueTimeoutMs);
@@ -183,6 +189,7 @@ public sealed class BedrockModelClient(
                 var sw = Stopwatch.StartNew();
                 var events = source.OpenAsync(converse, attemptCts.Token).GetAsyncEnumerator(attemptCts.Token);
                 Task<bool> read = Task.FromResult(false);
+                meter?.AttemptSent();
                 try
                 {
                     while (true)
@@ -239,6 +246,9 @@ public sealed class BedrockModelClient(
 
                         received = true;
                         stopped |= events.Current is MessageStopEvent;
+                        // Counted from the raw deltas: a tool call is handed out only once it is complete.
+                        if (events.Current is ContentBlockDeltaEvent { Delta: { } delta })
+                            meter?.Output(Encoding.UTF8.GetByteCount(delta.Text ?? "") + Encoding.UTF8.GetByteCount(delta.ToolUse?.Input ?? ""));
                         foreach (var output in assembler.Accept(events.Current, sw))
                         {
                             if (output is ModelUsage u)
@@ -253,6 +263,9 @@ public sealed class BedrockModelClient(
                 }
                 finally
                 {
+                    // After our own abort (stall, caller gone) the error says nothing about whether the model ran.
+                    if (!received && !attemptCts.IsCancellationRequested && read.Exception?.InnerException is { } refusal && IsRefusal(refusal))
+                        meter?.AttemptRefused();
                     // An enumerator can't be disposed while a read is pending (the caller cancelled mid-read).
                     await SettleAsync(attemptCts, read);
                     // A failure while closing the response must not turn a delivered answer into an error.
@@ -336,6 +349,14 @@ public sealed class BedrockModelClient(
             _ => IsTransport(ex),
         };
     }
+
+    /// <summary>
+    /// An error before the first event that means the model did not run, so nothing is billed: throttling, a rejected
+    /// request, no connection. The model's own errors and timeouts are not refusals.
+    /// </summary>
+    private static bool IsRefusal(Exception ex) =>
+        Unwrap(ex) is HttpRequestException or AmazonClientException
+            or (AmazonServiceException and not (ModelTimeoutException or ModelErrorException or ModelStreamErrorException));
 
     // Only the SDK's stream wrapper is looked through; any other error that merely wraps a transient one isn't.
     private static Exception Unwrap(Exception ex)
