@@ -33,6 +33,8 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: When the subject differs, the old conversation stays with the first user and their open previews are cancelled.
+- In, noticed during T-259 (PR #490): `TokenVault.RefreshAsync` lets a timeout of the token endpoint through as if the caller had cancelled, so a refresh timeout
+  during a confirm gives a plain error instead of the "sign-in unavailable" answer. Only a cancellation of the caller's own token may end the request.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
