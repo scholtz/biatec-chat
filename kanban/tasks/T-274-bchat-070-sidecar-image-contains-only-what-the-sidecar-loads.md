@@ -1,7 +1,7 @@
 ---
 id: T-274
 title: "Sidecar image contains only what the sidecar loads (BCHAT-070, BCHAT-044)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -57,8 +57,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 17:11 · approve · PR #492 merged into main @ 6bc5871 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:22 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 16:48 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 17:11 · user · review → done · PR #492 merged into main @ 6bc5871 (synced by kanban-sync)

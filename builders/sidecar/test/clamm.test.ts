@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { FullConfig } from "biatec-concentrated-liquidity-amm";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import type { ClammContext } from "../src/clamm/context.js";
+import { clammContext, type ClammContext } from "../src/clamm/context.js";
 import { algosdk } from "../src/clamm/lib.js";
 import { address, asParams, uint64 } from "../src/clamm/params.js";
 import { formatScaled, registeredPool, registeredPools, selectPoolById, selectPools } from "../src/clamm/pools.js";
 import { swapOnPool } from "../src/clamm/builders.js";
+import { FakeAlgod } from "./safe/fake-algod.js";
 
 /** The pool provider's pool list as recorded from testnet (all ALGO/USDC and Vote/ALGO pools, class 0). */
 const fixture: FullConfig[] = (JSON.parse(readFileSync(new URL("./fixtures/testnet-pools.json", import.meta.url), "utf8")) as Record<string, string | number>[]).map(
@@ -34,6 +35,19 @@ function fakeContext(pools: FullConfig[]): ClammContext {
   const algod = { getApplicationBoxes: () => ({ do: async () => ({ boxes }) }) };
   return { algod, apps: { configAppId: 1n, identityAppId: 2n, poolProviderAppId: 3n } } as unknown as ClammContext;
 }
+
+describe("context", () => {
+  it("talks to the algod on the port its URL names", async () => {
+    const fake = new FakeAlgod();
+    await fake.start();
+    try {
+      expect((await clammContext({ network: "testnet", algodUrl: fake.url })).params.genesisID).toBe("testnet-v1.0");
+      expect(fake.requests).toEqual(["GET /v2/transactions/params"]);
+    } finally {
+      await fake.stop();
+    }
+  });
+});
 
 describe("params", () => {
   it("reads uint64 from decimal strings and safe integers", () => {

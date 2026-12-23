@@ -72,13 +72,11 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         public readonly List<(McpCallContext Ctx, string Network, string Blob)> Submits = [];
         public bool SubmitFails;
         public bool SubmitThrows;
-        public bool SubmitCancels;
         public Func<Task>? DuringSubmit;
         public async Task<McpToolResult> SubmitTransactionToBlockchainAsync(McpCallContext ctx, string network, string signedTransactionBase64, CancellationToken ct = default)
         {
             Submits.Add((ctx, network, signedTransactionBase64));
             if (DuringSubmit is not null) await DuringSubmit();
-            if (SubmitCancels) throw new OperationCanceledException("request aborted");
             if (SubmitThrows) throw new TimeoutException("submit timed out");
             return (new McpToolResult(SubmitFails, "", null));
         }
@@ -417,15 +415,18 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
     [Fact]
     public async Task CancelledDuringSubmit_LeavesTheStepSubmittedWithTxIds_SoReconcileCanResolveIt()
     {
-        _mcp.SubmitCancels = true;
+        using var cts = new CancellationTokenSource();
+        _mcp.DuringSubmit = () => { cts.Cancel(); throw new OperationCanceledException(cts.Token); };
         var b = await BuildPreviewAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ConfirmAsync(b.PreviewId, b.Group.GroupHash));
+        await using (var aborted = NewContext())
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                NewService(aborted).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), cts.Token));
 
         var (preview, step) = await LoadAsync(b.PreviewId);
         Assert.Equal(StepStatus.Submitted, step.Status);
         Assert.Equal(b.Group.TxIds, step.TxIds);
         Assert.Equal(ActionPreviewStatus.InProgress, preview.Status);
-        Assert.Contains(_evidence.Entries, e => e.Kind == "submission_unknown");
+        Assert.Equal("cancelled", Assert.Single(_evidence.Entries, e => e.Kind == "submission_unknown").Payload["error"]!.GetValue<string>());
 
         // Reconcile finds it on chain.
         await using var db = NewContext();
@@ -1034,6 +1035,61 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Contains(_evidence.Entries, e => e.Kind == "submission_unknown");
         Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "submission_failed");
         Assert.Equal(ActionPreviewStatus.Completed, (await LoadAsync(b.PreviewId)).Preview.Status);
+    }
+
+    // HttpClient reports its own timeout as a cancellation, although the caller is still waiting: the group may have been broadcast.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SubmitThatTimesOut_IsReportedAsSubmittedWithAnUnknownOutcome(bool afterPhoneApproval)
+    {
+        _mcp.DuringSubmit = () => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Pending);
+        var b = await BuildPreviewAsync();
+        if (afterPhoneApproval) _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_timeout", "4821", 300, 2);
+        var r = await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        if (afterPhoneApproval)
+        {
+            Assert.Equal(ConfirmOutcome.ConsentPending, r.Outcome);
+            _oidc.Override = null;
+            await using var db = NewContext();
+            r = await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None);
+        }
+
+        Assert.Equal(ConfirmOutcome.Submitted, r.Outcome);
+        Assert.Equal(b.Group.TxIds, r.TxIds);
+        Assert.Equal("TaskCanceledException", Assert.Single(_evidence.Entries, e => e.Kind == "submission_unknown").Payload["error"]!.GetValue<string>());
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(StepStatus.Submitted, step.Status);
+        Assert.Equal(b.Group.TxIds, step.TxIds);
+        Assert.Equal(ActionPreviewStatus.InProgress, preview.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATimeoutBeforeAnythingIsHandedOver_StaysAPlainFailure(bool afterPhoneApproval)
+    {
+        var b = await BuildPreviewAsync();
+        if (afterPhoneApproval)
+        {
+            _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_early", "4821", 300, 2);
+            await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        }
+        _oidc.Override = _ => throw new TaskCanceledException("timeout", new TimeoutException());
+        if (afterPhoneApproval)
+        {
+            await using var db = NewContext();
+            Assert.Equal("resume_failed", (await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)).ErrorCode);
+        }
+        else await Assert.ThrowsAsync<TaskCanceledException>(() => ConfirmAsync(b.PreviewId, b.Group.GroupHash));
+
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(afterPhoneApproval ? StepStatus.Expired : StepStatus.Pending, step.Status);
+        Assert.Equal(afterPhoneApproval ? ActionPreviewStatus.Expired : ActionPreviewStatus.Proposed, preview.Status);
+        Assert.Empty(step.TxIds);
+        Assert.Empty(_mcp.Submits);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "submission_unknown");
     }
 
     [Fact]

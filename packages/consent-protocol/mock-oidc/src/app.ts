@@ -681,6 +681,8 @@ export function createMockOidc(options: MockOptions = {}) {
     if (client.rp) return cibaRelyingParty(req, client, params);
     if (params.scope === "openid") throw new HttpError(403, "unauthorized_client", "authorization_details of a payment, login or action are for linked relying parties (private_key_jwt clients)");
     validate("backchannel-authentication-request", params, "backchannel authentication request");
+    // Checked for every client, also one whose text is not rendered (spec section 15). An empty text is no text.
+    if (params.binding_message && !isRelyingPartyText(params.binding_message, 140)) throw new HttpError(400, "invalid_request", "binding_message is 1 to 140 characters of plain text (spec section 15): refused, never stripped");
     if (params.scope === "manage-limits" && !client.allowManageLimits) throw new HttpError(403, "unauthorized_client", "manage-limits is reserved for operator-allowlisted clients");
     const user = [...userMap.values()].find((u) => u.email === params.login_hint || u.sub === params.login_hint);
     if (!user) throw new HttpError(400, "unknown_user_id", "login_hint does not identify a user");
