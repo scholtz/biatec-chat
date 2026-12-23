@@ -1,7 +1,7 @@
 ---
 id: T-272
 title: "Consent protocol: fee limit, text rules and operation types (BCHAT-049, BCHAT-071, BCHAT-072)"
-status: in-progress
+status: done
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -60,7 +60,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 17:20 · approve · PR #493 merged into main @ d3feb83 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:29 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 16:49 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 17:20 · user · review → done · PR #493 merged into main @ d3feb83 (synced by kanban-sync)

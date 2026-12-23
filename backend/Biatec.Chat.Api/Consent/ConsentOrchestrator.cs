@@ -10,17 +10,21 @@ using Biatec.Chat.Core.Previews;
 using Biatec.Chat.Tools.Consent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using ActionPreview = Biatec.Chat.Core.Data.ActionPreview;
+using ActionStep = Biatec.Chat.Core.Data.ActionStep;
 using ConsentRequestStatus = Biatec.Chat.Core.Data.ConsentStatus;
 
 namespace Biatec.Chat.Api.Consent;
 
 /// <summary>
 /// One step of a consent: the status the widget shows and, once the consent has ended, the outcome of the confirm
-/// path it completed (signed and submitted, denied, or expired).
+/// path it completed (signed and submitted, denied, or expired). A caller that did not end the consent itself (a second tab, a
+/// reconnected stream) gets the outcome stored on the step, with its transaction ids. <paramref name="Settling"/>: the consent is decided, but
+/// another follower is still finishing it (signing, handing the group on, ending a denial), so its outcome is still to come.
 /// </summary>
-public sealed record ConsentAdvance(Contracts.ConsentStatus Status, ConfirmResult? Result, TimeSpan? PollAfter = null)
+public sealed record ConsentAdvance(Contracts.ConsentStatus Status, ConfirmResult? Result, TimeSpan? PollAfter = null, bool Settling = false)
 {
-    public bool Terminal => Status.State != ConsentState.Pending;
+    public bool Terminal => Status.State != ConsentState.Pending && !Settling;
 }
 
 /// <summary>
@@ -46,21 +50,20 @@ public sealed class ConsentOrchestrator(
     /// <summary>Upper bound of the poll interval after repeated <c>slow_down</c> answers.</summary>
     public const int MaxPollIntervalSeconds = 60;
 
+    /// <summary>
+    /// How long after the poll that brought the decision other followers wait for the one that finishes it: signing, submitting and the wait for the
+    /// chain. After that it has most likely gone away, and the last stored state is reported as it is.
+    /// </summary>
+    public static readonly TimeSpan SettleWait = TimeSpan.FromMinutes(2);
+
     public async Task<ConsentAdvance> AdvanceAsync(Tenant tenant, ChatSession session, Guid previewId, CancellationToken ct)
     {
-        var steps = await (from s in db.ActionSteps
-                           join p in db.ActionPreviews on s.PreviewId equals p.Id
-                           where p.Id == previewId && p.ConversationId == session.ConversationId
-                           select s).ToListAsync(ct);
-        if (steps.Count == 0) throw new PreviewException(PreviewError.NotFound, "Unknown preview.");
-        var stepIds = steps.Select(s => s.Id).ToList();
-        var request = (await db.ConsentRequests.Where(c => stepIds.Contains(c.StepId)).ToListAsync(ct))
-            .OrderByDescending(c => c.Status == ConsentRequestStatus.Pending).ThenByDescending(c => c.ExpiresAt).FirstOrDefault(); // a second round that is still pending wins over the approved first one
-        if (request is null) return new ConsentAdvance(StatusOf(previewId, steps[0].Id, ConsentState.NotRequired, null, null), null);
-
-        var step = steps.First(s => s.Id == request.StepId);
-        if (request.Status != ConsentRequestStatus.Pending || step.Status != StepStatus.AwaitingConsent)
-            return new ConsentAdvance(StatusOf(previewId, step.Id, StateOf(request.Status), null, request.ExpiresAt), null);
+        // A stream keeps this scope (and its DbContext) open for many polls while other requests cancel, sign, land or slow down the same consent.
+        // Every poll therefore starts from the database: nothing an earlier poll loaded is reused, and what is read here is not tracked (BCHAT-048, BCHAT-061).
+        db.ChangeTracker.Clear();
+        var (preview, step, request) = await LoadAsync(session, previewId, ct);
+        if (request is null || request.Status != ConsentRequestStatus.Pending || step.Status != StepStatus.AwaitingConsent)
+            return Describe(preview, step, request);
 
         if (clock.GetUtcNow() >= request.ExpiresAt)
             return await EndAsync(session, previewId, request, ConsentRequestStatus.Expired, denied: false, "window_elapsed", ct);
@@ -70,12 +73,12 @@ public sealed class ConsentOrchestrator(
         var now = clock.GetUtcNow();
         var interval = TimeSpan.FromSeconds(Math.Max(1, request.PollIntervalSeconds));
         if (request.LastPolledAt is { } last && now - last < interval)
-            return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Pending, request.BindingCode, request.ExpiresAt), null, interval - (now - last));
+            return Describe(preview, step, request);
         var since = now - interval;
-        var slot = await db.ConsentRequests.Where(c => c.Id == request.Id && c.Status == ConsentRequestStatus.Pending && (c.LastPolledAt == null || c.LastPolledAt <= since))
+        var slot = await db.ConsentRequests.Where(c => c.Id == request.Id && c.Status == ConsentRequestStatus.Pending && c.PollIntervalSeconds == request.PollIntervalSeconds
+                && (c.LastPolledAt == null || c.LastPolledAt <= since)) // the interval too: a slow_down another follower just got counts at once
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.LastPolledAt, now), CancellationToken.None);
-        if (slot == 0)
-            return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Pending, request.BindingCode, request.ExpiresAt), null, interval);
+        if (slot == 0) return await StoredAsync(session, previewId, ct); // another follower polls right now, or has ended the consent
 
         CibaPollOutcome polled;
         try
@@ -98,8 +101,7 @@ public sealed class ConsentOrchestrator(
                 // sees a request that is no longer pending and neither records the evidence twice nor ends the consent twice.
                 var won = await db.ConsentRequests.Where(c => c.Id == request.Id && c.Status == ConsentRequestStatus.Pending)
                     .ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentRequestStatus.Denied), CancellationToken.None);
-                if (won == 0)
-                    return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Denied, null, request.ExpiresAt), null); // another poll took the denial and ends it
+                if (won == 0) return await StoredAsync(session, previewId, ct); // another poll took the denial and ends it, or the user cancelled
                 try
                 {
                     await RecordDenialAsync(tenant, session, previewId, request, step, d.Reason, ct);
@@ -111,7 +113,8 @@ public sealed class ConsentOrchestrator(
                     // Ending failed (for example the database): hand the request back, so a later poll finishes the denial instead of finding it claimed and never ended.
                     try
                     {
-                        await db.ConsentRequests.Where(c => c.Id == request.Id && c.Status == ConsentRequestStatus.Denied)
+                        await db.ConsentRequests.Where(c => c.Id == request.Id && c.Status == ConsentRequestStatus.Denied
+                                && db.ActionSteps.Any(s => s.Id == c.StepId && s.Status == StepStatus.AwaitingConsent)) // an ended step keeps its denial
                             .ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentRequestStatus.Pending), CancellationToken.None);
                     }
                     catch (Exception) { /* the original failure is the one to surface */ }
@@ -127,13 +130,65 @@ public sealed class ConsentOrchestrator(
                 // RFC 8628 3.5 / CIBA 10.2: the server asked for a slower rate, so every later poll waits 5 seconds longer (kept, so a new stream starts slow too).
                 await db.ConsentRequests.Where(c => c.Id == request.Id)
                     .ExecuteUpdateAsync(u => u.SetProperty(c => c.PollIntervalSeconds, c => Math.Min(c.PollIntervalSeconds + 5, MaxPollIntervalSeconds)), CancellationToken.None); // atomic: two slow_downs are +10
-                var next = await db.ConsentRequests.AsNoTracking().Where(c => c.Id == request.Id).Select(c => c.PollIntervalSeconds).SingleAsync(CancellationToken.None);
-                return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Pending, request.BindingCode, request.ExpiresAt), null, TimeSpan.FromSeconds(next));
+                return await StoredAsync(session, previewId, ct, justPolled: true);
             }
             default:
-                // Pending, an already redeemed request (another poll took it) or an outage: still waiting, at the interval Biatec OIDC gave.
-                return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Pending, request.BindingCode, request.ExpiresAt), null, TimeSpan.FromSeconds(request.PollIntervalSeconds));
+                // Pending, an already redeemed request (another poll took it) or an outage: still waiting, at the interval Biatec OIDC gave,
+                // unless the consent ended while this poll was on its way.
+                return await StoredAsync(session, previewId, ct, justPolled: true);
         }
+    }
+
+    /// <summary>The preview's current consent, read from the database and not tracked: its step, and the request that counts (a second round that is still pending wins over the approved first one).</summary>
+    private async Task<(ActionPreview Preview, ActionStep Step, ConsentRequest? Request)> LoadAsync(ChatSession session, Guid previewId, CancellationToken ct)
+    {
+        var preview = await db.ActionPreviews.AsNoTracking().FirstOrDefaultAsync(p => p.Id == previewId && p.ConversationId == session.ConversationId, ct);
+        // One statement for step and request: read apart, a follower that finishes in between would show as a mix of before and after.
+        var rows = preview is null ? [] : await (from s in db.ActionSteps.AsNoTracking()
+                                                 where s.PreviewId == previewId
+                                                 join c in db.ConsentRequests.AsNoTracking() on s.Id equals c.StepId into consents
+                                                 from c in consents.DefaultIfEmpty()
+                                                 orderby s.Seq
+                                                 select new { Step = s, Request = c }).ToListAsync(ct);
+        if (preview is null || rows.Count == 0) throw new PreviewException(PreviewError.NotFound, "Unknown preview.");
+        var current = rows.Where(r => r.Request is not null)
+            .OrderByDescending(r => r.Request!.Status == ConsentRequestStatus.Pending).ThenByDescending(r => r.Request!.ExpiresAt).FirstOrDefault() ?? rows[0];
+        return (preview, current.Step, current.Request);
+    }
+
+    /// <summary>What the database says now, for a caller that did not end the consent itself. A pure read: it records nothing.</summary>
+    /// <param name="settled">The caller did the work itself and is done: nobody else is still settling it, so what is stored is reported at once.</param>
+    private async Task<ConsentAdvance> StoredAsync(ChatSession session, Guid previewId, CancellationToken ct, bool justPolled = false, bool settled = false)
+    {
+        var (preview, step, request) = await LoadAsync(session, previewId, ct);
+        return Describe(preview, step, request, justPolled, settled);
+    }
+
+    private ConsentAdvance Describe(ActionPreview preview, ActionStep step, ConsentRequest? request, bool justPolled = false, bool settled = false)
+    {
+        if (request is null) return new ConsentAdvance(StatusOf(preview.Id, step.Id, ConsentState.NotRequired, null, null), null);
+        var state = step.Status switch
+        {
+            StepStatus.Submitted or StepStatus.Confirmed => ConsentState.Approved,
+            StepStatus.Cancelled => ConsentState.Denied,
+            StepStatus.Expired when request.Status != ConsentRequestStatus.Approved => ConsentState.TimedOut,
+            _ => StateOf(request.Status),
+        };
+        TimeSpan? pollAfter = null;
+        if (state == ConsentState.Pending)
+        {
+            var interval = TimeSpan.FromSeconds(Math.Max(1, request.PollIntervalSeconds));
+            var elapsed = justPolled || request.LastPolledAt is not { } last ? TimeSpan.Zero : clock.GetUtcNow() - last;
+            pollAfter = elapsed < interval ? interval - elapsed : TimeSpan.Zero;
+        }
+        var outcome = ConfirmService.StoredOutcome(preview, step, request.Status);
+        // The decided request is not polled again, so its last poll is when the decision arrived.
+        var settling = !settled && state != ConsentState.Pending && (outcome is null || step.Status == StepStatus.Submitted)
+            && request.LastPolledAt is { } decided && clock.GetUtcNow() < decided + SettleWait;
+        // Submitted is stored BEFORE the group is handed on, so it is not yet an outcome: the network side may still refuse it. But it is held back
+        // only inside the consent window: the widget looks a last time soon after it, and must then learn of a transaction that may still land.
+        if (step.Status == StepStatus.Submitted && clock.GetUtcNow() >= request.ExpiresAt) settling = false;
+        return new ConsentAdvance(StatusOf(preview.Id, step.Id, state, request.BindingCode, request.ExpiresAt), settling ? null : outcome, pollAfter, settling);
     }
 
     private async Task<ConsentAdvance> ApprovedAsync(Tenant tenant, ChatSession session, Guid previewId, ConsentRequest request, Biatec.Chat.Core.Data.ActionStep step,
@@ -160,10 +215,7 @@ public sealed class ConsentOrchestrator(
         // Exactly one poller wins the approval (the token can be redeemed once anyway).
         var claimed = await db.ConsentRequests.Where(c => c.Id == request.Id && c.Status == ConsentRequestStatus.Pending)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentRequestStatus.Approved).SetProperty(c => c.Receipt, approved.Receipt), CancellationToken.None);
-        if (claimed == 0)
-            return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Pending, request.BindingCode, request.ExpiresAt), null);
-        request.Status = ConsentRequestStatus.Approved;
-        request.Receipt = approved.Receipt;
+        if (claimed == 0) return await StoredAsync(session, previewId, CancellationToken.None); // cancelled or timed out while the poll was on its way
         // The open-consent exemption ends here: restart the idle window so signing is not swept mid-flow (T-080).
         await Sessions.SessionLiveness.TouchByIdAsync(db, session.Id, clock.GetUtcNow(), CancellationToken.None);
 
@@ -171,16 +223,20 @@ public sealed class ConsentOrchestrator(
 
         ConfirmResult result;
         try { result = await confirm.ResumeAfterConsentAsync(tenant, session, previewId, approved.AccessToken, ct); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            // The approval is used up (one-shot token), so the step must not stay AwaitingConsent: end it so the preview is rebuilt.
+            // The approval is used up (one-shot token), so a step that is still waiting must not stay AwaitingConsent: end it so the preview is rebuilt.
             log.LogError("Resuming after consent failed: {ErrorType}", ex.GetType().Name);
-            try { result = await confirm.EndConsentAsync(session, previewId, denied: false, "resume_failed", CancellationToken.None, "resume_failed"); }
-            catch (Exception) { result = new ConfirmResult(ConfirmOutcome.Failed, "The approved action could not be completed. Nothing was submitted; ask for the preview again.", [], ErrorCode: "resume_failed"); }
+            ConfirmResult? ended = null;
+            try { ended = await confirm.EndConsentAsync(session, previewId, denied: false, "resume_failed", CancellationToken.None, "resume_failed"); }
+            catch (PreviewException) { /* the step moved on (cancelled, or already handed to the network): the stored outcome is the answer, not a failure */ }
+            catch (Exception endEx) { log.LogError("The approved action could not be ended: {ErrorType}", endEx.GetType().Name); }
+            if (ex is OperationCanceledException && ct.IsCancellationRequested) throw;
+            if (ended is null) return await StoredAsync(session, previewId, CancellationToken.None, settled: true);
+            result = ended;
         }
         // The approval could not be used and one new round was started (ConfirmService allows exactly one): the consent is pending again, under the new request.
-        if (result.Outcome == ConfirmOutcome.ConsentPending && result.Consent is { } next)
-            return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Pending, next.BindingCode, next.ExpiresAt), null);
+        if (result.Outcome == ConfirmOutcome.ConsentPending) return await StoredAsync(session, previewId, CancellationToken.None);
         return new ConsentAdvance(StatusOf(previewId, step.Id, ConsentState.Approved, request.BindingCode, request.ExpiresAt), result);
     }
 
@@ -213,7 +269,7 @@ public sealed class ConsentOrchestrator(
             if (recorder is not null) await recorder.RecordAsync(session.ConversationId, kind, payload, CancellationToken.None);
             else await evidence.AppendAsync(session.ConversationId, kind, payload, ct: CancellationToken.None);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) // never the caller leaving: no caller token is used here
         {
             log.LogError("Could not record {Kind}: {ErrorType}", kind, ex.GetType().Name);
         }
@@ -224,12 +280,14 @@ public sealed class ConsentOrchestrator(
     private async Task<ConsentAdvance> EndAsync(ChatSession session, Guid previewId, ConsentRequest request, ConsentRequestStatus status,
         bool denied, string reason, CancellationToken ct, string? errorCode = null)
     {
-        await db.ConsentRequests.Where(c => c.Id == request.Id && c.Status == ConsentRequestStatus.Pending)
-            .ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, status), CancellationToken.None);
-        request.Status = status;
-        db.Entry(request).State = EntityState.Unchanged;
+        ConfirmResult result;
+        // A denial was claimed on its request before; every other end claims the request together with the step.
+        try { result = await confirm.EndConsentAsync(session, previewId, denied, reason, ct, errorCode, denied ? null : new ConsentClaim(request.Id, status)); }
+        catch (PreviewException ex) when (ex.Error == PreviewError.InvalidState)
+        {
+            return await StoredAsync(session, previewId, CancellationToken.None); // another follower or a cancel was first: report what it stored
+        }
         await Sessions.SessionLiveness.TouchByIdAsync(db, session.Id, clock.GetUtcNow(), CancellationToken.None);
-        var result = await confirm.EndConsentAsync(session, previewId, denied, reason, ct, errorCode);
         return new ConsentAdvance(StatusOf(previewId, request.StepId, denied ? ConsentState.Denied : ConsentState.TimedOut, null, request.ExpiresAt), result);
     }
 

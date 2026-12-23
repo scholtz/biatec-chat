@@ -320,6 +320,25 @@ public sealed class ActionPreviewServiceTests : IAsyncLifetime
         Assert.Equal(PreviewError.InvalidSpec, ex.Error);
     }
 
+    /// <summary>BCHAT-062: the confirm step refuses a chat network name, so no way of adding a step may store one.</summary>
+    [Fact]
+    public async Task ASigningStepWithAChatNetworkName_IsRefusedByEveryWayOfAddingSteps()
+    {
+        await using var db = NewContext();
+        var svc = new ActionPreviewService(db, _clock);
+        var bad = Step("h2", 2000) with { Network = "testnet" };
+        Assert.Equal(PreviewError.InvalidSpec, (await Assert.ThrowsAsync<PreviewException>(() => svc.CreateAsync(Spec(bad)))).Error);
+
+        var p = await svc.CreateAsync(Spec(Step("h1", 2000)));
+        Assert.Equal(PreviewError.InvalidSpec, (await Assert.ThrowsAsync<PreviewException>(() => svc.RebuildAsync(_conversation, p.Preview.Id, "{}", [bad]))).Error);
+        Assert.Equal(PreviewError.InvalidSpec, (await Assert.ThrowsAsync<PreviewException>(() => svc.AddNextStepAsync(_conversation, p.Preview.Id, bad))).Error);
+
+        foreach (var network in new[] { "algorand-mainnet", "algorand-testnet", "bitcoin", "bitcoin-testnet" })
+            Assert.Equal(network, (await svc.CreateAsync(Spec(Step("h-" + network, 2000) with { Network = network }))).Steps[0].Network);
+        // A limits step is not signed as a group and names Biatec OIDC instead.
+        await svc.CreateAsync(Spec(Step("h3", 2000) with { Kind = ActionStepKind.Limits, Network = "biatec-oidc" }));
+    }
+
     [Fact]
     public async Task FinalStepFlag_IsRefusedWhileOtherStepsAreUnlanded_AndCompletedPreviewIsNotShownExpired()
     {

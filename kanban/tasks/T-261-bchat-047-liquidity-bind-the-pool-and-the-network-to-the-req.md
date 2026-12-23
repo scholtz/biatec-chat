@@ -1,7 +1,7 @@
 ---
 id: T-261
 title: "Liquidity: bind the pool and the network to the request and the chain (BCHAT-047, BCHAT-068, BCHAT-001)"
-status: review
+status: done
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -59,8 +59,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 16:46 · approve · PR #484 merged into main @ 51e261b (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 15:10 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 15:48 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 16:46 · user · review → done · PR #484 merged into main @ 51e261b (synced by kanban-sync)

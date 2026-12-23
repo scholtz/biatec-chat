@@ -69,6 +69,16 @@ test("the spec has a Changes from 1.0 section and names the 1.1 vectors", () => 
   for (const f of ["receipts.json", "receipts-1.0.json", "device-signed.json", "keys.json"]) assert.ok(spec.includes("vectors/" + f), f);
 });
 
+test("the group rules: the ceiling and the refused operations are in the spec, and the vectors cover both sides", () => {
+  const rules = JSON.parse(readFileSync(join(root, "vectors", "group-rules.json"), "utf8"));
+  const section = spec.split("### 3.1 `biatec_transaction`")[1].split("### 3.2")[0];
+  assert.ok(section.includes(`${rules.max_group_fee_microalgo.toLocaleString("en-US")} microalgos (${rules.max_group_fee_microalgo / 1e6} ALGO)`));
+  for (const s of ["vectors/group-rules.json", "update", "delete", "close-out", "clear-state", "opt-in", "consent_unsupported_operation"]) assert.ok(section.includes(s), s);
+  for (const reason of ["fee_above_ceiling", "application_operation"]) assert.ok(rules.vectors.some((v) => v.reason === reason && !v.accepted), reason);
+  for (const reason of ["fee_at_ceiling", "plain_call"]) assert.ok(rules.vectors.some((v) => v.reason === reason && v.accepted), reason);
+  assert.ok(spec.split("## 5. Direct entry")[1].split("## 6.")[0].includes("(relying-party profile, at most 140 code points)"));
+});
+
 test("worked examples of the device-signed statements equal the vectors", () => {
   const dev = JSON.parse(readFileSync(join(root, "vectors", "device-signed.json"), "utf8"));
   const block = (name) => JSON.parse(spec.match(new RegExp("```json schema=" + name + "\\n([\\s\\S]*?)```"))[1]);

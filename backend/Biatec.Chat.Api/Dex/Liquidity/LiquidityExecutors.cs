@@ -63,6 +63,10 @@ public abstract class LiquidityExecutor(ILiquidityBuilder liquidity, IBiatecMcpC
         {
             return new ToolExecutionResult(e.PublicMessage + " Tell the user it could not be prepared; do not retry with guessed values.", true);
         }
+        catch (PoolUnconfirmedException)
+        {
+            return new ToolExecutionResult(PoolUnconfirmedException.PublicMessage, true);
+        }
         catch (LiquidityBuildException)
         {
             return new ToolExecutionResult("The transaction builder returned a group that does not match the request, so nothing was previewed.", true);
@@ -399,7 +403,7 @@ public static class DexLiquidityRegistration
     {
         if (string.IsNullOrWhiteSpace(configuration[$"{BuildersServiceCollectionExtensions.Section}:BaseAddress"])) return services;
         services.AddBuildersClient(configuration);
-        services.AddSingleton<ILiquidityBuilder, LiquidityBuilder>();
+        services.AddLiquidityBuilder();
         services.AddSingleton<IToolExecutor, DexAddLiquidityExecutor>();
         services.AddSingleton<IToolExecutor, DexRemoveLiquidityExecutor>();
         return services;

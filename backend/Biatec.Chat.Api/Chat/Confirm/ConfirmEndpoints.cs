@@ -32,7 +32,7 @@ public sealed record ConfirmResponse
     public string? ResourceContent { get; init; }
     /// <summary>
     /// Machine-readable reason the widget has its own text for (no_active_device, no_device_daily_cap, client_paused, unproven_client_blocked,
-    /// consent_unsupported, too_many_pending, code_failed, preview_expired, resume_failed, receipt_missing, receipt_invalid, ...); null on success.
+    /// consent_unsupported, too_many_pending, code_failed, preview_expired, resume_failed, receipt_missing, receipt_invalid, action_cancelled, action_failed, ...); null on success.
     /// The message stays the fallback.
     /// </summary>
     public string? ErrorCode { get; init; }

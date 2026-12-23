@@ -1,7 +1,7 @@
 ---
 id: T-263
 title: "Swap verifier: bind the pool call, minimum and calls; show the fee (BCHAT-069, BCHAT-003)"
-status: backlog
+status: review
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["backend/Biatec.Chat.Tools/Dex/Swap/**", "backend/Biatec.Chat.Api/Dex/Swa
 parallel: no
 conflicts_with: [T-261]
 issue: "#457"
-branch: ""
-owner: ""
+branch: "task/T-263"
+owner: "worker-T-263"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -60,3 +60,5 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:47 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-23 17:13 · coordinator · in-progress → review · PR open, in code review
