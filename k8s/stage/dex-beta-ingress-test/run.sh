@@ -52,15 +52,36 @@ echo "== the rendered overlays"
 python3 - "$(native "$REPO")" "$(native "$WORK/under-test.yaml")" <<'PY'
 import re, subprocess, sys
 
+def plain_http(ingress):
+    """Why ingress-nginx would answer this rendered Ingress over plain http, or None (BCHAT-043)."""
+    def flag(name):
+        m = re.search(rf"^    nginx\.ingress\.kubernetes\.io/{name}: (.*)$", ingress, re.M)
+        return m and m[1].strip("\"'")
+    def section(key):  # a list directly under spec, as kustomize prints it
+        m = re.search(rf"^  {key}:\n((?:  (?:-| ).*\n?)*)", ingress, re.M)
+        return m[1] if m else ""
+    if flag("ssl-redirect") not in (None, "true"):
+        return "ssl-redirect is switched off"
+    if flag("force-ssl-redirect") == "true":
+        return None
+    # Without the forced redirect only a host with a certificate is redirected, so every rule needs a host that a tls entry names.
+    covered = [h.strip("\"'") for h in re.findall(r"^    - (\S+)$", section("tls"), re.M)]
+    rules = re.findall(r"^  - (.*)$", section("rules"), re.M)
+    if not rules:
+        return "it has no rules (a default backend serves every host)"
+    for rule in rules:
+        host = rule.removeprefix("host: ").strip("\"'") if rule.startswith("host: ") else None
+        if host is None or not (host in covered or "*." + host.partition(".")[2] in covered):
+            return f"no tls entry names the host {host or '(any)'}"
+    return None
+
 def ingresses(overlay):
     rendered = subprocess.run(["kubectl", "kustomize", f"{sys.argv[1]}/k8s/{overlay}"], check=True, capture_output=True, text=True, encoding="utf-8").stdout
     docs = [d for d in re.split(r"\n---\s*\n", rendered) if re.search(r"^kind: Ingress$", d, re.M)]
     found = {re.search(r"^  name: (\S+)\s*$", d, re.M)[1]: d for d in docs}
     assert found and len(found) == len(docs)
-    # ingress-nginx serves a host over plain http unless its Ingress has a tls block or asks for the redirect (BCHAT-043).
     for name, d in found.items():
-        assert re.search(r"^  tls:$", d, re.M) or re.search(r'^    nginx\.ingress\.kubernetes\.io/force-ssl-redirect: "true"$', d, re.M), \
-            f"k8s/{overlay}: the Ingress {name} answers over plain http"
+        assert not plain_http(d), f"k8s/{overlay}: the Ingress {name} answers over plain http: {plain_http(d)}"
     return found
 
 stage, main = ingresses("stage"), ingresses("main")
@@ -68,8 +89,25 @@ assert "biatec-chat-dex-beta" in stage and "biatec-chat-dex-beta" not in main, "
 dex = stage["biatec-chat-dex-beta"]
 assert "namespace: biatec-chat-stage" in dex
 assert "tls:" not in dex and "cert-manager.io" not in dex, "the host certificate belongs to the DEX Ingress"
+
+# The check itself: each of these changes to a good Ingress has to be noticed.
+own, redirect = stage["biatec-chat-backend"], '    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"\n'
+def changed(ingress, old, new):
+    assert ingress.count(old) == 1, f"expected one {old!r}"
+    return ingress.replace(old, new)
+off = '  annotations:\n    nginx.ingress.kubernetes.io/ssl-redirect: "false"\n'
+for what, bad, reason in [
+    ("no tls block and no forced redirect", changed(dex, redirect, ""), "no tls entry"),
+    ("ssl-redirect false with a tls block", changed(own, "  annotations:\n", off), "switched off"),
+    ("ssl-redirect false with the forced redirect", changed(dex, "  annotations:\n", off), "switched off"),
+    ("a tls block for another host", changed(own, "    - stage.chat.biatec.io\n", "    - other.example\n"), "no tls entry"),
+    ("a second rule host that the tls block does not name", changed(own, "  rules:\n", "  rules:\n  - host: other.example\n"), "no tls entry"),
+    ("a rule for any host", changed(own, "  - host: stage.chat.biatec.io\n    http:", "  - http:"), "no tls entry"),
+]:
+    assert reason in (plain_http(bad) or ""), f"the plain http check misses: {what}"
+    print(f"ok:   the check refuses {what}")
 # The backend's own Ingress comes along: its certificate is the one that the DEX cluster verifies.
-open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(dex + "\n---\n" + stage["biatec-chat-backend"])
+open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(dex + "\n---\n" + own)
 PY
 echo "ok:   every Ingress of stage and main is https only; the DEX beta host is on stage only and has no certificate here"
 [ "${RENDER_ONLY:-0}" != 1 ] || exit 0
@@ -228,6 +266,12 @@ refused() { # refused <description> <the reason in the log of the DEX cluster's 
 serve first
 for attempt in $(seq 1 30); do [[ "$(hop)" == CHAT-BACKEND* ]] && break; sleep 2; done
 check "a certificate of the trusted root (three intermediates) for stage.chat.biatec.io is accepted" "$served" "$(hop)"
+# The check that docs/integration-biatec-dex.md gives to the DEX owner: a 200 alone looks the same without the verification.
+in_effect="$(k -n dex-ingress exec deploy/dex-ingress-controller -- nginx -T 2>/dev/null \
+  | sed -n '/## start server beta.dex.biatec.io/,/## end server/p' | grep -E 'proxy_ssl_(verify|verify_depth|name|server_name) ' | tr -s ' \t' ' ' || true)"
+for line in "proxy_ssl_verify on;" "proxy_ssl_verify_depth 3;" "proxy_ssl_name stage.chat.biatec.io;" "proxy_ssl_server_name on;"; do
+  check "nginx.conf of the DEX cluster's controller has '$line'" "$line" "$in_effect"
+done
 serve renewed
 check "so is the renewed one, with a new key and another intermediate, and nothing changed on the DEX side" "$served" "$(hop)"
 serve otherissuer

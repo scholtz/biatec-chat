@@ -190,8 +190,22 @@ key**, so a pinned certificate, public key or fingerprint would take the chat do
    Ingress `biatec-dex-beta-chat`, exactly as in
    [`k8s/stage/dex-beta-ingress-test/dex-side.yaml`](../k8s/stage/dex-beta-ingress-test/dex-side.yaml). Keep the depth of 3: the default
    chains of Let's Encrypt have up to three intermediates, and ingress-nginx allows only one unless told otherwise.
-3. **Check:** `curl -i https://beta.dex.biatec.io/chat/session/probe` is 200. A 502 means that the certificate was refused; the log of the DEX
-   ingress controller says why (`upstream SSL certificate ...`). Rollback: remove the five annotations.
+   `proxy-ssl-name` has the risk level High in ingress-nginx. A controller whose ConfigMap sets `annotations-risk-level` below High (the default
+   is High) refuses the whole Ingress: the apply fails with "annotation group ProxySSL contains risky annotation", or, without the admission
+   webhook, `/chat` is no longer routed. Check that setting first, and do not drop the annotation to get past it: it is the host name check.
+3. **Check that the verification is in effect.** A 200 on `/chat/session/probe` does not show it, because the answer is the same without the
+   verification. The configuration of the running controller does (its namespace and name may differ in your cluster):
+
+   ```bash
+   kubectl -n ingress-nginx exec deploy/ingress-nginx-controller -- nginx -T 2>/dev/null \
+     | sed -n '/## start server beta.dex.biatec.io/,/## end server/p' | grep -E 'proxy_ssl_(verify|verify_depth|name|server_name) '
+   # proxy_ssl_verify on;  proxy_ssl_verify_depth 3;  proxy_ssl_name stage.chat.biatec.io;  proxy_ssl_server_name on;
+   # no output: the annotations are not in effect
+   curl -i https://beta.dex.biatec.io/chat/session/probe   # and it still works: 200
+   ```
+
+   A 502 means that the certificate was refused; the log of the DEX ingress controller says why (`upstream SSL certificate ...`). Rollback:
+   remove the five annotations.
 
 After that nothing has to be done at a renewal. The Secret changes only when Let's Encrypt replaces its roots, or when the chat side moves to
 another certificate authority: add the new root first, change the issuer afterwards. The chat side needs no change and no particular order; it
