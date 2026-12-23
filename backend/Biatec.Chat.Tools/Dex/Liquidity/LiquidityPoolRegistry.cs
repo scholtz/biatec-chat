@@ -6,7 +6,7 @@ namespace Biatec.Chat.Tools.Dex.Liquidity;
 /// </summary>
 public interface ILiquidityPoolRegistry
 {
-    /// <summary>The pool with its on-chain facts, or null when the app is not registered at the network's Biatec pool provider.</summary>
+    /// <summary>The pool with its on-chain facts, or null when the app is not registered at the network's Biatec pool provider or does not use Biatec's own configuration app.</summary>
     /// <exception cref="PoolUnconfirmedException">The chain could not be asked (no algod for the network, or it did not answer).</exception>
     Task<PoolInfo?> FindAsync(string network, ulong appId, CancellationToken ct = default);
 }

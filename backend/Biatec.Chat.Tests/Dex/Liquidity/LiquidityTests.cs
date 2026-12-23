@@ -194,16 +194,16 @@ public sealed class LiquidityTests : IAsyncLifetime
             List<Transaction> txs = [];
             if (p.TryGetProperty("amountA", out var amtA))
             {
-                txs.Add(Call(user, ProviderApp, Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.ProviderNoop));
+                txs.Add(ProviderCall(user));
                 txs.Add(Xfer(user, poolAddress, Eurs, ulong.Parse(amtA.GetString()!)));
                 txs.Add(Xfer(user, poolAddress, Usdc, ulong.Parse(p.GetProperty("amountB").GetString()!)));
                 txs.Add(Xfer(user, user, Lp, 0));
-                txs.Add(Call(user, poolId, Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.AddLiquidity));
+                txs.Add(PoolCall(user, poolId, Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.AddLiquidity));
             }
             else
             {
                 txs.Add(Xfer(user, poolAddress, Lp, ulong.Parse(p.GetProperty("lpAmount").GetString()!)));
-                txs.Add(Call(user, poolId, Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.RemoveLiquidity));
+                txs.Add(PoolCall(user, poolId, Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.RemoveLiquidity));
             }
             MutateTxs?.Invoke(txs, user, poolId);
             var group = AlgorandGroup.Ensure(txs);
@@ -220,7 +220,29 @@ public sealed class LiquidityTests : IAsyncLifetime
         }
     }
 
-    private static readonly ulong ProviderApp = Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.For("testnet")!.PoolProviderAppId;
+    private static readonly Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps Apps = Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.For("testnet")!;
+    private static readonly ulong ProviderApp = Apps.PoolProviderAppId;
+
+    private static byte[] U64(ulong v) => BitConverter.GetBytes(v).Reverse().ToArray();
+
+    /// <summary>The pool call as the CLAMM library makes it, references included.</summary>
+    private static ApplicationNoopTransaction PoolCall(Address user, ulong pool, byte[] method)
+    {
+        var call = Call(user, pool);
+        call.ApplicationArgs = [method, U64(Apps.ConfigAppId), U64(Apps.IdentityAppId), U64(Eurs), U64(Usdc), U64(Lp)];
+        call.ForeignApps = [Apps.ConfigAppId, Apps.IdentityAppId, ProviderApp];
+        call.ForeignAssets = [Eurs, Usdc, Lp];
+        return call;
+    }
+
+    private static ApplicationNoopTransaction ProviderCall(Address user)
+    {
+        var call = Call(user, ProviderApp);
+        call.ApplicationArgs = [Biatec.Chat.Tools.Safe.Proposals.BiatecDexApps.ProviderNoop, U64(1)];
+        call.ForeignApps = [Apps.ConfigAppId, Apps.IdentityAppId, ProviderApp];
+        call.ForeignAssets = [Eurs, Usdc];
+        return call;
+    }
 
     private static readonly Digest GenHash = new(Convert.FromBase64String("SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="));
 
@@ -700,9 +722,9 @@ public sealed class LiquidityTests : IAsyncLifetime
             case "wrongAsset": txs[i] = Xfer(user, poolAddress, 777, ((AssetTransferTransaction)txs[i]).AssetAmount); break;
             case "wrongApp": txs[^1] = Call(user, 999999); break;
             case "createApp": txs[^1] = Stamp(new ApplicationCreateTransaction { Sender = user }); break;
-            case "extraProvider": txs.Insert(0, Call(user, ProviderApp)); txs.Insert(0, Call(user, ProviderApp)); break;
+            case "extraProvider": txs.Insert(0, ProviderCall(user)); break;
             case "optInOther": txs.Insert(0, Xfer(user, user, 777, 0)); break;
-            case "wrongMethod": txs[^1] = Call(user, pool, [1, 2, 3, 4]); break;
+            case "wrongMethod": txs[^1] = PoolCall(user, pool, [1, 2, 3, 4]); break;
             case "providerWrongMethod": txs[0] = Call(user, ProviderApp, [1, 2, 3, 4]); break;
             case "optInLp": txs.Insert(0, Xfer(user, user, Lp, 0)); break;
             case "manyFees": foreach (var t in txs) t.Fee = t is ApplicationNoopTransaction ? 99_999UL : 10_000UL; break; // each fee passes alone; together they exceed the group cap
@@ -890,6 +912,60 @@ public sealed class LiquidityTests : IAsyncLifetime
         await Assert.ThrowsAsync<LiquidityBuildException>(() => b.BuildAddAsync("testnet", _builderSender, made, "1", "1"));
         await Assert.ThrowsAsync<LiquidityBuildException>(() => b.BuildRemoveAsync("testnet", _builderSender, _registryOnChain.Pools[1001] with { LpTokenId = Usdc }, "1"));
         Assert.Empty(_builders.Builds);
+    }
+
+    // The pool is genuine and the transfers are right; only what the call tells the pool, or refers to, is changed.
+    [Theory]
+    [InlineData("config", "requested liquidity call")]
+    [InlineData("identity", "requested liquidity call")]
+    [InlineData("assetA", "requested liquidity call")]
+    [InlineData("assetB", "requested liquidity call")]
+    [InlineData("lpToken", "requested liquidity call")]
+    [InlineData("missing", "requested liquidity call")]
+    [InlineData("extra", "requested liquidity call")]
+    [InlineData("short", "requested liquidity call")]
+    [InlineData("foreignApp", "refers to something other")]
+    [InlineData("foreignAsset", "refers to something other")]
+    [InlineData("account", "refers to something other")]
+    public async Task Liquidity_a_pool_call_with_a_changed_argument_or_reference_is_refused(string change, string reason)
+    {
+        _builders.MutateTxs = (txs, _, _) =>
+        {
+            var call = (ApplicationNoopTransaction)txs[^1];
+            var args = call.ApplicationArgs.ToList();
+            var i = Array.IndexOf(["config", "identity", "assetA", "assetB", "lpToken"], change);
+            if (i >= 0) args[i + 1] = U64(777);
+            else if (change == "missing") args.RemoveAt(5);
+            else if (change == "extra") args.Add(U64(1));
+            else if (change == "short") args[5] = [1];
+            call.ApplicationArgs = args;
+            if (change == "foreignApp") call.ForeignApps = [Apps.ConfigAppId, 777];
+            if (change == "foreignAsset") call.ForeignAssets = [Eurs, 777];
+            if (change == "account") call.Accounts = [Attacker];
+        };
+        var b = new LiquidityBuilder(_builders, _registryOnChain);
+        var pool = _registryOnChain.Pools[1001];
+        var add = await Assert.ThrowsAsync<LiquidityBuildException>(() => b.BuildAddAsync("testnet", _builderSender, pool, "5", "6"));
+        var remove = await Assert.ThrowsAsync<LiquidityBuildException>(() => b.BuildRemoveAsync("testnet", _builderSender, pool, "7"));
+        Assert.All([add, remove], e => Assert.Contains(reason, e.Message));
+    }
+
+    /// <summary>A sidecar that lists <paramref name="count"/> pools of one pair.</summary>
+    private sealed class ManyPools(int count) : IBuildersClient
+    {
+        public Task<bool> IsHealthyAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<BuildResult> BuildAsync(string builder, string network, object? parameters, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<JsonElement> QueryAsync(string query, string network, object? parameters, CancellationToken ct = default) =>
+            Task.FromResult(JsonSerializer.SerializeToElement(new { pools = Enumerable.Range(5000, count).Select(i => new { appId = i.ToString() }), excluded = Array.Empty<object>() }));
+    }
+
+    [Fact]
+    public async Task Liquidity_a_pair_with_more_pools_than_a_whole_network_has_today_is_listed_in_full()
+    {
+        foreach (var id in Enumerable.Range(5000, 300)) _registryOnChain.Pools[(ulong)id] = _registryOnChain.Pools[1001] with { AppId = (ulong)id };
+        var listing = await new LiquidityBuilder(new ManyPools(300), _registryOnChain).ListPoolsAsync("testnet", Eurs, Usdc, null, null);
+        Assert.Equal(Enumerable.Range(5000, 300).Select(i => (ulong)i), listing.Pools.Select(p => p.AppId));
+        await Assert.ThrowsAsync<BuilderException>(() => new LiquidityBuilder(new ManyPools(1001), _registryOnChain).ListPoolsAsync("testnet", Eurs, Usdc, null, null));
     }
 
     // BCHAT-068: everything about the group is honest except the chain it is for.

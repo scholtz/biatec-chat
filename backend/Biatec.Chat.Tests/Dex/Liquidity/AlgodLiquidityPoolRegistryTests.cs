@@ -46,12 +46,13 @@ public sealed class AlgodLiquidityPoolRegistryTests
     private static byte[] U64(ulong v) => BitConverter.GetBytes(v).Reverse().ToArray();
 
     /// <summary>The state keys of BiatecClammPool; <c>L</c> is a uint256.</summary>
-    private static string App(ulong lp = 900)
+    private static string App(ulong lp = 900, ulong? config = 741107917)
     {
         JsonObject Entry(string key, JsonObject value) => new() { ["key"] = B64(Encoding.ASCII.GetBytes(key)), ["value"] = value };
         var state = new JsonArray();
         foreach (var (k, v) in new (string, ulong)[] { ("a", 100), ("b", 200), ("lp", lp), ("pMin", 1_000_000_000), ("pMax", 1_200_000_000), ("f", 1_000_000), ("c", 2), ("price", 1_080_000_000) })
             state.Add(Entry(k, new JsonObject { ["type"] = 2, ["uint"] = v, ["bytes"] = "" }));
+        if (config is { } bc) state.Add(Entry("bc", new JsonObject { ["type"] = 2, ["uint"] = bc, ["bytes"] = "" }));
         state.Add(Entry("L", new JsonObject { ["type"] = 1, ["bytes"] = B64([.. new byte[24], .. U64(5_000_000)]), ["uint"] = 0 }));
         return new JsonObject { ["id"] = Pool, ["params"] = new JsonObject { ["global-state"] = state } }.ToJsonString();
     }
@@ -102,6 +103,8 @@ public sealed class AlgodLiquidityPoolRegistryTests
     [InlineData("otherApp")]
     [InlineData("boxOfAnother")]
     [InlineData("noState")]
+    [InlineData("foreignConfig")]
+    [InlineData("noConfig")]
     public async Task Pool_registry_does_not_know_an_app_the_provider_did_not_register_as_it_stands(string attack)
     {
         // An attacker's app can hold any global state, so its state alone proves nothing.
@@ -114,6 +117,9 @@ public sealed class AlgodLiquidityPoolRegistryTests
             case "otherLp": _algod.Answers[$"/v2/applications/{Pool}"] = (HttpStatusCode.OK, App(lp: 31566704)); break;
             case "otherApp": _algod.Answers.Remove(BoxPath()); _algod.Answers[BoxPath(1002)] = Box(1002); break;
             case "boxOfAnother": _algod.Answers[BoxPath()] = Box(1002); break;
+            // The registration box matches in both; only the configuration app is not Biatec's.
+            case "foreignConfig": _algod.Answers[$"/v2/applications/{Pool}"] = (HttpStatusCode.OK, App(config: 3074197827)); break;
+            case "noConfig": _algod.Answers[$"/v2/applications/{Pool}"] = (HttpStatusCode.OK, App(config: null)); break;
             case "noState": _algod.Answers[$"/v2/applications/{Pool}"] = (HttpStatusCode.OK, """{"params":{}}"""); break;
         }
         Assert.Null(await Registry().FindAsync("testnet", Pool));

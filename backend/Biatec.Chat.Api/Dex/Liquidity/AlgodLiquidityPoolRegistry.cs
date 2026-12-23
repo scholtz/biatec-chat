@@ -13,8 +13,8 @@ namespace Biatec.Chat.Api.Dex.Liquidity;
 
 /// <summary>
 /// <see cref="ILiquidityPoolRegistry"/> over algod. The pool's own global state only claims its configuration (any app can
-/// write the same keys); the proof is the pool provider's box whose name is that whole configuration, app id included.
-/// Only <c>registerPool</c> writes it, for pools the provider itself created, and none of the fields change afterwards.
+/// write the same keys). Two things together make it a Biatec pool: the pool provider holds a box whose name is that whole
+/// configuration, app id included, and the pool uses Biatec's own configuration app.
 /// </summary>
 public sealed class AlgodLiquidityPoolRegistry(IHttpClientFactory http, IOptions<Config.AlgodOptions> algod) : ILiquidityPoolRegistry
 {
@@ -31,6 +31,9 @@ public sealed class AlgodLiquidityPoolRegistry(IHttpClientFactory http, IOptions
         if (!Uint("a", out var a) || !Uint("b", out var b) || !Uint("lp", out var lp) || !Uint("pMin", out var min) || !Uint("pMax", out var max)
             || !Uint("f", out var fee) || !Uint("c", out var cls) || cls > byte.MaxValue) return null;
 
+        // The pool must use Biatec's own configuration app; the box name does not include it.
+        if (!Uint("bc", out var config) || config != apps.ConfigAppId) return null;
+
         // "fc" + FullConfig(appId, assetA, assetB, min, max, fee, lpTokenId as uint64, verificationClass as uint8); the value is the app id.
         var name = new byte[59];
         "fc"u8.CopyTo(name);
@@ -40,7 +43,7 @@ public sealed class AlgodLiquidityPoolRegistry(IHttpClientFactory http, IOptions
         using var box = await GetAsync(net, $"v2/applications/{Id(apps.PoolProviderAppId)}/box?name={Uri.EscapeDataString("b64:" + Convert.ToBase64String(name))}", ct);
         if (box is null || Bytes(box.RootElement, "value") is not { Length: 8 } value || BinaryPrimitives.ReadUInt64BigEndian(value) != appId) return null;
 
-        // The app is a genuine pool, so the rest of its state can be believed too.
+        // Registered and on Biatec's configuration, so the rest of its state can be believed too.
         var liquidity = state.TryGetValue("L", out var l) && Bytes(l, "bytes") is { } raw ? new BigInteger(raw, isUnsigned: true, isBigEndian: true) : BigInteger.Zero;
         return new PoolInfo(appId, a, b, lp, LiquidityFormat.Scaled((new BigInteger(fee) * 100).ToString(CultureInfo.InvariantCulture)),
             Id(min), Id(max), Id(Uint("price", out var price) ? price : 0), liquidity.ToString(CultureInfo.InvariantCulture), (int)cls);

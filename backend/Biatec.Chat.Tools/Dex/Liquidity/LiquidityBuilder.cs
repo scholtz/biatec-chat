@@ -67,8 +67,11 @@ public sealed class LiquidityBuilder(IBuildersClient builders, ILiquidityPoolReg
     public const string PoolsQuery = "clamm.pools.list";
     public const string AddBuilder = "clamm.liquidity.add";
     public const string RemoveBuilder = "clamm.liquidity.remove";
-    /// <summary>More pools than this in one answer is not a real pair; each one costs two algod reads.</summary>
-    private const int MaxListedPools = 100;
+    /// <summary>
+    /// Bounds the algod reads (two per pool) an answer can cause. It applies to the pools of one asset pair and is far above
+    /// what a network has in all; an answer beyond it is refused, never cut short.
+    /// </summary>
+    private const int MaxListedPools = 1000;
 
     public async Task<PoolListing> ListPoolsAsync(string network, ulong? assetA, ulong? assetB, ulong? poolAppId, string? account, CancellationToken ct = default)
     {
