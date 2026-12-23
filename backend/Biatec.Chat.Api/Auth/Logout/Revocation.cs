@@ -45,6 +45,34 @@ public interface IRevocationService
     Task<int> RetryPendingAsync(CancellationToken ct);
 }
 
+public static class RevocationExtensions
+{
+    /// <summary><see cref="IRevocationService.RevokeOrParkAsync"/> for callers that go on regardless: a failure is logged by type and returned as false.</summary>
+    public static async Task<bool> TryRevokeOrParkAsync(this IRevocationService revocation, Tenant tenant, string refreshToken, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            await revocation.RevokeOrParkAsync(tenant, refreshToken, ct);
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.LogError("A refresh token could be neither revoked nor parked: {ErrorType}", ex.GetType().Name);
+            return false;
+        }
+    }
+}
+
+/// <summary>The vault is a singleton and revocation is scoped (it uses the database), so every token gets its own scope.</summary>
+public sealed class RefreshTokenRetirement(IServiceScopeFactory scopes) : IRefreshTokenRetirement
+{
+    public async Task RetireAsync(Tenant tenant, string refreshToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IRevocationService>().RevokeOrParkAsync(tenant, refreshToken, CancellationToken.None);
+    }
+}
+
 public sealed class RevocationService(
     ChatDbContext db,
     IKeyProvider keys,
@@ -96,7 +124,7 @@ public sealed class RevocationService(
             log.LogWarning("Token revocation was refused ({Status}).", (int)res.StatusCode);
             return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested) // also an HTTP timeout, which is an OperationCanceledException: the token must still be parked
         {
             log.LogWarning("Token revocation failed: {ErrorType}", ex.GetType().Name);
             return false;
