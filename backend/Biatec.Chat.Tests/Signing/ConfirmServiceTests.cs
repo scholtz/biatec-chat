@@ -224,6 +224,12 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Saves the request's own context, as the real evidence log does: a stale tracked status must not be written over another request's change.</summary>
+    private sealed class SavingRecorder(ChatDbContext db) : IEvidenceRecorder
+    {
+        public Task RecordAsync(Guid conversationId, string kind, JsonObject payload, CancellationToken ct = default) => db.SaveChangesAsync(ct);
+    }
+
     /// <summary>A change made by another request: on its own context, so only the database sees it.</summary>
     private async Task InAnotherRequestAsync(Func<ChatDbContext, Task> change)
     {
@@ -1220,7 +1226,7 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         };
 
         await using var db = NewContext();
-        var svc = NewService(db, signing);
+        var svc = NewService(db, signing, recorder: new SavingRecorder(db));
         var r = afterPhoneApproval
             ? await svc.ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)
             : await svc.ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None);
@@ -1240,12 +1246,25 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
     {
         _confirmer.Result = new TxConfirmation(TxConfirmationState.Pending);
         var b = await BuildPreviewAsync();
+        await using var db = NewContext();
+        await db.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.CanonicalJson, "{\"intent\":\"send\",\"totalSteps\":2}"));
         Assert.Equal(ConfirmOutcome.Submitted, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
         _confirmer.Result = new TxConfirmation(TxConfirmationState.Confirmed, 777);
-        await using var db = NewContext();
         var ex = await Assert.ThrowsAsync<PreviewException>(() => NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, blank));
         Assert.Equal(PreviewError.HashMismatch, ex.Error);
         Assert.Equal(StepStatus.Submitted, (await LoadAsync(b.PreviewId)).Step.Status);
+    }
+
+    [Fact]
+    public async Task ReconcileWithABlankHash_AfterStepOneLanded_IsRefused_NotReportedAsLanded()
+    {
+        var b = await BuildPreviewAsync();
+        await using var db = NewContext();
+        await db.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.CanonicalJson, "{\"intent\":\"send\",\"totalSteps\":2}"));
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        Assert.Equal(ActionPreviewStatus.InProgress, (await LoadAsync(b.PreviewId)).Preview.Status); // step 2 is planned, not built
+        var ex = await Assert.ThrowsAsync<PreviewException>(() => NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, ""));
+        Assert.Equal(PreviewError.HashMismatch, ex.Error);
     }
 
     [Fact]

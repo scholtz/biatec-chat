@@ -553,7 +553,8 @@ public sealed class ConfirmService(
     /// <summary>
     /// A confirm that was never finished (the process stopped between the confirm and the submission): "submitted" is stored before anything is
     /// broadcast, so a signing step that is past its expiry without it cannot land. It is ended here, conditionally, and a submission is conditional on
-    /// the same row: a request that is running after all can then no longer submit it. Not for a limits step, whose change may have been applied.
+    /// the same row: a request that is running after all can then no longer submit it. (Such a request could still put the step back to waiting, for example for a new
+    /// consent round; the margin is what rules that out.) Not for a limits step, whose change may have been applied.
     /// </summary>
     private async Task<bool> EndLapsedAsync(ChatSession session, ActionPreview preview, ActionStep step)
     {
@@ -652,7 +653,9 @@ public sealed class ConfirmService(
             .Where(s => s.Id == step.Id && s.Status == StepStatus.AwaitingConsent)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Signed), CancellationToken.None);
         if (claimed == 0) throw NoLongerAwaitingConsent();
-        step.Status = StepStatus.Signed;
+        // Already persisted: not left dirty, or the next save on this context (evidence) would write it over whatever another request made of the step meanwhile.
+        var claimedStatus = db.Entry(step).Property(s => s.Status);
+        claimedStatus.CurrentValue = StepStatus.Signed; claimedStatus.OriginalValue = StepStatus.Signed;
 
         try
         {
@@ -727,7 +730,7 @@ public sealed class ConfirmService(
             RequireConsent: true, MaxConsentSeconds: remaining, Origin: origin), ct);
         await RecordExtraAsync(session, EvidenceKinds.SigningOutcome, SigningOutcomePayload(preview.Id, step, outcome), CancellationToken.None);
         if (outcome is not WalletSignOutcome.StepUp s) return null; // anything else (even a signature without a challenge) is not taken
-        // The claim (Signed) was made in SQL while the tracked row still remembers AwaitingConsent: hand the row back explicitly, the same way it was claimed.
+        // Handed back the same way it was claimed: only if it is still ours.
         var reopened = await db.ActionSteps.Where(x => x.Id == step.Id && x.Status == StepStatus.Signed)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, StepStatus.AwaitingConsent), CancellationToken.None);
         if (reopened == 0) return null;
