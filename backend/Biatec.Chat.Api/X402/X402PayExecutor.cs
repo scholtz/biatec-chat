@@ -7,6 +7,7 @@ using Biatec.Chat.Api.Wallet.Read;
 using Biatec.Chat.Core.Canonical;
 using Biatec.Chat.Core.Data;
 using Biatec.Chat.Core.Previews;
+using Biatec.Chat.Tools.Algod;
 using Biatec.Chat.Tools.Builders;
 using Biatec.Chat.Tools.Mcp;
 using Biatec.Chat.Tools.X402;
@@ -104,7 +105,7 @@ public sealed class X402PayExecutor(IServiceScopeFactory scopes, IBiatecMcpClien
                     From = t.Sender,
                     To = t.Receiver,
                     Assets = [new AssetAmount { AssetId = t.AssetId.ToString(CultureInfo.InvariantCulture), Symbol = "USDC", Amount = t.Amount.ToString(CultureInfo.InvariantCulture), Decimals = UsdcDecimals }],
-                    FeeAmount = prep.Group.Transactions.Sum(x => (decimal)x.Fee).ToString(CultureInfo.InvariantCulture),
+                    FeeAmount = GroupFees.Display(prep.Group.Transactions.Select(x => x.Fee)),
                     SimulationSummary = $"Decoded from the built transaction: {amount} USDC from {t.Sender} to {t.Receiver}.",
                 },
             ],

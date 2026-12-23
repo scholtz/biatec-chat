@@ -26,11 +26,7 @@ public static class LiquidityGroupVerifier
 
     private static void Verify(IReadOnlyList<string> base64, IReadOnlyList<Transaction> txs, string network, string user, PoolInfo pool, (ulong Asset, ulong Amount)[] expected, bool add)
     {
-        // The SDK model has no field for some close-outs, so decoding could drop them: re-encoding must give back the builder's bytes.
-        if (base64.Count != txs.Count) throw new GroupException("The builder group could not be verified.");
-        for (var i = 0; i < txs.Count; i++)
-            if (!Algorand.Utils.Encoder.EncodeToMsgPackOrdered(txs[i]).AsSpan().SequenceEqual(Convert.FromBase64String(base64[i])))
-                throw new GroupException("A liquidity transaction contains fields that cannot be verified.");
+        AlgorandGroup.RequireNoHiddenFields(base64, txs);
 
         // The Biatec app ids come from the backend's own table, never from the builder's facts.
         var apps = BiatecDexApps.For(network) ?? throw new GroupException("No Biatec DEX deployment is known for this network.");
@@ -67,9 +63,7 @@ public static class LiquidityGroupVerifier
                 case ApplicationNoopTransaction call:
                     var app = call.ApplicationId;
                     IReadOnlyList<byte[]> args = call.ApplicationArgs?.ToList() ?? [];
-                    if ((call.ForeignApps ?? []).Any(x => x != apps.ConfigAppId && x != apps.IdentityAppId && x != apps.PoolProviderAppId && x != pool.AppId)
-                        || (call.ForeignAssets ?? []).Any(x => x != pool.AssetA && x != pool.AssetB && x != pool.LpTokenId)
-                        || (call.Accounts ?? []).Any(x => !Same(x, user)))
+                    if (!apps.RefersOnlyTo(call, user, pool.AppId, pool.AssetA, pool.AssetB, pool.LpTokenId))
                         throw new GroupException("A call in the liquidity group refers to something other than the pool's own apps and assets.");
                     if (app == pool.AppId)
                     {

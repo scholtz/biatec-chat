@@ -615,7 +615,7 @@ public sealed class TransferTests : IClassFixture<TransferTests.DbFixture>, IAsy
         var card = TransferCard.Map(r);
         Assert.Equal("Send 2.5 USDC (ASA 10458941) from " + Mine.EncodeAsString()[..6] + "..." + Mine.EncodeAsString()[^6..] + " to " + Stranger.EncodeAsString()[..6] + "..." + Stranger.EncodeAsString()[^6..], card.Intent);
         Assert.Equal(r.Snapshot.Steps[0].SubjectHash, card.Steps[0].GroupHash);
-        Assert.Equal("1000", card.Steps[0].FeeAmount);
+        Assert.Equal("0.001 ALGO", card.Steps[0].FeeAmount);
     }
 
     [Fact]
