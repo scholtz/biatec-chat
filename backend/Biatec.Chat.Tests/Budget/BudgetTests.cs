@@ -317,6 +317,40 @@ public class BudgetTests
         Assert.Equal(InputAndHundredTokens, ledger.Net);
     }
 
+    /// <summary>The first attempt breaks off inside a tool call, the second one answers.</summary>
+    private sealed class FlakySource : IConverseStreamSource
+    {
+        private int _calls;
+        public async IAsyncEnumerable<Amazon.Runtime.EventStreams.IEventStreamEvent> OpenAsync(ConverseStreamRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.Yield();
+            if (_calls++ == 0)
+            {
+                yield return new ContentBlockStartEvent { ContentBlockIndex = 0, Start = new ContentBlockStart { ToolUse = new ToolUseBlockStart { ToolUseId = "1", Name = "t" } } };
+                yield return new ContentBlockDeltaEvent { ContentBlockIndex = 0, Delta = new ContentBlockDelta { ToolUse = new ToolUseBlockDelta { Input = new string('a', 300) } } };
+                yield break;
+            }
+            yield return new ContentBlockDeltaEvent { ContentBlockIndex = 0, Delta = new ContentBlockDelta { Text = "hi" } };
+            yield return new MessageStopEvent { StopReason = StopReason.End_turn };
+            yield return new ConverseStreamMetadataEvent { Usage = new TokenUsage { InputTokens = 1000, OutputTokens = 200, CacheReadInputTokens = 5000, CacheWriteInputTokens = 0 }, Metrics = new ConverseStreamMetrics { LatencyMs = 1 } };
+        }
+    }
+
+    [Fact]
+    public async Task WithTheRealClient_AnAnswerCostsItsUsage_PlusTheAttemptThatBrokeOff()
+    {
+        var ledger = new MemoryLedger();
+        var bedrock = new BedrockModelClient(new FlakySource(), Microsoft.Extensions.Options.Options.Create(new BedrockOptions()),
+            Microsoft.Extensions.Options.Options.Create(new BedrockClientOptions { RetryBaseDelayMs = 1, RetryMaxDelayMs = 1 }), NullLogger<BedrockModelClient>.Instance);
+        var client = Client(bedrock, ledger, new MemoryCache());
+
+        await Drain(client, Request(ModelProfile.Anonymous, "q"));
+        Assert.Equal(8250 + InputAndHundredTokens, ledger.Net);
+
+        await Drain(client, Request(ModelProfile.Anonymous, "q"));
+        Assert.Equal(8250 * 2 + InputAndHundredTokens, ledger.Net);
+    }
+
     private sealed class SteppingClock : TimeProvider
     {
         private int _reads;
