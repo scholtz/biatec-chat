@@ -7,6 +7,7 @@ using Biatec.Chat.Core.Data;
 using Biatec.Chat.Core.Previews;
 using Biatec.Chat.Tools.Algod;
 using Biatec.Chat.Tools.Builders;
+using Biatec.Chat.Tools.Dex.Liquidity;
 using Biatec.Chat.Tools.Mcp;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -24,6 +25,7 @@ public sealed class SwapExecutor(
     IBiatecMcpClient mcp,
     IBuildersClient builders,
     ISwapPoolDirectory pools,
+    ILiquidityPoolRegistry registry,
     IOptions<SwapOptions> options,
     TimeProvider clock,
     ILogger<SwapExecutor> log,
@@ -102,13 +104,9 @@ public sealed class SwapExecutor(
             return new(null, "Biatec Router returned a quote with unsafe slippage protection.");
         var effectiveBps = (int)((expected - min) * Bps / expected);
 
-        GroupedTransactions group;
-        try { group = Group(txs, req.From, req.FromAssetId, amount, null); }
-        catch (Exception e) when (e is GroupException or FormatException or ArgumentException or InvalidOperationException)
-        {
-            log.LogWarning(e, "Router swap group rejected");
-            return new(new SwapRefused("The swap the router built did not pass the safety checks, so it was discarded."), "");
-        }
+        var (group, refused) = await GroupAsync(txs, req, amount, min, null,
+            "The swap the router built did not pass the safety checks, so it was discarded. You can name a Biatec DEX pool to swap there instead.", ct);
+        if (group is null) return new(refused, "");
 
         var (sim, simFailed) = await SimulateAsync(req.Network, group, ct);
         if (simFailed) return new(new SwapRefused("The swap the router built failed simulation, so it was discarded. " + sim), "");
@@ -156,13 +154,9 @@ public sealed class SwapExecutor(
             return new SwapRefused(e.PublicMessage);
         }
 
-        GroupedTransactions group;
-        try { group = Group(built.Transactions, req.From, req.FromAssetId, amount, pool.AppId); }
-        catch (Exception e) when (e is GroupException or FormatException or ArgumentException or InvalidOperationException)
-        {
-            log.LogWarning(e, "Pool swap group rejected");
-            return new SwapRefused("The swap the builder produced did not pass the safety checks, so it was discarded.");
-        }
+        var (group, refused) = await GroupAsync(built.Transactions, req, amount, min, pool.AppId,
+            "The swap the builder produced did not pass the safety checks, so it was discarded.", ct);
+        if (group is null) return refused!;
 
         var (sim, simFailed) = await SimulateAsync(req.Network, group, ct);
         if (simFailed) return new SwapRefused("The swap the builder produced failed simulation, so it was discarded. " + sim);
@@ -207,17 +201,36 @@ public sealed class SwapExecutor(
         return new SwapPreviewCard(route,
             $"Swap {req.Amount} of asset {req.FromAssetId} for at least {min} of asset {req.ToAssetId} on {where} (base units)",
             req.Network, req.From, req.FromAssetId, req.ToAssetId, req.Amount, expected.ToString(CultureInfo.InvariantCulture),
-            min.ToString(CultureInfo.InvariantCulture), bps, impact, pool, group.GroupHash, group.TxIds, notes, accountClass, simulation);
+            min.ToString(CultureInfo.InvariantCulture), bps, impact, GroupFees.Display(group.Transactions.Select(t => t.Fee)), pool, group.GroupHash, group.TxIds, notes, accountClass, simulation);
     }
 
-    /// <summary>Decodes the builder's transactions, requires every one to come from the user's address and groups them.</summary>
-    private static GroupedTransactions Group(IReadOnlyList<string> base64, string from, ulong fromAsset, BigInteger amount, ulong? poolAppId)
+    /// <summary>
+    /// Decodes the built transactions, verifies them against the request and the chain's own pool, and groups them. A router
+    /// group (<paramref name="poolAppId"/> null) names its pool by calling it: a call to anything but a registered pool, such
+    /// as a router contract, cannot be read here and is refused.
+    /// </summary>
+    private async Task<(GroupedTransactions? Group, SwapRefused? Refused)> GroupAsync(IReadOnlyList<string> base64, SwapRequest req, BigInteger amount,
+        BigInteger min, ulong? poolAppId, string refusal, CancellationToken ct)
     {
-        var txs = AlgorandGroup.Decode(base64);
-        if (txs.Any(t => !string.Equals(t.Sender.EncodeAsString(), from, StringComparison.Ordinal)))
-            throw new GroupException("A transaction in the swap is not sent from the user's address.");
-        SwapGroupVerifier.Verify(txs, from, fromAsset, (ulong)amount, poolAppId);
-        return AlgorandGroup.Ensure(txs);
+        try
+        {
+            var txs = AlgorandGroup.Decode(base64);
+            var appId = poolAppId ?? txs.OfType<ApplicationNoopTransaction>().FirstOrDefault()?.ApplicationId ?? 0;
+            var pool = appId == 0 ? null : await registry.FindAsync(req.Network, appId, ct);
+            if (pool is null || pool.AppId != appId) throw new GroupException("The swap does not call a registered Biatec DEX pool.");
+            SwapGroupVerifier.Verify(base64, txs, req, pool, (ulong)amount, (ulong)min);
+            return (AlgorandGroup.Ensure(txs), null);
+        }
+        catch (PoolUnconfirmedException e)
+        {
+            log.LogWarning(e, "Swap pool not confirmed for {Network}", req.Network);
+            return (null, new SwapRefused("The pool could not be confirmed on the chain right now. Try again shortly."));
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log.LogWarning(e, "Swap group rejected");
+            return (null, new SwapRefused(refusal));
+        }
     }
 
     /// <summary>
@@ -243,7 +256,7 @@ public sealed class SwapExecutor(
             impactPpm = amount * 1_000_000 / denom;
         }
         expected = gross * (Scale - fee) / Scale;
-        return !expected.IsZero;
+        return !expected.IsZero && expected <= ulong.MaxValue;
     }
 
     private static string FormatImpact(BigInteger ppm) => ((decimal)(long)BigInteger.Min(ppm, 1_000_000) / 10_000m).ToString("0.####", CultureInfo.InvariantCulture);
