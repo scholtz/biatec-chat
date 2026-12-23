@@ -5,6 +5,7 @@ version may change the public API. Releases are tagged `chat-widget-v<version>`.
 
 ## Unreleased
 
+- The bundled `vue-i18n` is 11.4.29 (was 11.4.16), which fixes GHSA-9qc3-h48f-7h96, GHSA-7356-3q55-jvxm and GHSA-786j-gfwp-vhm5. The widget does not use the affected function (HTML messages with `escapeParameter`), and nothing changes for host pages; the bundles grow by 2 to 4 kB gzipped.
 - While the widget waits for a sign-in, scope elevation or sign-out in the popup, the header shows a Cancel button. The widget no longer treats a closed popup (`popup.closed`) as a cancel, so the identity provider can send `Cross-Origin-Opener-Policy: same-origin` on its pages; a wait ends by the status poll, the timeout or Cancel. Cancel is not reported as a failure: the widget returns to idle with a neutral announcement, and a sign-in or sign-out that completed just before the press is reported as it really ended.
 
 ## 0.1.0 (2026-10-20, first npm publish)
