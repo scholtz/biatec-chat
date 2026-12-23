@@ -85,8 +85,10 @@ Settings → Secrets and variables → Actions:
 five `AWS_*`) are GitHub environment secrets and the deploy fails with a clear message if one is missing. The five random
 values (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `BUILDERS_INTERNAL_SECRET`, `VAULT_MASTER_KEY`, `EVIDENCE_MASTER_KEY`) are
 optional as GitHub secrets: each deploy uses the GitHub secret if it is set (to pin or rotate a value), otherwise the
-value already in the cluster, otherwise it generates one (`openssl rand`) and keeps it in the cluster, so a new
-environment needs none of them. The deploy log says per key where the value came from (never the value). Each deploy
+value already in the cluster; only when the cluster secret does not exist yet does it generate one (`openssl rand`) and keep
+it in the cluster, so a new environment needs none of them. If the cluster secret cannot be read (timeout, missing rights,
+unexpected output), or exists without one of the five keys, the deploy stops before it writes anything instead of replacing
+keys: fix the cause and run it again, or for a missing key restore it from the backup or set its GitHub secret. The deploy log says per key where the value came from (never the value). Each deploy
 writes three cluster secrets: `biatec-chat-generated` (those five; the backend builds its connection strings from them
 and the in-cluster service names), `biatec-chat-secrets` (`OIDC_CLIENT_SECRET`, and the optional `ADMINS`: emails separated by `;` who may open the
 [administrator dashboard](admin-dashboard.md), empty means off; `OIDC_CLIENT_ID` goes into the tenant row,

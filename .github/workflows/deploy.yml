@@ -96,7 +96,10 @@ jobs:
 
       # The random secrets (Postgres, Redis and builders passwords, the token-vault and evidence master keys). Each one is,
       # in this order: the environment's GitHub secret if set (to pin or rotate a value), else the value already in the
-      # cluster secret (so a deploy never changes it), else generated here on the first deploy and kept in the cluster.
+      # cluster secret (so a deploy never changes it), else, only when the API server answers that the cluster secret does
+      # not exist, generated here on the first deploy and kept in the cluster. Any other answer (timeout, Forbidden, empty
+      # output, a key missing from the secret) stops the deploy before anything is written: read as "not there yet", it would
+      # replace the master keys (BCHAT-053). Tested by infra/ci/test-generated-secret.sh, which runs this step as committed.
       # So nothing has to be created by hand. Postgres only reads its password when its volume is first initialised, so
       # never change POSTGRES_PASSWORD afterwards; losing VAULT_MASTER_KEY signs every user out, and changing
       # EVIDENCE_MASTER_KEY changes the evidence signing keys.
@@ -108,15 +111,39 @@ jobs:
           VAULT_MASTER_KEY: ${{ secrets.VAULT_MASTER_KEY }}
           EVIDENCE_MASTER_KEY: ${{ secrets.EVIDENCE_MASTER_KEY }}
         run: |
-          existing() { kubectl get secret biatec-chat-generated -n "$NAMESPACE" -o "jsonpath={.data.$1}" 2>/dev/null | base64 -d 2>/dev/null || true; }
+          # One read of the whole secret, needed only when a value is not pinned by a GitHub secret. state: present, absent or not read.
+          state="not read"; stored=""
+          if [ -z "$POSTGRES_PASSWORD" ] || [ -z "$REDIS_PASSWORD" ] || [ -z "$BUILDERS_INTERNAL_SECRET" ] || [ -z "$VAULT_MASTER_KEY" ] || [ -z "$EVIDENCE_MASTER_KEY" ]; then
+            err="$(mktemp)"; rc=0
+            stored="$(kubectl get secret biatec-chat-generated -n "$NAMESPACE" --request-timeout=30s -o 'jsonpath=name={.metadata.name}{"\n"}postgres-password={.data.postgres-password}{"\n"}redis-password={.data.redis-password}{"\n"}builders-internal-secret={.data.builders-internal-secret}{"\n"}vault-master-key={.data.vault-master-key}{"\n"}evidence-master-key={.data.evidence-master-key}{"\n"}' 2>"$err")" || rc=$?
+            if [ "$rc" -eq 0 ] && grep -qxF 'name=biatec-chat-generated' <<<"$stored"; then
+              state=present
+            elif [ "$rc" -ne 0 ] && [ -z "$stored" ] && grep -qxF 'Error from server (NotFound): secrets "biatec-chat-generated" not found' "$err"; then
+              state=absent
+            else
+              cat "$err" >&2
+              echo "::error::Could not read the cluster secret biatec-chat-generated (exit $rc), so it is unknown whether it holds keys. Nothing was written. Fix the cause above and run the deploy again."
+              exit 1
+            fi
+            rm -f "$err"
+          fi
           # resolve <env var> <key in the cluster secret> <generator command>
           resolve() {
             local val="${!1}" src="GitHub secret"
-            if [ -z "$val" ]; then val="$(existing "$2")"; src="cluster"; fi
-            if [ -z "$val" ]; then val="$($3)"; src="generated"; fi
+            if [ -z "$val" ] && [ "$state" = present ]; then
+              src="cluster"
+              val="$(sed -n "s/^$2=//p" <<<"$stored" | base64 -d 2>/dev/null)" || val=""
+              [ -n "$val" ] || { echo "::error::The cluster secret biatec-chat-generated exists, but its key $2 is missing, empty or unreadable. Nothing was written. Restore it from the backup, or set the GitHub secret $1 (docs/cicd.md)."; exit 1; }
+            elif [ -z "$val" ]; then
+              src="generated"
+              val="$($3)" || val=""
+              [ -n "$val" ] || { echo "::error::Could not generate $2. Nothing was written."; exit 1; }
+            fi
+            # A failed apply prints its patch, which holds the values in base64; GitHub does not know those from the cluster or generated here.
+            echo "::add-mask::$(printf '%s' "$val" | base64 | tr -d '\n')"
             printf -v "$1" '%s' "$val"
             echo "$2: from $src"
-            if [ "$src" = generated ]; then echo "::notice::Generated $2 for ${{ inputs.environment }}; it now lives in the cluster secret biatec-chat-generated."; fi
+            if [ "$src" = generated ]; then echo "::notice::Generated $2 for ${{ inputs.environment }}, to be kept in the cluster secret biatec-chat-generated."; fi
           }
           resolve POSTGRES_PASSWORD postgres-password "openssl rand -hex 24"
           resolve REDIS_PASSWORD redis-password "openssl rand -hex 24"
@@ -129,13 +156,19 @@ jobs:
           # The evidence key is base64 of at least 32 bytes (Evidence:Secret:MasterKey).
           [ "$(printf '%s' "$EVIDENCE_MASTER_KEY" | base64 -d 2>/dev/null | wc -c)" -ge 32 ] \
             || { echo "::error::EVIDENCE_MASTER_KEY must be base64 of at least 32 bytes (openssl rand -base64 32)."; exit 1; }
-          kubectl create secret generic biatec-chat-generated -n "$NAMESPACE" \
-            --from-literal=postgres-password="$POSTGRES_PASSWORD" \
-            --from-literal=redis-password="$REDIS_PASSWORD" \
-            --from-literal=builders-internal-secret="$BUILDERS_INTERNAL_SECRET" \
-            --from-literal=vault-master-key="$VAULT_MASTER_KEY" \
-            --from-literal=evidence-master-key="$EVIDENCE_MASTER_KEY" \
-            --dry-run=client -o yaml | kubectl apply -f -
+          values=(
+            --from-literal=postgres-password="$POSTGRES_PASSWORD"
+            --from-literal=redis-password="$REDIS_PASSWORD"
+            --from-literal=builders-internal-secret="$BUILDERS_INTERNAL_SECRET"
+            --from-literal=vault-master-key="$VAULT_MASTER_KEY"
+            --from-literal=evidence-master-key="$EVIDENCE_MASTER_KEY"
+          )
+          if [ "$state" = absent ]; then
+            # Create, not apply: if the secret exists after all, the API server refuses (AlreadyExists) instead of replacing the keys.
+            kubectl create secret generic biatec-chat-generated -n "$NAMESPACE" --save-config "${values[@]}"
+          else
+            kubectl create secret generic biatec-chat-generated -n "$NAMESPACE" "${values[@]}" --dry-run=client -o yaml | kubectl apply -f -
+          fi
 
       # The tenant's Biatec OIDC client secret, from the environment's GitHub secrets.
       - name: Sync biatec-chat-secrets
