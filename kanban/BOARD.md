@@ -33,7 +33,7 @@ Updated: 2026-12-23 17:29 · Tasks: 234 total · backlog 7 · in-progress 5 · b
 | T-280 | Authenticator: refuse what the card cannot show, text rules for the binding message (BCHAT-077, BCHAT-079) | P2 | T-251 | no (T-281, T-282) | scholtz |
 | T-282 | Authenticator: vault recovery, erasure, clock and secret fields (BCHAT-083, BCHAT-084, BCHAT-085, BCHAT-086) | P2 | T-251 | no (T-249, T-279, T-280, T-281, T-284) | scholtz |
 | T-283 | Authenticator for Windows: safe error text and no screen capture (BCHAT-087, BCHAT-091) | P2 | T-251 | no (T-275, T-277) | scholtz |
-| T-286 | Swap: what is needed before dex.swap can be offered | P3 | T-263 | no () | free |
+| T-286 | Swap: what is needed before dex.swap can be offered | P3 | T-263 | yes | free |
 
 ## Backlog
 
@@ -475,4 +475,4 @@ flowchart LR
 
 ## Board warnings
 
-- T-286: invariant 9: parallel: no with empty conflicts_with
+none

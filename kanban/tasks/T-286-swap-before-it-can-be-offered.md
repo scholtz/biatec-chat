@@ -6,7 +6,7 @@ priority: P3
 epic: "Security"
 blocked_by: [T-263]
 area: ["backend/Biatec.Chat.Tools/Dex/Swap/**", "backend/Biatec.Chat.Tests/Dex/Swap/**"]
-parallel: no
+parallel: yes
 conflicts_with: []
 issue: "#500"
 branch: ""
