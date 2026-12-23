@@ -1,0 +1,65 @@
+   PASS (expected PASS) TEST-001: Failed:     0, Passed:  1766, Skipped:     2
+   PASS (expected PASS) TEST-002: all eight package suites are green
+   PASS (expected PASS) TEST-003: no .NET advisory reported
+   FAIL (expected FAIL) TEST-004: critical or high npm advisories present
+   PASS (expected PASS) TEST-005: no secret-pattern hits outside the reviewed allow-list (18 allow-listed hits)
+   PASS (expected PASS) TEST-006: signTransaction only appears as the blocked name; no local signing primitive
+   PASS (expected PASS) TEST-007: no OAuth token field in widget or chat-protocol sources
+   PASS (expected PASS) TEST-008: liquidity path references rekey/close-out checks; confirm with the hostile-builder unit test
+   PASS (expected PASS) TEST-009: forwarded-headers trust configured in every overlay
+   PASS (expected PASS) TEST-010: mock helpers are gated by an environment flag; verify manually that device_token is not returned
+   PASS (expected PASS) TEST-011: vault refuses Dev provider outside Development
+   PASS (expected PASS) TEST-012: production overlay sets Evidence__PublicBaseUrl
+   PASS (expected PASS) TEST-013: 98 platform files tracked
+   PASS (expected PASS) TEST-014: all actions pinned by commit SHA
+   PASS (expected PASS) TEST-015: fee ceilings present on swap and x402 verifiers
+   PASS (expected PASS) TEST-016: 1098 files have a row; every source file outside the documented exclusions was read in full
+   PASS (expected PASS) TEST-027: +1638 ~26: All tests passed
+   PASS (expected PASS) TEST-028: all 7 contract test files pass against the local mock
+   FAIL (expected FAIL) TEST-030: a liquidity preview is refused when the sidecar answers with another pool: does not hold (BCHAT-047 open)
+   FAIL (expected FAIL) TEST-031: a second consent follower never overwrites a landed action as expired: does not hold (BCHAT-048 open)
+   FAIL (expected FAIL) TEST-032: the consent protocol refuses, shows or values an excessive transaction fee: does not hold (BCHAT-049 open)
+   FAIL (expected FAIL) TEST-033: an answer is cached only under the whole question that produced it: does not hold (BCHAT-050 open)
+   FAIL (expected FAIL) TEST-034: the platform admin sign-in is not served on a tenant host: does not hold (BCHAT-051 open)
+   FAIL (expected FAIL) TEST-035: an aborted model call is charged to the budget: does not hold (BCHAT-052 open)
+   FAIL (expected FAIL) TEST-036: one failed read: a new evidence master key was generated and applied, exit 0 (BCHAT-053 open)
+   FAIL (expected FAIL) TEST-037: nothing restarts the pods after a secret change (BCHAT-054 open)
+   FAIL (expected FAIL) TEST-038: minSdk 28 and a positive validity duration: the phone PIN unlocks the key and a new fingerprint does not invalidate it (BCHAT-055 open)
+   FAIL (expected FAIL) TEST-039: the evidence verifier escapes strings from an untrusted bundle: does not hold (BCHAT-056 open)
+   FAIL (expected FAIL) TEST-040: a pause set in another request stops signing on an open consent stream: does not hold (BCHAT-057 open)
+   FAIL (expected FAIL) TEST-041: transfers of unknown value count against the soft cap: does not hold (BCHAT-058 open)
+   FAIL (expected FAIL) TEST-042: an approved action whose result was lost is not shown as failed: does not hold (BCHAT-059 open)
+   FAIL (expected FAIL) TEST-043: a lost confirm response is not reported as "nothing was signed": does not hold (BCHAT-060 open)
+   FAIL (expected FAIL) TEST-044: slow_down stays in force on the same stream: does not hold (BCHAT-061 open)
+   FAIL (expected FAIL) TEST-045: an x402 preview can reach signing: does not hold (BCHAT-062 open)
+   FAIL (expected FAIL) TEST-046: a session ended during a refresh leaves no vault entry: does not hold (BCHAT-063 open)
+   FAIL (expected FAIL) TEST-047: signing in again revokes or parks the previous refresh token: does not hold (BCHAT-064 open)
+   FAIL (expected FAIL) TEST-048: another account does not take over the conversation: does not hold (BCHAT-065 open)
+   FAIL (expected FAIL) TEST-049: tools run only after the stop reason tool_use: does not hold (BCHAT-066 open)
+   FAIL (expected FAIL) TEST-050: the safe validator pin is checked against the signed bytes: does not hold (BCHAT-067 open)
+   FAIL (expected FAIL) TEST-051: a liquidity group for another network is refused: does not hold (BCHAT-068 open)
+   FAIL (expected FAIL) TEST-052: a swap group that calls an unrelated application is refused: does not hold (BCHAT-069 open)
+   FAIL (expected FAIL) TEST-053: the image copies every dependency, documentation tools included (BCHAT-070 open)
+   FAIL (expected FAIL) TEST-054: a binding message with line breaks or direction controls is refused: does not hold (BCHAT-071 open)
+   FAIL (expected FAIL) TEST-055: deleting a trusted application is not valued as an ordinary call: does not hold (BCHAT-072 open)
+   FAIL (expected FAIL) TEST-056: a sign-out that could not be verified is not announced: does not hold (BCHAT-073 open)
+   FAIL (expected FAIL) TEST-057: a link whose label names another host shows its real host: does not hold (BCHAT-074 open)
+   FAIL (expected FAIL) TEST-058: documented version 0.1.0 has no preview validation (BCHAT-075 open)
+   FAIL (expected FAIL) TEST-059: every device call of the enrollment client carries a proof: does not hold (BCHAT-076 open)
+   FAIL (expected FAIL) TEST-060: a detail member the card cannot show is refused: does not hold (BCHAT-077 open)
+   FAIL (expected FAIL) TEST-061: a refused device proof does not delete the enrollment: does not hold (BCHAT-078 open)
+   FAIL (expected FAIL) TEST-062: reading the history does not write: does not hold (BCHAT-079 open)
+   FAIL (expected FAIL) TEST-063: only reading a two-factor secret reports a biometric change (BCHAT-080 open)
+   FAIL (expected FAIL) TEST-064: the app lock covers a link screen: does not hold (BCHAT-081 open)
+   FAIL (expected FAIL) TEST-065: setting the clock back does not defeat the lock delay: does not hold (BCHAT-082 open)
+   FAIL (expected FAIL) TEST-066: accounts can be restored after the vault was damaged: does not hold (BCHAT-083 open)
+   FAIL (expected FAIL) TEST-067: the eraser never touches the backup copies (BCHAT-084 open)
+   FAIL (expected FAIL) TEST-068: codes return once a fast clock is corrected: does not hold (BCHAT-085 open)
+   FAIL (expected FAIL) TEST-069: secret fields allow keyboard learning (BCHAT-086 open)
+   FAIL (expected FAIL) TEST-070: KeyError keeps a pointer to a temporary message (BCHAT-087 open)
+   FAIL (expected FAIL) TEST-071: deploy.yml checks out the dispatched ref, not the promoted version (BCHAT-088 open)
+   FAIL (expected FAIL) TEST-072: npm failed and the step reported success (BCHAT-089 open)
+   FAIL (expected FAIL) TEST-073: the contract tests are always skipped in CI (BCHAT-090 open)
+   FAIL (expected FAIL) TEST-074: no capture protection on Windows (BCHAT-091 open)
+---
+harness: 63 tests, 0 deviation(s) from expected.tsv

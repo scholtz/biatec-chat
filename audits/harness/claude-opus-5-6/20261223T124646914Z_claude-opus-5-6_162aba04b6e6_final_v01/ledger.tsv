@@ -1,0 +1,1133 @@
+path	reviewer	lines	checks (instructions 6.2)	result	refs	note
+.claude/commands/kanban-board.md	DLV	22	8,15	Reviewed	-	no issue found
+.claude/commands/kanban-dispatch.md	DLV	86	8,15	Reviewed	-	no issue found
+.claude/commands/kanban-move.md	DLV	23	8,15	Reviewed	-	no issue found
+.claude/commands/kanban-next.md	DLV	40	8,15	Reviewed	-	no issue found
+.claude/commands/kanban-parallel.md	DLV	19	8,15	Reviewed	-	no issue found
+.claude/commands/kanban-review.md	DLV	42	8,15	Reviewed	-	no issue found
+.claude/commands/kanban-split.md	DLV	44	8,15	Reviewed	-	no issue found
+.claude/commands/kanban-take.md	DLV	32	8,15	Reviewed	-	no issue found
+.github/agents/adam.md	DLV	3	15	Reviewed	-	informational: self-merge instruction
+.github/dependabot.yml	DLV	37	8,13,15	Reviewed with findings	BCHAT-046	github-actions and docker only
+.github/workflows/ci.yml	DLV	320	5,8,10,15	Reviewed with findings	BCHAT-019,BCHAT-044,BCHAT-046	no npm/NuGet audit; infra/aws/test-scripts.sh not run
+.github/workflows/deploy-stage.yml	DLV	180	5,8,10,15	Reviewed with findings	BCHAT-018	signing failures warn unless enforced
+.github/workflows/deploy.yml	DLV	401	5,8,10,15	Reviewed with findings	BCHAT-053,BCHAT-054,BCHAT-088,BCHAT-018,BCHAT-020	verify only warns unless enforced
+.github/workflows/kanban-sync.yml	DLV	57	5,8,10,15	Reviewed	-	no issue found
+.github/workflows/promote-production.yml	DLV	79	5,8,10,15	Reviewed with findings	BCHAT-088	checkout ref not tied to version
+.github/workflows/publish-widget.yml	DLV	412	5,8,10,15	Reviewed with findings	BCHAT-089	publish status lost in pipe
+.github/workflows/rolesanywhere-expiry.yml	DLV	57	5,8,10,15	Reviewed	-	no issue found
+.gitignore	DLV	29	8,15	Reviewed	-	no issue found
+.npmrc	DLV	3	8,13,15	Reviewed	-	no issue found
+apps/admin/README.md	ADM	14	2,4,5,8	Reviewed	-	no finding
+apps/admin/index.html	ADM	14	2,4,5,8	Reviewed	-	no finding
+apps/admin/package.json	ADM	28	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/App.vue	ADM	62	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/api.ts	ADM	102	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/BarList.vue	ADM	25	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/CopyButton.vue	ADM	20	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/ImpersonateModal.vue	ADM	109	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/ImpersonationBanner.vue	ADM	68	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/LineChart.vue	ADM	149	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/SignedOut.vue	ADM	31	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/StateBlock.vue	ADM	20	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/components/StatusBadge.vue	ADM	11	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/env.d.ts	ADM	6	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/format.ts	ADM	95	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/loader.ts	ADM	38	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/main.ts	ADM	5	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/router.ts	ADM	30	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/session.ts	ADM	45	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/styles.css	ADM	247	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/types.ts	ADM	144	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/views/Overview.vue	ADM	174	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/views/UserPage.vue	ADM	95	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/views/Users.vue	ADM	162	2,4,5,8	Reviewed	-	no finding
+apps/admin/src/views/ViewAs.vue	ADM	112	2,4,5,8	Reviewed	-	no finding
+apps/admin/test/api.test.ts	ADM	85	5	Reviewed	-	test, read as a claim
+apps/admin/test/banner.test.ts	ADM	64	5	Reviewed	-	test, read as a claim
+apps/admin/test/format.test.ts	ADM	52	5	Reviewed	-	test, read as a claim
+apps/admin/test/helpers.ts	ADM	28	5	Reviewed	-	test, read as a claim
+apps/admin/test/modal.test.ts	ADM	55	5	Reviewed	-	test, read as a claim
+apps/admin/test/session.test.ts	ADM	33	5	Reviewed	-	test, read as a claim
+apps/admin/test/signedout.test.ts	ADM	30	5	Reviewed	-	test, read as a claim
+apps/admin/test/transcript.test.ts	ADM	70	5	Reviewed	-	test, read as a claim
+apps/admin/test/users.test.ts	ADM	116	5	Reviewed	-	test, read as a claim
+apps/admin/tsconfig.json	ADM	13	2,4,5,8	Reviewed	-	no finding
+apps/admin/vite.config.ts	ADM	18	2,4,5,8	Reviewed	-	no finding
+apps/biatec_authenticator/.gitignore	DLV	48	8,15	Reviewed	-	no issue found
+apps/biatec_authenticator/.gitignore	MOBN	48	8	Reviewed	-	read in full
+apps/biatec_authenticator/.metadata	MOBN	36	8	Reviewed	-	read in full
+apps/biatec_authenticator/README.md	MOBN	498	8,14	Reviewed	-	stale statements, see informational
+apps/biatec_authenticator/analysis_options.yaml	MOBN	7	8	Reviewed	-	read in full
+apps/biatec_authenticator/android/.gitignore	DLV	14	8,15	Reviewed	-	no issue found
+apps/biatec_authenticator/android/.gitignore	MOBN	14	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/build.gradle.kts	MOBN	93	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/proguard-rules.pro	MOBN	22	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/androidTest/kotlin/io/biatec/authenticator/ApprovalKeyInstrumentedTest.kt	MOBN	89	4,7,8,10,11,14	Reviewed	BCHAT-007	needs a device; not run; see H4
+apps/biatec_authenticator/android/app/src/debug/AndroidManifest.xml	MOBN	23	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/debug/res/xml/network_security_config.xml	MOBN	16	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/AndroidManifest.xml	MOBN	120	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/AttestationChannel.kt	MOBN	66	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/BiometricChannel.kt	MOBN	119	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/BootReceiver.kt	MOBN	25	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/ClipboardChannel.kt	MOBN	61	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/IntegrityChannel.kt	MOBN	74	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/KeystorePlugin.kt	MOBN	464	4,7,8,10,11,14	Reviewed	BCHAT-007,BCHAT-032	code correct by reading; never run on a device
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/MainActivity.kt	MOBN	84	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/StayConnectedPlugin.kt	MOBN	71	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/StayConnectedPrefs.kt	MOBN	40	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/StayConnectedService.kt	MOBN	109	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/UiState.kt	MOBN	10	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/kotlin/io/biatec/authenticator/VaultPlugin.kt	MOBN	226	4,7,8,10,11,14	Reviewed	-	see hypothesis H2 (API 28/29 vault key)
+apps/biatec_authenticator/android/app/src/main/res/drawable-v21/launch_background.xml	MOBN	10	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/drawable/ic_launcher_foreground.xml	MOBN	16	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/drawable/ic_launcher_monochrome.xml	MOBN	18	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/drawable/ic_splash_mark.xml	MOBN	16	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/drawable/launch_background.xml	MOBN	5	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml	MOBN	6	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/mipmap-hdpi/ic_launcher.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/android/app/src/main/res/mipmap-mdpi/ic_launcher.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/android/app/src/main/res/raw/keep.xml	MOBN	4	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/values-night-v31/styles.xml	MOBN	12	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/values-night/colors.xml	MOBN	5	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/values-night/styles.xml	MOBN	18	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/values-v31/styles.xml	MOBN	12	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/values/colors.xml	MOBN	5	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/values/styles.xml	MOBN	18	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/xml/data_extraction_rules.xml	MOBN	26	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/main/res/xml/network_security_config.xml	MOBN	22	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/app/src/profile/AndroidManifest.xml	MOBN	7	14	Reviewed	-	read in full
+apps/biatec_authenticator/android/build.gradle.kts	MOBN	24	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/gradle.properties	MOBN	6	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/gradle/wrapper/gradle-wrapper.properties	MOBN	5	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/android/settings.gradle.kts	MOBN	26	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/build-windows.ps1	MOBN	2	8	Reviewed	-	read in full
+apps/biatec_authenticator/config/local.json	MOBN	3	8	Reviewed	-	read in full
+apps/biatec_authenticator/ios/.gitignore	DLV	34	8,15	Reviewed	-	no issue found
+apps/biatec_authenticator/ios/.gitignore	MOBN	34	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Flutter/AppFrameworkInfo.plist	MOBN	24	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Flutter/Debug.xcconfig	MOBN	1	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Flutter/Release.xcconfig	MOBN	1	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Podfile	MOBN	43	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcodeproj/project.pbxproj	MOBN	679	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcodeproj/project.xcworkspace/contents.xcworkspacedata	MOBN	7	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist	MOBN	8	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings	MOBN	8	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme	MOBN	119	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcworkspace/contents.xcworkspacedata	MOBN	7	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist	MOBN	8	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings	MOBN	8	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/AppDelegate.swift	MOBN	91	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/ApplePushChannel.swift	MOBN	61	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json	MOBN	146	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024-dark.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024-tinted.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@1x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@2x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-20x20@3x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@1x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@2x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-29x29@3x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@1x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@2x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-40x40@3x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@2x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@1x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-76x76@2x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json	MOBN	23	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@2x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage@3x.png	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/ios/Runner/Assets.xcassets/LaunchImage.imageset/README.md	MOBN	5	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Base.lproj/LaunchScreen.storyboard	MOBN	37	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Base.lproj/Main.storyboard	MOBN	26	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/BiometricChannel.swift	MOBN	90	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/ClipboardChannel.swift	MOBN	26	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Info.plist	MOBN	108	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/IntegrityChannel.swift	MOBN	75	4,7,8,10,11,14	Reviewed	-	debuggerAttached false when sysctl fails (informational)
+apps/biatec_authenticator/ios/Runner/KeystorePlugin.swift	MOBN	298	4,7,8,10,11,14	Reviewed	BCHAT-007,BCHAT-032	authBound asserted, not read back; see H3; never compiled
+apps/biatec_authenticator/ios/Runner/PrivacyInfo.xcprivacy	MOBN	42	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Runner-APNs.entitlements	MOBN	21	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Runner-AppLinks.entitlements	MOBN	18	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Runner-Bridging-Header.h	MOBN	1	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/Runner.entitlements	MOBN	9	14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/SceneDelegate.swift	MOBN	6	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/ScreenCover.swift	MOBN	72	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/Runner/VaultPlugin.swift	MOBN	183	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/ios/RunnerTests/RunnerTests.swift	MOBN	12	4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/approval_card.dart	MOBA	289	1,3,4,7,9,10,11,12	Reviewed	-	read in full; see hypothesis H1
+apps/biatec_authenticator/lib/approvals/approval_client.dart	MOBA	393	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/approval_controller.dart	MOBA	502	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/approval_screen.dart	MOBA	399	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/approval_services.dart	MOBA	102	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/biometric_gate.dart	MOBA	5	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/cards/action_card.dart	MOBA	31	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/cards/login_card.dart	MOBA	65	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/cards/payment_card.dart	MOBA	60	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/cards/relying_party_card.dart	MOBA	85	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/consent_request.dart	MOBA	432	1,3,4,7,9,10,11,12	Reviewed with findings	BCHAT-077	wallet detail parse, raw object kept for signing
+apps/biatec_authenticator/lib/approvals/device_identity.dart	MOBA	55	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/history_screen.dart	MOBA	204	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/history_store.dart	MOBA	138	1,3,4,7,9,10,11,12	Reviewed with findings	BCHAT-031,BCHAT-079	redaction correct; unlocked read-modify-write
+apps/biatec_authenticator/lib/approvals/history_widgets/day_groups.dart	MOBA	77	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/history_widgets/history_detail.dart	MOBA	141	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/history_widgets/history_filters.dart	MOBA	56	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/history_widgets/history_status.dart	MOBA	79	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/history_widgets/history_tile.dart	MOBA	73	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/jcs.dart	MOBA	87	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/models/link_request.dart	MOBA	90	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/models/relying_party_models.dart	MOBA	233	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/models/transfer_models.dart	MOBA	155	1,3,4,7,9,10,11,12	Reviewed with findings	BCHAT-077	unknown members and schema invariants not refused
+apps/biatec_authenticator/lib/approvals/pending_screen.dart	MOBA	379	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/receipt.dart	MOBA	200	1,3,4,7,9,10,11,12	Reviewed with findings	BCHAT-077	signs authorization_details as received
+apps/biatec_authenticator/lib/approvals/widgets/amount_hero.dart	MOBA	44	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/widgets/approval_actions.dart	MOBA	81	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/widgets/binding_code_field.dart	MOBA	61	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/widgets/expiry.dart	MOBA	97	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/widgets/fact_row.dart	MOBA	34	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/widgets/mono.dart	MOBA	7	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/widgets/request_card.dart	MOBA	128	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/approvals/widgets/result_view.dart	MOBA	57	1,3,4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/channel/background_main.dart	MOBA	79	2,4,9,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/channel/channel_wiring.dart	MOBA	70	2,4,9,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/channel/connectivity_status.dart	MOBA	26	2,4,9,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/channel/device_channel.dart	MOBA	419	2,4,9,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/channel/local_notifier.dart	MOBA	99	2,4,9,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/channel/stay_connected.dart	MOBA	176	2,4,9,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/amounts.dart	MOBA	26	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/client_detail_screen.dart	MOBA	351	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/clients_screen.dart	MOBA	164	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/label_rules.dart	MOBA	72	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/legacy_clients_screen.dart	MOBA	203	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/service_identity.dart	MOBA	160	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/trust_strings.dart	MOBA	249	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/clients/trust_widgets.dart	MOBA	168	1,4,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/codes/add/account_input.dart	MOBC	57	1,4,7,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/codes/add/add_account_screen.dart	MOBC	381	1,4,7,9,10,11	Reviewed with findings	BCHAT-086	read in full; see MOBC.md
+apps/biatec_authenticator/lib/codes/add/qr_scan_screen.dart	MOBC	94	1,4,7,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/codes/backup_screen.dart	MOBC	520	1,4,7,9,10,11	Reviewed with findings	BCHAT-086	read in full; see MOBC.md
+apps/biatec_authenticator/lib/codes/code_ticker.dart	MOBC	44	1,4,7,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/codes/codes_controller.dart	MOBC	312	1,4,7,9,10,11	Reviewed with findings	BCHAT-080,BCHAT-083,BCHAT-085	read in full; see MOBC.md
+apps/biatec_authenticator/lib/codes/codes_screen.dart	MOBC	525	1,4,7,9,10,11	Reviewed with findings	BCHAT-085	read in full; see MOBC.md
+apps/biatec_authenticator/lib/codes/codes_services.dart	MOBC	110	1,4,7,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/codes/sensitive_clipboard.dart	MOBC	49	1,4,7,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/codes/server_clock.dart	MOBC	82	1,4,7,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/codes/widgets/code_tile.dart	MOBC	160	1,4,7,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/config.dart	MOBN	337	2,4,7,8,10,11,14	Reviewed	BCHAT-008,BCHAT-029	release refuses mock, http and an empty URL (Windows: stage)
+apps/biatec_authenticator/lib/devices/devices_screen.dart	MOBA	318	1,3,4,10	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/auth_client.dart	MOBA	154	1,2,3,7,8,9,10,11,12	Reviewed	BCHAT-033	PKCE via AppAuth
+apps/biatec_authenticator/lib/enrollment/enrollment_controller.dart	MOBA	943	1,2,3,7,8,9,10,11,12	Reviewed with findings	BCHAT-030,BCHAT-033,BCHAT-076,BCHAT-078	proof not wired to enrollment client; 401/403/404 wipes the waiting device
+apps/biatec_authenticator/lib/enrollment/enrollment_proof.dart	MOBA	61	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/enrollment_screen.dart	MOBA	624	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/enrollment_state.dart	MOBA	162	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/enrollment_store.dart	MOBA	81	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/enrollment_strings.dart	MOBA	232	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/loopback_auth_client.dart	MOBA	490	1,2,3,7,8,9,10,11,12	Reviewed	BCHAT-033	desktop PKCE client
+apps/biatec_authenticator/lib/enrollment/observable_enrollment_store.dart	MOBA	168	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/oidc_enrollment_client.dart	MOBA	251	1,2,3,7,8,9,10,11,12	Reviewed with findings	BCHAT-030,BCHAT-076	device calls send the bearer alone
+apps/biatec_authenticator/lib/enrollment/pairing_code.dart	MOBA	34	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/recovery_code_format.dart	MOBA	12	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/widgets/enrollment_problem.dart	MOBA	161	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/widgets/key_protection_card.dart	MOBA	54	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/widgets/onboarding_step.dart	MOBA	61	1,2,3,7,8,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/enrollment/widgets/recovery_code_view.dart	MOBA	96	1,2,3,7,8,9,10,11,12	Reviewed	BCHAT-031	plain non-selectable text
+apps/biatec_authenticator/lib/integrity/attestation.dart	MOBN	60	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/integrity/detectors.dart	MOBN	240	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/integrity/integrity.dart	MOBN	68	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/integrity/integrity_checker.dart	MOBN	97	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/integrity/platform_integrity.dart	MOBN	106	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/keys/device_key_store.dart	MOBN	382	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/keys/key_security_level.dart	MOBN	60	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/keys/prompt_free_key.dart	MOBN	62	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/links/link_code.dart	MOBA	112	1,3,4,7,10,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/links/link_controller.dart	MOBA	371	1,3,4,7,10,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/links/link_entry.dart	MOBA	107	1,3,4,7,10,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/links/link_receipt.dart	MOBA	88	1,3,4,7,10,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/links/link_screen.dart	MOBA	335	1,3,4,7,10,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/links/link_services.dart	MOBA	130	1,3,4,7,10,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/lock/biometric_authenticator.dart	MOBC	45	1,9,10,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/lock/lock_controller.dart	MOBC	484	1,9,10,14	Reviewed with findings	BCHAT-080,BCHAT-082	read in full; see MOBC.md
+apps/biatec_authenticator/lib/lock/lock_screens.dart	MOBC	307	1,9,10,14	Reviewed with findings	BCHAT-083	read in full; see MOBC.md
+apps/biatec_authenticator/lib/main.dart	MOBN	352	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/privacy/phone_eraser.dart	MOBC	103	10,11	Reviewed with findings	BCHAT-084	read in full; see MOBC.md
+apps/biatec_authenticator/lib/privacy/privacy_screen.dart	MOBC	154	10,11	Reviewed with findings	BCHAT-084	read in full; see MOBC.md
+apps/biatec_authenticator/lib/privacy/storage_inventory.dart	MOBC	99	10,11	Reviewed with findings	BCHAT-084	read in full; see MOBC.md
+apps/biatec_authenticator/lib/push/apple_push.dart	MOBA	34	4,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/push/device_event.dart	MOBA	79	4,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/push/device_event_controller.dart	MOBA	240	4,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/push/device_event_source.dart	MOBA	22	4,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/biometric_policy.dart	MOBN	67	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/device_proof.dart	MOBN	79	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/pin_prompt.dart	MOBN	249	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/pinning/pin_policy.dart	MOBN	86	4,6,7,8,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/pinning/pinned_http.dart	MOBN	147	4,6,7,8,10,12,14	Reviewed	-	see hypothesis H1 (iOS callback certificate)
+apps/biatec_authenticator/lib/security/pinning/pins.dart	MOBN	69	4,6,7,8,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/pinning/spki_pin.dart	MOBN	94	4,6,7,8,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/secure_storage.dart	MOBN	62	2,4,7,8,10,11,14	Reviewed	BCHAT-009	migration checked against plugin 9.2.4 source
+apps/biatec_authenticator/lib/security/settings_client.dart	MOBN	457	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/settings_controller.dart	MOBN	595	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/settings_frame.dart	MOBN	361	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/security/touch_guard.dart	MOBN	35	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/settings/app_info.dart	MOBC	24	1,4,9,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/settings/channel_strings.dart	MOBC	87	1,4,9,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/settings/settings_screen.dart	MOBC	545	1,4,9,11	Reviewed with findings	BCHAT-081	read in full; see MOBC.md
+apps/biatec_authenticator/lib/settings/theme_controller.dart	MOBC	77	1,4,9,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/settings/threshold_screen.dart	MOBC	260	1,4,9,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/shell/app_gate.dart	MOBC	328	1,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/shell/app_lock_gate.dart	MOBC	101	1,9,10,11	Reviewed with findings	BCHAT-081	read in full; see MOBC.md
+apps/biatec_authenticator/lib/shell/app_shell.dart	MOBC	347	1,9,10,11	Reviewed with findings	BCHAT-081	read in full; see MOBC.md
+apps/biatec_authenticator/lib/shell/shell_controller.dart	MOBC	297	1,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/shell/tab_reload.dart	MOBC	38	1,9,10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/text/rp_strings.dart	MOBC	168	4,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/text/text_rules.dart	MOBC	55	4,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/theme.dart	MOBN	223	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/backup/argon2.dart	MOBC	48	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/backup/backup_files.dart	MOBC	66	4,7,9,10,11,12	Reviewed with findings	BCHAT-084	read in full; see MOBC.md
+apps/biatec_authenticator/lib/totp/backup/backup_format.dart	MOBC	283	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/backup/backup_service.dart	MOBC	138	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/backup/passphrase.dart	MOBC	135	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/core/base32.dart	MOBC	119	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/core/otp_account.dart	MOBC	355	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/core/otp_generator.dart	MOBC	118	4,7,9,10,11,12	Reviewed with findings	BCHAT-085	read in full; see MOBC.md
+apps/biatec_authenticator/lib/totp/core/otp_uri.dart	MOBC	348	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/vault/totp_vault.dart	MOBC	347	4,7,9,10,11,12	Reviewed with findings	BCHAT-083	read in full; see MOBC.md
+apps/biatec_authenticator/lib/totp/vault/vault_key_store.dart	MOBC	122	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/totp/vault/vault_storage.dart	MOBC	75	4,7,9,10,11,12	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/brand_mark.dart	MOBC	70	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/countdown_ring.dart	MOBC	74	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/empty_state.dart	MOBC	108	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/error_state.dart	MOBC	60	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/haptics.dart	MOBC	42	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/loading_skeleton.dart	MOBC	116	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/mock_notice.dart	MOBC	42	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/motion.dart	MOBC	53	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/offline_banner.dart	MOBC	23	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/scrollable_center.dart	MOBC	33	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/status_banner.dart	MOBC	99	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/ui/ui.dart	MOBC	13	10,11	Reviewed	-	read in full
+apps/biatec_authenticator/lib/update/update_guard.dart	MOBN	141	2,4,7,8,10,11,14	Reviewed	-	read in full
+apps/biatec_authenticator/pubspec.lock	MOBN	823	13	Sampled	-	provenance and the secure storage versions only
+apps/biatec_authenticator/pubspec.yaml	MOBN	38	13	Reviewed	-	read in full
+apps/biatec_authenticator/test/a11y/all_screens_test.dart	LEAD	34	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/app_test.dart	LEAD	22	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/approvals/approval_card_test.dart	MOBA	170	1,3,4,7,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/approvals/approval_screens_test.dart	MOBA	942	1,3,4,7,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/approvals/approval_test.dart	MOBA	759	1,3,4,7,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/approvals/history_redaction_test.dart	MOBA	57	1,3,4,7,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/approvals/history_screens_test.dart	MOBA	681	1,3,4,7,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/approvals/mock_oidc_approval_contract_test.dart	MOBA	154	1,3,4,7,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/approvals/relying_party_test.dart	MOBA	649	1,3,4,7,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/approvals/remember_card_test.dart	MOBA	269	1,3,4,7,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/approvals/rp_support.dart	MOBA	121	1,3,4,7,9,10,11,12	Not reviewed	-	test support file, not opened
+apps/biatec_authenticator/test/approvals/support.dart	MOBA	220	1,3,4,7,9,10,11,12	Not reviewed	-	test support file, not opened
+apps/biatec_authenticator/test/approvals/verify_receipt.mjs	MOBA	8	1,3,4,7,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/approvals/verify_rp_receipt.mjs	MOBA	9	1,3,4,7,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/channel/channel_gate_test.dart	MOBA	100	2,4,9,10,11,14	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/channel/device_channel_test.dart	MOBA	911	2,4,9,10,11,14	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/channel/local_notifier_test.dart	MOBA	82	2,4,9,10,11,14	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/channel/mock_oidc_channel_contract_test.dart	MOBA	89	2,4,9,10,11,14	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/channel/stay_connected_test.dart	MOBA	255	2,4,9,10,11,14	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/clients/service_identity_test.dart	MOBA	193	1,4,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/clients/support.dart	MOBA	282	1,4,12	Not reviewed	-	test support file, not opened
+apps/biatec_authenticator/test/clients/trust_settings_test.dart	MOBA	423	1,4,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/codes/add_and_platform_test.dart	MOBC	412	1,4,7,9,10,11	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/codes/backup_screen_test.dart	MOBC	309	1,4,7,9,10,11	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/codes/codes_controller_test.dart	MOBC	387	1,4,7,9,10,11	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/codes/codes_screen_test.dart	MOBC	499	1,4,7,9,10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/codes/support.dart	MOBC	89	1,4,7,9,10,11	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/config_test.dart	LEAD	96	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/devices/activation_screen_test.dart	MOBA	260	1,3,4,10	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/enrollment/attestation_enrollment_test.dart	MOBA	383	1,2,3,7,8,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/enrollment/desktop_login_test.dart	MOBA	392	1,2,3,7,8,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/enrollment/enrollment_test.dart	MOBA	505	1,2,3,7,8,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/enrollment/in_app_login_test.dart	MOBA	586	1,2,3,7,8,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/enrollment/loopback_auth_client_test.dart	MOBA	541	1,2,3,7,8,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/enrollment/mock_oidc_activation_contract_test.dart	MOBA	354	1,2,3,7,8,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/enrollment/mock_oidc_contract_test.dart	MOBA	68	1,2,3,7,8,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/enrollment/onboarding_test.dart	MOBA	814	1,2,3,7,8,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/enrollment/pairing_and_flags_test.dart	MOBA	324	1,2,3,7,8,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/enrollment/recovery_code_view_test.dart	MOBA	26	1,2,3,7,8,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/enrollment/two_key_flag_test.dart	MOBA	463	1,2,3,7,8,9,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/enrollment/waiting_screen_test.dart	MOBA	139	1,2,3,7,8,9,10,11,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/integrity/detectors_test.dart	LEAD	488	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/integrity/lock_integrity_test.dart	LEAD	423	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/keys/device_key_store_test.dart	LEAD	535	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/keys/fake_two_keys.dart	LEAD	134	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/links/deep_link_test.dart	MOBA	251	1,3,4,7,10,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/links/link_client_test.dart	MOBA	61	1,3,4,7,10,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/links/link_code_test.dart	MOBA	181	1,3,4,7,10,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/links/link_flow_test.dart	MOBA	542	1,3,4,7,10,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/links/mock_oidc_link_contract_test.dart	MOBA	385	1,3,4,7,10,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/links/relying_parties_config_test.dart	MOBA	77	1,3,4,7,10,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/links/rp_side.mjs	MOBA	23	1,3,4,7,10,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/links/text_rules_test.dart	MOBA	58	1,3,4,7,10,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/links/verify_link.mjs	MOBA	8	1,3,4,7,10,12	Reviewed	-	test, read in full
+apps/biatec_authenticator/test/lock/biometric_policy_test.dart	MOBC	242	1,9,10,14	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/lock/lock_controller_test.dart	MOBC	403	1,9,10,14	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/lock/lock_gate_test.dart	MOBC	321	1,9,10,14	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/lock/support.dart	MOBC	60	1,9,10,14	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/pinning/fixtures/stage_intermediate_yr2.pem	LEAD	29	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/pinning/fixtures/stage_leaf.pem	LEAD	30	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/pinning/fixtures/stage_root_yr.pem	LEAD	35	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/pinning/network_config_test.dart	LEAD	112	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/pinning/pinned_http_test.dart	LEAD	413	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/pinning/pinning_test.dart	LEAD	256	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/platform_hardening_test.dart	LEAD	617	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/privacy/privacy_test.dart	MOBC	461	10,11	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/push/push_test.dart	MOBA	502	4,10,11,12	Sampled	-	test, only the test names (and grep hits) read
+apps/biatec_authenticator/test/push/support.dart	MOBA	45	4,10,11,12	Not reviewed	-	test support file, not opened
+apps/biatec_authenticator/test/security/device_proof_test.dart	LEAD	152	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/security/pin_prompt_test.dart	LEAD	114	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/security/touch_guard_test.dart	LEAD	69	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/security_storage_test.dart	LEAD	84	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/settings/devices_clients_screens_test.dart	MOBC	273	1,4,9,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/settings/mock_oidc_settings_contract_test.dart	MOBC	301	1,4,9,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/settings/settings_controller_test.dart	MOBC	379	1,4,9,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/settings/settings_screens_test.dart	MOBC	410	1,4,9,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/settings/settings_tab_test.dart	MOBC	330	1,4,9,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/settings/support.dart	MOBC	219	1,4,9,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/shell/app_gate_signout_test.dart	MOBC	572	1,9,10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/shell/app_gate_test.dart	MOBC	266	1,9,10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/shell/app_shell_followup_test.dart	MOBC	163	1,9,10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/shell/app_shell_refresh_test.dart	MOBC	521	1,9,10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/shell/app_shell_test.dart	MOBC	513	1,9,10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/shell/signout_race_test.dart	MOBC	316	1,9,10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/tool/ci_filter_test.dart	LEAD	74	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/tool/gates_test.dart	LEAD	151	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/tool/matrix_check_test.dart	LEAD	211	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/test/totp/backup/argon2_test.dart	MOBC	31	4,7,9,10,11,12	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/totp/backup/backup_format_test.dart	MOBC	488	4,7,9,10,11,12	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/totp/backup/backup_service_test.dart	MOBC	269	4,7,9,10,11,12	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/totp/core/base32_test.dart	MOBC	76	4,7,9,10,11,12	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/totp/core/otp_account_test.dart	MOBC	99	4,7,9,10,11,12	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/totp/core/otp_generator_test.dart	MOBC	229	4,7,9,10,11,12	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/totp/core/otp_uri_test.dart	MOBC	930	4,7,9,10,11,12	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/totp/vault/support.dart	MOBC	148	4,7,9,10,11,12	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/totp/vault/totp_vault_test.dart	MOBC	520	4,7,9,10,11,12	Reviewed	-	test coverage read in full; not run
+apps/biatec_authenticator/test/ui/brand_motion_test.dart	MOBC	326	10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/ui/ui_test.dart	MOBC	246	10,11	Sampled	-	test names and searches only; not run
+apps/biatec_authenticator/test/update/update_guard_test.dart	LEAD	419	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+apps/biatec_authenticator/tool/gates.dart	MOBN	155	5,8,15	Reviewed	-	read in full
+apps/biatec_authenticator/tool/make_brand_assets.py	MOBN	239	5,8,15	Reviewed	-	read in full
+apps/biatec_authenticator/tool/matrix_check.dart	MOBN	200	5,8,15	Reviewed	-	read in full
+apps/biatec_authenticator/windows/.gitignore	DLV	17	8,15	Reviewed	-	no issue found
+apps/biatec_authenticator/windows/.gitignore	MOBN	17	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/CMakeLists.txt	MOBN	111	8,13,14	Reviewed with findings	BCHAT-087	sets _HAS_EXCEPTIONS=0 for the runner
+apps/biatec_authenticator/windows/flutter/CMakeLists.txt	MOBN	109	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/flutter/generated_plugin_registrant.cc	MOBN	26	8,13,14	Reviewed	-	generated; provenance
+apps/biatec_authenticator/windows/flutter/generated_plugin_registrant.h	MOBN	15	8,13,14	Reviewed	-	generated; provenance
+apps/biatec_authenticator/windows/flutter/generated_plugins.cmake	MOBN	30	8,13,14	Reviewed	-	generated; provenance
+apps/biatec_authenticator/windows/runner/CMakeLists.txt	MOBN	48	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/Runner.rc	MOBN	121	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/flutter_window.cpp	MOBN	100	4,7,9,10,12,14	Reviewed with findings	MOBN-2	no capture protection on the window
+apps/biatec_authenticator/windows/runner/flutter_window.h	MOBN	40	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/hello.cpp	MOBN	156	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/hello.h	MOBN	37	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/key_channels.cpp	MOBN	479	4,7,9,10,12,14	Reviewed with findings	BCHAT-087	reads e.what() after the source string is gone
+apps/biatec_authenticator/windows/runner/key_channels.h	MOBN	65	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/keystore.cpp	MOBN	633	4,7,9,10,12,14	Reviewed with findings	BCHAT-087	copies KeyError into an optional; key handling read, no other finding
+apps/biatec_authenticator/windows/runner/keystore.h	MOBN	114	4,7,9,10,12,14	Reviewed with findings	BCHAT-087	KeyError message dangles under _HAS_EXCEPTIONS=0
+apps/biatec_authenticator/windows/runner/main.cpp	MOBN	57	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/resource.h	MOBN	16	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/resources/app_icon.ico	MOBN	-	-	Not reviewed	-	image; provenance only: brand asset, git-tracked
+apps/biatec_authenticator/windows/runner/runner.exe.manifest	MOBN	14	8,13,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/utils.cpp	MOBN	69	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/utils.h	MOBN	19	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/runner/win32_window.cpp	MOBN	288	4,7,9,10,12,14	Reviewed with findings	MOBN-2	no capture protection on the window
+apps/biatec_authenticator/windows/runner/win32_window.h	MOBN	102	4,7,9,10,12,14	Reviewed	-	read in full
+apps/biatec_authenticator/windows/test/keystore_test.cpp	MOBN	133	8,13,14	Reviewed with findings	BCHAT-087	documented build line omits the define, so it cannot show the defect; not run
+apps/demo/Dockerfile	DLV	41	8,13,15	Reviewed with findings	BCHAT-044	.npmrc not copied
+apps/demo/Dockerfile	WDG	41	5,8,15	Reviewed	-	read in full
+apps/demo/dex.html	WDG	19	5,8,15	Reviewed	-	read in full
+apps/demo/index.html	WDG	14	5,8,15	Reviewed	-	read in full
+apps/demo/nginx.conf	WDG	57	5,8,15	Reviewed	-	read in full
+apps/demo/package.json	WDG	38	5,8,15	Reviewed	-	read in full
+apps/demo/public/favicon.svg	WDG	0	5	Sampled	-	start of the file only; static image
+apps/demo/security-headers.conf	WDG	8	5,8,15	Reviewed	-	read in full
+apps/demo/src/App.vue	WDG	274	5,8,15	Reviewed	-	read in full
+apps/demo/src/ArchitectureDiagram.vue	WDG	47	5,8,15	Reviewed	-	read in full
+apps/demo/src/config.ts	WDG	8	5,8,15	Reviewed	-	read in full
+apps/demo/src/demo.css	WDG	553	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+apps/demo/src/dex-banner.css	WDG	20	5	Reviewed	-	read in full; no hidden security text
+apps/demo/src/dex-main.ts	WDG	33	5,8,15	Reviewed	-	read in full
+apps/demo/src/dex.css	WDG	4	5	Reviewed	-	read in full; no hidden security text
+apps/demo/src/env.d.ts	WDG	14	5,8,15	Reviewed	-	read in full
+apps/demo/src/main.ts	WDG	24	5,8,15	Reviewed	-	read in full
+apps/demo/src/sections.ts	WDG	173	5,8,15	Reviewed	-	read in full
+apps/demo/src/theme.ts	WDG	38	5,8,15	Reviewed	-	read in full
+apps/demo/src/tokens.css	WDG	88	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+apps/demo/test/demo.test.ts	WDG	78	5,8,15	Reviewed	-	read in full
+apps/demo/tsconfig.json	WDG	18	5,8,15	Reviewed	-	read in full
+apps/demo/vite.config.ts	WDG	46	5,8,15	Reviewed	-	read in full
+backend/Biatec.Chat.Api/Admin/AdminEndpoints.cs	ADM	348	1,2,4,5,8,9,10,11,12	Reviewed with findings	BCHAT-005	operator limiter per IP; I-2
+backend/Biatec.Chat.Api/Admin/AdminEvidence.cs	ADM	59	1,2,4,5,8,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Admin/Dashboard/AdminAuth.cs	ADM	121	1,2,4,5,8,9,10,11,12	Reviewed with findings	BCHAT-051	host check is tenant exists only
+backend/Biatec.Chat.Api/Admin/Dashboard/AdminDashboardEndpoints.cs	ADM	287	1,2,4,5,8,9,10,11,12	Reviewed with findings	BCHAT-051	I-1, I-3, I-5
+backend/Biatec.Chat.Api/Admin/Dashboard/AdminDashboardService.cs	ADM	270	1,2,4,5,8,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Admin/Dashboard/AdminLogin.cs	ADM	176	1,2,4,5,8,9,10,11,12	Reviewed with findings	BCHAT-051	any tenant host accepted
+backend/Biatec.Chat.Api/Admin/Dashboard/AdminSessions.cs	ADM	118	1,2,4,5,8,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Admin/Dashboard/KnownUsers.cs	ADM	35	1,2,4,5,8,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Admin/KbAdminService.cs	ADM	156	1,2,4,5,8,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Admin/TenantPolicyService.cs	ADM	229	1,2,4,5,8,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Agent/AgentModeEndpoints.cs	ADM	98	1,9,11	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Auth/AuthEndpoints.cs	IDA	352	1,2,5,7,9,10,11	Reviewed with findings	BCHAT-064,BCHAT-065,BCHAT-028,BCHAT-034	Re-login path; close page without COOP
+backend/Biatec.Chat.Api/Auth/AuthRegistration.cs	IDA	20	1,2,5,7,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Auth/AuthStateStore.cs	IDA	53	1,2,5,7,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Auth/Elevation/ElevationEndpoints.cs	IDA	220	1,2,5,7,9,10,11	Reviewed	BCHAT-034,BCHAT-036	Locked replacement verified; dropped-token failure paths listed as informational
+backend/Biatec.Chat.Api/Auth/Elevation/ElevationScopes.cs	IDA	70	1,2,5,7,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Auth/IdTokenValidator.cs	IDA	69	1,2,5,7,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Auth/Logout/LogoutEndpoints.cs	IDA	107	1,2,5,7,9,10,11	Reviewed with findings	BCHAT-063	Read, revoke/park and delete run without the vault lock
+backend/Biatec.Chat.Api/Auth/Logout/Revocation.cs	IDA	167	1,2,5,7,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Auth/OidcClient.cs	IDA	146	1,2,5,7,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Auth/OidcMetadata.cs	IDA	110	1,2,5,7,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Biatec.Chat.Api.csproj	IDA	51	13,15	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Budget/BudgetOptions.cs	ADM	75	4,8,9,10,11	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Budget/BudgetRegistration.cs	ADM	46	4,8,9,10,11	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Budget/BudgetStore.cs	ADM	81	4,8,9,10,11	Reviewed with findings	BCHAT-050	key holds the question only
+backend/Biatec.Chat.Api/Budget/BudgetedModelClient.cs	ADM	191	4,8,9,10,11	Reviewed with findings	BCHAT-050,BCHAT-052	cache key; uncounted aborts
+backend/Biatec.Chat.Api/Caps/CapsRegistration.cs	FIN	73	1,8,9	Reviewed	-	pruner and options wiring
+backend/Biatec.Chat.Api/Chat/Cancel/CancelEndpoints.cs	FIN	54	1,2,4	Reviewed	-	session, tenant and conversation bound
+backend/Biatec.Chat.Api/Chat/Cancel/CancelService.cs	FIN	109	1,3,9	Reviewed	BCHAT-002	conditional claim of the awaiting step
+backend/Biatec.Chat.Api/Chat/ChatEndpoints.cs	FIN	129	1,2,4,9	Reviewed	BCHAT-037,BCHAT-039	turn lock and capability registration
+backend/Biatec.Chat.Api/Chat/Confirm/AlgodTransactionConfirmer.cs	FIN	133	3,6,9	Reviewed	-	expiry needs indexer absence and rounds past LastValid
+backend/Biatec.Chat.Api/Chat/Confirm/ConfirmEndpoints.cs	FIN	136	1,2,3,4	Reviewed	-	caller of the confirm path
+backend/Biatec.Chat.Api/Chat/Confirm/ConfirmService.cs	FIN	938	1,2,3,4,7,9,11	Reviewed with findings	BCHAT-048,BCHAT-057,BCHAT-062,BCHAT-058,BCHAT-002,BCHAT-011	EndConsentAsync writes unconditionally
+backend/Biatec.Chat.Api/Chat/Confirm/IPreviewFreshnessGate.cs	FIN	12	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Chat/Confirm/SettlementHandler.cs	FIN	34	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Chat/ConversationTurnLock.cs	FIN	55	9	Reviewed	BCHAT-039	session advisory lock, dedicated connection
+backend/Biatec.Chat.Api/Chat/DataCards/DataCard.cs	FIN	15	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Chat/DataCards/HoldingsCardBuilder.cs	FIN	65	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Chat/SignIn/AnonymousTierExecutors.cs	FIN	118	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Chat/SignIn/BedrockKbRetriever.cs	FIN	89	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Chat/SignIn/KbLibrary.cs	FIN	146	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Config/ConfigurationExtensions.cs	IDA	55	6,8,10	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Config/Options.cs	IDA	88	6,8,10	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Consent/ConsentEndpoints.cs	FIN	183	1,2,3,9	Reviewed with findings	BCHAT-048,BCHAT-057,BCHAT-061	session, tenant and DbContext reused for the whole stream
+backend/Biatec.Chat.Api/Consent/ConsentOrchestrator.cs	FIN	249	1,2,3,7,9,11	Reviewed with findings	BCHAT-048,BCHAT-057,BCHAT-061,BCHAT-011,BCHAT-038	stale tracked rows across polls
+backend/Biatec.Chat.Api/Consent/ConsentReceiptService.cs	FIN	131	2,3,7,11	Reviewed	-	missing or unverifiable receipt fails closed
+backend/Biatec.Chat.Api/Contracts/ActionPreview.cs	IDA	83	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Contracts/ChatEvents.cs	IDA	89	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Contracts/ChatRequest.cs	IDA	28	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Contracts/ConsentStatus.cs	IDA	25	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Contracts/ContractsEndpoints.cs	IDA	25	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Contracts/ContractsOpenApi.cs	IDA	26	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Contracts/SafeCard.cs	IDA	100	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Contracts/Session.cs	IDA	62	4,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Data/DataRegistration.cs	IDA	45	1,5,9,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Dex/Liquidity/LiquidityExecutors.cs	FIN	407	1,3,4,9	Reviewed with findings	BCHAT-058,BCHAT-042,BCHAT-003	no predicted value stored
+backend/Biatec.Chat.Api/Evidence/Anchoring/AnchorNote.cs	IDA	58	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Anchoring/AnchorService.cs	IDA	383	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Anchoring/AnchorVerifier.cs	IDA	171	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Anchoring/AnchoredEvidenceWriter.cs	IDA	50	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Anchoring/AnchoringRegistration.cs	IDA	188	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Anchoring/MerkleTree.cs	IDA	98	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Anchoring/README.md	IDA	61	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Export/EvidenceBundleBuilder.cs	IDA	59	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Export/EvidenceExportEndpoints.cs	IDA	47	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Jwks/EvidenceJwks.cs	IDA	122	1,7,9,10,11,12	Reviewed with findings	BCHAT-014,BCHAT-015	Single-master warning; PublicBaseUrl override
+backend/Biatec.Chat.Api/Evidence/Keys/DbEvidenceKeyStore.cs	IDA	95	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Keys/EvidenceKeyRotationService.cs	IDA	29	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Keys/KeyMaterial.cs	IDA	128	1,7,9,10,11,12	Reviewed with findings	BCHAT-014	Derivation from one master unchanged
+backend/Biatec.Chat.Api/Evidence/Keys/P256.cs	IDA	32	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Evidence/Recording/EvidenceRecorder.cs	IDA	149	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Health/DependencyHealthChecks.cs	IDA	86	6,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Hosting/BackendUrls.cs	IDA	32	1,4,5,8	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Hosting/HostMounts.cs	IDA	139	1,4,5,8	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Hosting/MountConsistency.cs	IDA	61	1,4,5,8	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Limits/LimitsConfirmService.cs	FIN	184	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Limits/LimitsExecutors.cs	FIN	191	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Market/MarketSnapshotExecutor.cs	ADM	72	4,10	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Mcp/VaultMcpBearerSource.cs	ADM	10	2	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Migrations/20261019162508_InitialCreate.Designer.cs	IDA	701	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261019162508_InitialCreate.cs	IDA	505	1,9,11	Reviewed	-	Up() and Down() read
+backend/Biatec.Chat.Api/Migrations/20261019180732_AnchorAttempts.Designer.cs	IDA	736	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261019180732_AnchorAttempts.cs	IDA	40	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261019203805_AgentMode.Designer.cs	IDA	744	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261019203805_AgentMode.cs	IDA	41	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261019232342_KnownSafes.Designer.cs	IDA	780	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261019232342_KnownSafes.cs	IDA	49	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261020012450_EvidenceSigningKeys.Designer.cs	IDA	812	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261020012450_EvidenceSigningKeys.cs	IDA	45	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261020012837_ConsentRequestLivenessIndex.Designer.cs	IDA	780	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261020012837_ConsentRequestLivenessIndex.cs	IDA	36	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261020015648_ConsentRequestOrigin.Designer.cs	IDA	783	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261020015648_ConsentRequestOrigin.cs	IDA	28	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261020020850_EvidenceAnchorRefTxId.Designer.cs	IDA	816	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261020020850_EvidenceAnchorRefTxId.cs	IDA	42	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261020024506_RetentionTimestamps.Designer.cs	IDA	828	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261020024506_RetentionTimestamps.cs	IDA	65	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261020033734_KbPages.Designer.cs	IDA	859	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261020033734_KbPages.cs	IDA	38	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261023074607_KnownUsers.Designer.cs	IDA	894	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261023074607_KnownUsers.cs	IDA	58	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261023105612_ConsentPollInterval.Designer.cs	IDA	900	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261023105612_ConsentPollInterval.cs	IDA	40	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/20261114122647_TenantClientEntityId.Designer.cs	IDA	903	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Migrations/20261114122647_TenantClientEntityId.cs	IDA	28	1,9,11	Reviewed	-	Up() read by IDA; Down() read by the lead: drops only what Up() added
+backend/Biatec.Chat.Api/Migrations/ChatDbContextModelSnapshot.cs	IDA	900	-	Not reviewed	-	EF-generated; excluded by the assignment
+backend/Biatec.Chat.Api/Model/BedrockClientOptions.cs	ADM	49	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Model/BedrockModelClient.cs	ADM	522	4,8,10,11,12	Reviewed with findings	BCHAT-052,BCHAT-066	contract source for BCHAT-066
+backend/Biatec.Chat.Api/Model/BedrockSmoke.cs	ADM	69	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Model/DocumentJson.cs	ADM	38	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Model/Guardrails/GuardrailOptions.cs	ADM	40	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Model/Guardrails/ToolResultGuard.cs	ADM	128	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Model/ModelContracts.cs	ADM	55	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Model/ModelRegistration.cs	ADM	43	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Model/TenantModels.cs	ADM	42	4,8,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Onboarding/Abstractions.cs	IDA	46	1,4,6,7,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Onboarding/Challenge.cs	IDA	75	1,4,6,7,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Onboarding/DnsClientResolver.cs	IDA	31	1,4,6,7,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Onboarding/OnboardingEndpoints.cs	IDA	105	1,4,6,7,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Onboarding/OnboardingService.cs	IDA	329	1,4,6,7,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Onboarding/OperatorAuth.cs	ADM	147	1,2,7,8,11	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Onboarding/OperatorAuth.cs	IDA	147	1,4,6,7,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Onboarding/RegistrableDomain.cs	IDA	31	1,4,6,7,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Orchestration/ConversationOrchestrator.cs	ADM	429	1,4,5,9,10,11,12	Reviewed with findings	BCHAT-040,BCHAT-050,BCHAT-066	040 fixed; merge feeds BCHAT-050; stop reason ignored
+backend/Biatec.Chat.Api/Orchestration/PromptBuilder.cs	ADM	37	1,4,5,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Orchestration/ToolExecution.cs	ADM	72	1,4,5,9,10,11,12	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Program.cs	IDA	119	1,2,8,10,15	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Properties/launchSettings.json	IDA	14	8,15	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Public/ClientAddress.cs	IDA	31	1,4,9,10,11	Reviewed	BCHAT-005	Read in full
+backend/Biatec.Chat.Api/Public/PublicChatEndpoints.cs	IDA	313	1,4,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Public/PublicRateLimiter.cs	IDA	91	1,4,9,10,11	Reviewed	-	Full IPv6 address as key: hypothesis H-1
+backend/Biatec.Chat.Api/Retention/RetentionEndpoints.cs	IDA	176	1,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Retention/RetentionOptions.cs	IDA	32	1,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Retention/RetentionService.cs	IDA	262	1,9,10,11	Reviewed	BCHAT-013	Read in full
+backend/Biatec.Chat.Api/Safe/Create/SafeCreateExecutors.cs	FIN	532	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Safe/Proposals/SafeProposalExecutors.cs	FIN	325	1,3,4	Reviewed	-	approve value is null, see BCHAT-058
+backend/Biatec.Chat.Api/Security/CorsMiddleware.cs	IDA	66	1,4,5,10,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Security/CsrfMiddleware.cs	IDA	57	1,4,5,10,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Security/OriginPolicy.cs	IDA	56	1,4,5,10,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Security/RequestLimits.cs	IDA	102	1,4,5,10,12	Reviewed	BCHAT-035	Read in full
+backend/Biatec.Chat.Api/Sessions/SessionCreateRateLimit.cs	IDA	89	1,2,9,10,11	Reviewed	BCHAT-004	Read in full
+backend/Biatec.Chat.Api/Sessions/SessionEndpoints.cs	IDA	310	1,2,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Sessions/SessionService.cs	IDA	239	1,2,9,10,11	Reviewed with findings	BCHAT-065,BCHAT-004	Rotation keeps the conversation whatever the new subject
+backend/Biatec.Chat.Api/Sweeper/SessionSweeper.cs	IDA	117	2,9,10,11	Reviewed with findings	BCHAT-063	Read, revoke/park and delete run without the vault lock
+backend/Biatec.Chat.Api/Telemetry/ChatMetrics.cs	IDA	101	8,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Telemetry/TelemetryOptions.cs	IDA	24	8,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Telemetry/TelemetryRegistration.cs	IDA	117	8,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Tenancy/ClientProofEndpoints.cs	IDA	26	1,4,8,10	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Tenancy/TenantMiddleware.cs	IDA	95	1,4,8,10	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Tenancy/TenantSeed.cs	IDA	50	1,4,8,10	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Tenancy/TenantStore.cs	IDA	62	1,4,8,10	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Vault/DevKeyProvider.cs	IDA	38	2,7,8,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Vault/IKeyProvider.cs	IDA	13	2,7,8,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Vault/KmsKeyProvider.cs	IDA	40	2,7,8,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Vault/SecretKeyProvider.cs	IDA	39	2,7,8,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Vault/TokenVault.cs	IDA	245	2,7,8,9,10,11	Reviewed with findings	BCHAT-063,BCHAT-036	Conditional write checks the lock, not that the entry exists
+backend/Biatec.Chat.Api/Vault/TokenVaultEntry.cs	IDA	41	2,7,8,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Vault/VaultCrypto.cs	IDA	62	2,7,8,9,10,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/Vault/VaultRegistration.cs	IDA	72	2,7,8,9,10,11	Reviewed	BCHAT-012	Read in full
+backend/Biatec.Chat.Api/Wallet/Read/WalletReadExecutors.cs	FIN	259	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Wallet/Transfer/BitcoinPreviewFreshness.cs	FIN	101	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Wallet/Transfer/BitcoinTransferCard.cs	FIN	80	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Api/Wallet/Transfer/WalletTransferExecutor.cs	FIN	266	1,3,4	Reviewed	BCHAT-037	Bitcoin rechecked in the executor
+backend/Biatec.Chat.Api/X402/X402PayExecutor.cs	FIN	158	1,3,4,6	Reviewed with findings	BCHAT-062,BCHAT-058	stores a short network name
+backend/Biatec.Chat.Api/X402/X402SettlementHandler.cs	FIN	62	3,6,9	Reviewed	-	settled is taken from the facilitator (informational)
+backend/Biatec.Chat.Api/appsettings.Development.json	IDA	32	8,15	Reviewed	-	Read in full
+backend/Biatec.Chat.Api/appsettings.json	IDA	50	8,15	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Biatec.Chat.Core.csproj	LEAD	13	8,13	Reviewed	-	read in full
+backend/Biatec.Chat.Core/Canonical/Hashing.cs	IDA	23	7,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Canonical/JsonCanonicalizer.cs	IDA	195	7,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Capabilities/Capability.cs	FIN	68	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Core/Capabilities/CapabilityRegistry.cs	FIN	246	1,3,4	Reviewed	BCHAT-037	bitcoin offered only when enabled
+backend/Biatec.Chat.Core/Capabilities/JsonSchemaValidator.cs	FIN	151	4,12	Reviewed	-	no finding
+backend/Biatec.Chat.Core/Capabilities/ToolGate.cs	FIN	138	1,4	Reviewed	-	fails closed
+backend/Biatec.Chat.Core/Data/ChatDbContext.cs	IDA	196	1,5,9,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Data/ConversationLock.cs	IDA	17	1,5,9,11	Reviewed	BCHAT-013	Read in full
+backend/Biatec.Chat.Core/Data/Entities.cs	IDA	313	1,5,9,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Data/EvidenceSigningKey.cs	IDA	16	1,5,9,11	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Evidence/EvidenceHasher.cs	IDA	53	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Evidence/EvidenceKeys.cs	IDA	141	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Evidence/EvidenceLog.cs	IDA	134	1,7,9,10,11,12	Reviewed	BCHAT-013	Read in full
+backend/Biatec.Chat.Core/Evidence/EvidenceVerifier.cs	IDA	81	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Evidence/Recording/EvidenceRecording.cs	IDA	118	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Evidence/Recording/PreviewEvidence.cs	IDA	44	1,7,9,10,11,12	Reviewed	-	Read in full
+backend/Biatec.Chat.Core/Previews/ActionPreviewService.cs	FIN	303	1,3,4,9	Reviewed	-	Confirm flip and rebuild claim are atomic
+backend/Biatec.Chat.Core/Previews/PreviewModels.cs	FIN	50	1,3,4	Reviewed	-	no finding
+backend/Biatec.Chat.Core/Previews/PreviewPolicy.cs	FIN	44	3,9	Reviewed	-	600 s gate
+backend/Biatec.Chat.Tests/Admin/AdminDashboardTests.cs	LEAD	991	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Admin/AdminOperatorIdentityTests.cs	LEAD	394	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Admin/AdminTenantPolicyTests.cs	LEAD	358	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Agent/AgentModeTests.cs	LEAD	456	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Auth/AuthStateStoreTests.cs	LEAD	25	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Auth/AuthTests.cs	LEAD	417	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Auth/ElevationTests.cs	LEAD	565	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Auth/MockOidc.cs	LEAD	152	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Biatec.Chat.Tests.csproj	LEAD	32	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Bitcoin/BitcoinTransferTests.cs	LEAD	656	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Budget/BudgetTests.cs	LEAD	334	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Builders/BuildersClientTests.cs	LEAD	147	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Cancel/CancelEndpointTests.cs	LEAD	297	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Canonical/CanonicalTests.cs	LEAD	123	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Canonical/ConsentProtocolRelyingPartyVectorTests.cs	LEAD	414	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Canonical/ConsentProtocolVectorTests.cs	LEAD	280	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Capabilities/ToolGateTests.cs	LEAD	371	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Caps/ConfirmCapsTests.cs	LEAD	388	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Caps/NoDevice/NoDeviceCapTests.cs	LEAD	431	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Caps/NoDevice/UserThresholdTests.cs	LEAD	84	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Caps/SpendCapsTests.cs	LEAD	305	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/ConfigAndHealthTests.cs	LEAD	168	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Consent/ConsentOrchestratorTests.cs	LEAD	875	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Consent/ConsentReceiptVerifierTests.cs	LEAD	345	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Consent/ConsentTestKit.cs	LEAD	159	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/ContractsTests.cs	LEAD	55	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Data/DataModelTests.cs	LEAD	125	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/DataCards/DataCardTests.cs	LEAD	209	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Dex/Liquidity/LiquidityTests.cs	LEAD	888	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Dex/Swap/SwapExecutorTests.cs	LEAD	454	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Evidence/Anchoring/AnchoringTests.cs	LEAD	865	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Evidence/EvidenceTests.cs	LEAD	423	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Evidence/Export/EvidenceExportTests.cs	LEAD	224	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Evidence/Keys/EvidenceKeyStoreTests.cs	LEAD	339	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Evidence/Recording/ConsentReceiptPayloadTests.cs	LEAD	17	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Evidence/Recording/EvidenceRecordingTests.cs	LEAD	462	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Guardrails/GuardrailsTests.cs	LEAD	545	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Hosting/HostMountTests.cs	LEAD	669	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Hosting/MountedLoginTests.cs	LEAD	247	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Kb/BedrockKbTests.cs	LEAD	146	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Kb/KbAdminTests.cs	LEAD	476	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Kb/KbChatTests.cs	LEAD	214	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Kb/KbSearchTests.cs	LEAD	136	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Limits/LimitsFlowTests.cs	LEAD	469	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Limits/LimitsPolicyTests.cs	LEAD	178	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Market/MarketSnapshotTests.cs	LEAD	201	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Mcp/BiatecMcpClientTests.cs	LEAD	182	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Mcp/McpHttpAndRegistrationTests.cs	LEAD	147	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Model/BedrockModelClientTests.cs	LEAD	878	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Onboarding/OnboardingTests.cs	LEAD	602	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Orchestration/ConversationTurnLockTests.cs	LEAD	128	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Orchestration/OrchestrationTests.cs	LEAD	702	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Policy/TierPolicyGateTests.cs	LEAD	197	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Policy/TierPolicyOrchestrationTests.cs	LEAD	278	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Previews/ActionPreviewServiceTests.cs	LEAD	386	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Previews/AlgorandGroupTests.cs	LEAD	187	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Previews/SimulateAndPolicyTests.cs	LEAD	163	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Public/ClientAddressTests.cs	LEAD	57	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Public/PublicChatTests.cs	LEAD	462	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Retention/RetentionTests.cs	LEAD	603	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Safe/Create/Fixtures/sidecar-safe-create.json	LEAD	92	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Safe/Create/SafeCreateTests.cs	LEAD	1001	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Safe/Proposals/Fixtures/sidecar-safe-proposals.json	LEAD	338	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Safe/Proposals/SafeProposalBuilderTests.cs	LEAD	258	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Safe/Proposals/SafeProposalFlowTests.cs	LEAD	916	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Safe/Proposals/SafeProposalHoldingsReaderTests.cs	LEAD	87	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/ScaffoldTests.cs	LEAD	10	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Security/RequestLimitsTests.cs	LEAD	203	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Sessions/SessionCreateRateLimitTests.cs	LEAD	159	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Sessions/SessionProfileTests.cs	LEAD	460	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Sessions/SessionTests.cs	LEAD	435	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Signing/AlgodTransactionConfirmerTests.cs	LEAD	81	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Signing/ConfirmEndpointTests.cs	LEAD	83	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Signing/ConfirmOriginEndpointTests.cs	LEAD	198	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Signing/ConfirmServiceTests.cs	LEAD	1275	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Sweeper/LogoutTests.cs	LEAD	284	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Sweeper/SweeperTests.cs	LEAD	347	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Telemetry/TelemetryTests.cs	LEAD	302	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Tenancy/TenancyTests.cs	LEAD	284	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/TestHostDefaults.cs	LEAD	14	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Transfer/AlgodAssetReaderTests.cs	LEAD	196	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Transfer/TransferTests.cs	LEAD	895	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Vault/VaultKeyProviderGateTests.cs	LEAD	88	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Vault/VaultTests.cs	LEAD	261	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/Wallet/WalletReadTests.cs	LEAD	341	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/X402/X402ExecutorTests.cs	LEAD	212	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tests/X402/X402Tests.cs	LEAD	385	-	Executed, not read	-	test or test data; run as part of the suite (TEST-001 or TEST-027), its text was not reviewed
+backend/Biatec.Chat.Tools/Algod/AlgodAssetReader.cs	TLS	134	3,4,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Algod/AlgodSimulateClient.cs	TLS	132	3,4,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Algod/AlgorandGroup.cs	TLS	90	3,4,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Algod/GroupFees.cs	TLS	32	3,4,6,12	Reviewed	BCHAT-003	retested
+backend/Biatec.Chat.Tools/Algod/UntrustedText.cs	TLS	39	3,4,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Biatec.Chat.Tools.csproj	TLS	21	13	Reviewed	BCHAT-046	retested
+backend/Biatec.Chat.Tools/Builders/BuildersClient.cs	TLS	180	4,8,10,12	Reviewed	BCHAT-016	retested
+backend/Biatec.Chat.Tools/Builders/BuildersServiceCollectionExtensions.cs	TLS	37	4,8,10,12	Reviewed	BCHAT-016	retested
+backend/Biatec.Chat.Tools/Caps/CapPolicy.cs	TLS	81	1,9,10	Reviewed	-	-
+backend/Biatec.Chat.Tools/Caps/NoDevice/NoDeviceCap.cs	TLS	143	1,9,10	Reviewed	-	-
+backend/Biatec.Chat.Tools/Caps/SpendCaps.cs	TLS	243	1,9,10	Reviewed	-	-
+backend/Biatec.Chat.Tools/Consent/CibaTokenClient.cs	TLS	180	2,4,7,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Consent/ConsentReceiptClient.cs	TLS	47	2,4,7,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Consent/ConsentReceiptVerifier.cs	TLS	366	2,4,7,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Dex/Liquidity/LiquidityBuilder.cs	TLS	198	3,4,10,12	Reviewed with findings	BCHAT-047,BCHAT-001	-
+backend/Biatec.Chat.Tools/Dex/Liquidity/LiquidityGroupVerifier.cs	TLS	105	3,4,10,12	Reviewed with findings	BCHAT-047,BCHAT-068,BCHAT-001	-
+backend/Biatec.Chat.Tools/Dex/Swap/SwapExecutor.cs	TLS	310	3,4,10,12	Reviewed with findings	BCHAT-069	dex.swap not registered in the Api
+backend/Biatec.Chat.Tools/Dex/Swap/SwapGroupVerifier.cs	TLS	66	3,4,10,12	Reviewed with findings	BCHAT-069	dex.swap not registered in the Api
+backend/Biatec.Chat.Tools/Dex/Swap/SwapModels.cs	TLS	79	3,4,10,12	Reviewed with findings	BCHAT-003	dex.swap not registered in the Api; retested
+backend/Biatec.Chat.Tools/Dex/Swap/SwapPoolDirectory.cs	TLS	62	3,4,10,12	Reviewed with findings	BCHAT-069	dex.swap not registered in the Api
+backend/Biatec.Chat.Tools/Dex/Swap/SwapServiceCollectionExtensions.cs	TLS	20	3,4,10,12	Reviewed with findings	BCHAT-069	dex.swap not registered in the Api
+backend/Biatec.Chat.Tools/Kb/KbSearchService.cs	TLS	135	4,5	Reviewed	-	-
+backend/Biatec.Chat.Tools/Limits/WalletLimitsClient.cs	TLS	215	2,4,6	Reviewed	-	-
+backend/Biatec.Chat.Tools/Market/BiatecDexMarketClient.cs	TLS	144	4,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Market/MarketModels.cs	TLS	36	4,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Mcp/BiatecMcpClient.cs	TLS	121	1,3,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Mcp/McpRegistration.cs	TLS	31	1,3,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Mcp/McpToolCache.cs	TLS	16	1,3,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Mcp/McpTypes.cs	TLS	156	1,3,6,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Create/SafeAbi.cs	TLS	87	1,3,4,10,12	Reviewed with findings	BCHAT-067	-
+backend/Biatec.Chat.Tools/Safe/Create/SafeBuilder.cs	TLS	269	1,3,4,10,12	Reviewed with findings	BCHAT-067,BCHAT-010	-
+backend/Biatec.Chat.Tools/Safe/Create/SafeChainReader.cs	TLS	14	1,3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Create/SafeCreateRequest.cs	TLS	53	1,3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Create/SafeCreateService.cs	TLS	335	1,3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Create/SafeDeploymentOptions.cs	TLS	26	1,3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Create/SafeListService.cs	TLS	162	1,3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Proposals/SafeProposalAbi.cs	TLS	324	1,3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Proposals/SafeProposalBuilder.cs	TLS	345	1,3,4,10,12	Reviewed with findings	BCHAT-068	-
+backend/Biatec.Chat.Tools/Safe/Proposals/SafeProposalRequests.cs	TLS	105	1,3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Safe/Proposals/SafeProposalService.cs	TLS	761	1,3,4,10,12	Reviewed with findings	BCHAT-047	-
+backend/Biatec.Chat.Tools/Signing/SignedGroupVerifier.cs	TLS	67	2,3,6,10	Reviewed	-	-
+backend/Biatec.Chat.Tools/Signing/TransactionConfirmer.cs	TLS	19	2,3,6,10	Reviewed	-	-
+backend/Biatec.Chat.Tools/Signing/WalletSigningClient.cs	TLS	174	2,3,6,10	Reviewed	-	-
+backend/Biatec.Chat.Tools/Wallet/Bitcoin/BitcoinAddresses.cs	TLS	107	3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Wallet/Bitcoin/BitcoinOwnAddresses.cs	TLS	67	3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Wallet/Bitcoin/BitcoinTransferService.cs	TLS	347	3,4,10,12	Reviewed	BCHAT-041	retested
+backend/Biatec.Chat.Tools/Wallet/Bitcoin/PsbtDecoder.cs	TLS	270	3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Wallet/Transfer/TransferPlan.cs	TLS	192	3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/Wallet/Transfer/TransferPreviewService.cs	TLS	247	3,4,10,12	Reviewed	BCHAT-042	retested
+backend/Biatec.Chat.Tools/Wallet/Transfer/TransferStepBuilder.cs	TLS	136	3,4,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/X402/X402Facilitator.cs	TLS	120	3,4,6,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/X402/X402HostPolicy.cs	TLS	121	3,4,6,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/X402/X402Options.cs	TLS	39	3,4,6,10,12	Reviewed	-	-
+backend/Biatec.Chat.Tools/X402/X402PayService.cs	TLS	283	3,4,6,10,12	Reviewed with findings	BCHAT-068	-
+backend/Biatec.Chat.slnx	LEAD	6	8,13	Reviewed	-	read in full
+backend/Dockerfile	DLV	52	8,13,15	Reviewed with findings	BCHAT-044	.npmrc not copied
+backend/Dockerfile.dockerignore	DLV	17	8,13,15	Reviewed	-	no issue found
+builders/sidecar/Dockerfile	DLV	22	8,13,15	Reviewed with findings	BCHAT-044,BCHAT-046	.npmrc not copied; dev dependencies in runtime image
+builders/sidecar/Dockerfile	TLS	22	13,15	Reviewed with findings	BCHAT-070	-
+builders/sidecar/Dockerfile.dockerignore	DLV	12	8,13,15	Reviewed	-	no issue found
+builders/sidecar/Dockerfile.dockerignore	TLS	12	13,15	Reviewed	-	-
+builders/sidecar/package.json	TLS	32	13	Reviewed with findings	BCHAT-070,BCHAT-046	-
+builders/sidecar/scripts/testnet-simulate.ts	TLS	51	8	Reviewed	-	-
+builders/sidecar/src/app.ts	TLS	107	1,4,8,10	Reviewed	BCHAT-016	retested
+builders/sidecar/src/clamm/builders.ts	TLS	172	3,4,10	Reviewed	-	-
+builders/sidecar/src/clamm/context.ts	TLS	57	3,4,10	Reviewed	-	-
+builders/sidecar/src/clamm/index.ts	TLS	15	3,4,10	Reviewed	-	-
+builders/sidecar/src/clamm/lib.ts	TLS	12	3,4,10	Reviewed	-	-
+builders/sidecar/src/clamm/params.ts	TLS	33	3,4,10	Reviewed	-	-
+builders/sidecar/src/clamm/pools.ts	TLS	118	3,4,10	Reviewed	-	-
+builders/sidecar/src/config.ts	TLS	23	8,10	Reviewed	-	-
+builders/sidecar/src/main.ts	TLS	10	3,4,10	Reviewed	-	-
+builders/sidecar/src/safe/builders.ts	TLS	519	3,4,10	Reviewed	-	-
+builders/sidecar/src/safe/chain.ts	TLS	202	3,4,10	Reviewed with findings	BCHAT-010	-
+builders/sidecar/src/safe/codec.ts	TLS	179	3,4,10	Reviewed	-	-
+builders/sidecar/src/x402/builders.ts	TLS	51	3,4,10	Reviewed	-	-
+builders/sidecar/test/app.test.ts	TLS	79	4,10	Reviewed	-	read for coverage
+builders/sidecar/test/clamm.test.ts	TLS	140	4,10	Reviewed	-	read for coverage
+builders/sidecar/test/fixtures/testnet-pools.json	TLS	192	4,10	Reviewed	-	read for coverage
+builders/sidecar/test/safe/fake-algod.ts	TLS	146	4,10	Reviewed	-	read for coverage
+builders/sidecar/test/safe/safe.test.ts	TLS	489	4,10	Reviewed	-	read for coverage
+builders/sidecar/test/x402.test.ts	TLS	47	4,10	Reviewed	-	read for coverage
+builders/sidecar/tsconfig.json	TLS	15	15	Reviewed	-	-
+docker-compose.yml	DLV	51	8,15	Reviewed	-	no issue found
+docs/AUTHENTICATOR-PENTEST-BRIEF.md	MOBN	82	8,14	Reviewed	-	read in full
+docs/AUTHENTICATOR-PINNING.md	MOBN	84	8,14	Reviewed	-	read in full
+docs/AUTHENTICATOR-SECURITY.md	MOBN	81	8,14	Reviewed	-	read in full
+docs/admin-api.md	ADM	350	1,2,10,11	Reviewed	-	no finding
+docs/admin-dashboard.md	ADM	223	1,2,10,11	Reviewed with findings	BCHAT-051	claims compared with code; I-2, I-3
+docs/cicd.md	DLV	262	15	Reviewed with findings	BCHAT-053,BCHAT-054	claims checked against code
+docs/integration-third-party-consent.md	CNS	87	1,2,3,4,7	Reviewed	-	stale against 1.1/1.2 (I-3)
+docs/integration-widget.md	WDG	341	2,15	Reviewed with findings	BCHAT-075,BCHAT-027	claims checked
+dotnet-tools.json	DLV	13	8,13,15	Reviewed	-	no issue found
+e2e/.gitignore	DLV	2	8,15	Reviewed	-	no issue found
+e2e/.gitignore	WDG	2	3,11	Reviewed	-	mock only; long lines cut
+e2e/README.md	WDG	69	3,11	Reviewed	-	mock only; long lines cut
+e2e/package.json	WDG	19	3,11	Reviewed	-	mock only; long lines cut
+e2e/runs/mock-run.log.md	WDG	92	3,11	Reviewed	-	mock only; long lines cut
+e2e/src/demo.ts	WDG	325	3,11	Reviewed	-	mock only; long lines cut
+e2e/src/evidence.ts	WDG	67	3,11	Reviewed	-	mock only; long lines cut
+e2e/src/oidc.ts	WDG	140	3,11	Reviewed	-	mock only; long lines cut
+e2e/test/demo.test.ts	WDG	109	3,11	Reviewed	-	mock only; long lines cut
+e2e/tsconfig.json	WDG	15	3,11	Reviewed	-	mock only; long lines cut
+e2e/vitest.config.ts	WDG	5	3,11	Reviewed	-	mock only; long lines cut
+infra/aws/bedrock-role-policy.json	DLV	37	5,8,10,15	Reviewed	-	no issue found
+infra/aws/common.sh	DLV	64	5,8,10,15	Reviewed	-	no issue found
+infra/aws/rolesanywhere-expiry.sh	DLV	38	5,8,10,15	Reviewed	-	no issue found
+infra/aws/rolesanywhere-revoke.sh	DLV	96	5,8,10,15	Reviewed	-	no issue found
+infra/aws/rolesanywhere.sh	DLV	152	5,8,10,15	Reviewed	-	no issue found
+infra/aws/teardown.sh	DLV	61	5,8,10,15	Reviewed	-	no issue found
+infra/aws/test-scripts.sh	DLV	91	5,8,10,15	Reviewed	-	read, not executed; not in CI
+infra/ci/check_dockerfile_pins.py	DLV	102	5,8,10,15	Reviewed	-	run, passes with self-test
+infra/guardrail/create.sh	DLV	42	5,8,10,15	Reviewed	-	no issue found
+infra/guardrail/guardrail.json	DLV	25	5,8,10,15	Reviewed	-	no issue found
+infra/kb/sync.sh	DLV	37	5,8,10,15	Reviewed	-	no issue found
+k8s/README.md	DLV	125	8,15	Reviewed	-	claims checked against manifests
+k8s/base/backend.yaml	DLV	143	8,15	Reviewed with findings	BCHAT-054,BCHAT-016	no checksum annotation, no NetworkPolicy
+k8s/base/builders-networkpolicy.yaml	DLV	17	8,15	Reviewed with findings	BCHAT-016	ingress only
+k8s/base/builders.yaml	DLV	59	8,15	Reviewed	-	no issue found
+k8s/base/demo.yaml	DLV	55	8,15	Reviewed	-	no issue found
+k8s/base/kustomization.yaml	DLV	9	8,15	Reviewed	-	no issue found
+k8s/base/postgres.yaml	DLV	89	8,15	Reviewed with findings	BCHAT-021,BCHAT-018	token mounted; image by tag
+k8s/base/redis.yaml	DLV	81	8,15	Reviewed with findings	BCHAT-021,BCHAT-018	token mounted; image by tag; password in args
+k8s/main/backend-config.patch.yaml	DLV	18	8,15	Reviewed with findings	BCHAT-005	RFC 1918 trust
+k8s/main/builders-env.patch.yaml	DLV	14	8,15	Reviewed	-	no issue found
+k8s/main/ingress.yaml	DLV	23	8,15	Reviewed	-	no issue found
+k8s/main/kustomization.yaml	DLV	25	8,15	Reviewed	-	no issue found
+k8s/rbac/check_role.py	DLV	282	8,15	Reviewed	-	run, passes with self-test
+k8s/rbac/deploy-pv-clusterrole.yaml	DLV	21	8,15	Reviewed with findings	BCHAT-020	PV create cannot be named (documented)
+k8s/rbac/deploy-role.yaml	DLV	49	8,15	Reviewed with findings	BCHAT-020	binding not provable from repository
+k8s/rbac/deploy-rolebinding.yaml	DLV	16	8,15	Reviewed	-	no issue found
+k8s/rbac/preflight.sh	DLV	68	8,15	Reviewed with findings	BCHAT-020	warns unless STRICT_IDENTITY=1
+k8s/rbac/test-preflight.sh	DLV	49	8,15	Reviewed	-	no issue found
+k8s/stage/backend-config.patch.yaml	DLV	32	8,15	Reviewed with findings	BCHAT-005	RFC 1918 trust
+k8s/stage/builders-env.patch.yaml	DLV	14	8,15	Reviewed	-	no issue found
+k8s/stage/demo-ingress.yaml	DLV	24	8,15	Reviewed	-	no issue found
+k8s/stage/dex-beta-ingress-test/fakes.yaml	DLV	134	8,15	Reviewed	-	no issue found
+k8s/stage/dex-beta-ingress-test/run.sh	DLV	134	8,15	Reviewed	-	no issue found
+k8s/stage/dex-beta-ingress.yaml	DLV	34	8,15	Reviewed with findings	BCHAT-043	unchanged since baseline
+k8s/stage/ingress.yaml	DLV	23	8,15	Reviewed	-	no issue found
+k8s/stage/kustomization.yaml	DLV	19	8,15	Reviewed	-	no issue found
+k8s/stage/storage.yaml	DLV	45	8,15	Reviewed	-	no issue found
+kanban/scripts/board.py	DLV	530	4,5,15	Reviewed	-	no shell, no injection path found
+kanban/scripts/list-parallel-ready.py	DLV	55	4,5,15	Reviewed	-	no issue found
+package.json	DLV	10	8,13,15	Reviewed	-	no issue found
+packages/chat-protocol/.gitkeep	WDG	0	15	Reviewed	-	empty file
+packages/chat-protocol/README.md	WDG	48	4,8	Reviewed	-	read in full
+packages/chat-protocol/openapi.json	WDG	2024	12	Sampled	-	generated; provenance only: path and schema names compared, not regenerated
+packages/chat-protocol/package.json	WDG	26	4,8	Reviewed	-	read in full
+packages/chat-protocol/scripts/generate.mjs	WDG	19	4,8	Reviewed	-	read in full
+packages/chat-protocol/src/generated/schema.ts	WDG	1320	12	Sampled	-	generated; provenance only: path and schema names compared, not regenerated
+packages/chat-protocol/src/index.ts	WDG	66	4,8	Reviewed	-	read in full
+packages/chat-protocol/tsconfig.json	WDG	14	4,8	Reviewed	-	read in full
+packages/chat-widget/.gitkeep	WDG	0	15	Reviewed	-	empty file
+packages/chat-widget/AGENTS.md	WDG	50	4,8	Reviewed	-	read in full
+packages/chat-widget/CHANGELOG.md	WDG	24	15	Reviewed with findings	BCHAT-075	read in full
+packages/chat-widget/CLAUDE.md	WDG	1	4,8	Reviewed	-	read in full
+packages/chat-widget/LICENSE	WDG	21	4,8	Reviewed	-	read in full
+packages/chat-widget/README.md	WDG	212	15	Reviewed with findings	BCHAT-075,BCHAT-027	read in full
+packages/chat-widget/package.json	WDG	93	13,15	Reviewed with findings	BCHAT-075	read in full
+packages/chat-widget/playground/dex.html	WDG	15	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/dex/DexApp.vue	WDG	220	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/dex/dex.css	WDG	178	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/playground/dex/host/biatecChat.ts	WDG	24	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/dex/host/i18n.ts	WDG	131	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/dex/host/theme.ts	WDG	48	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/dex/main.ts	WDG	35	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/env.d.ts	WDG	14	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/index.html	WDG	16	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/main.ts	WDG	40	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/tsconfig.json	WDG	20	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/playground/vite.config.ts	WDG	30	4,8	Reviewed	-	development host page; long lines cut
+packages/chat-widget/scripts/check-dts.mjs	WDG	31	4,8	Reviewed	-	read in full
+packages/chat-widget/scripts/emit-types.mjs	WDG	87	4,8	Reviewed	-	read in full
+packages/chat-widget/src/api/controller.ts	WDG	97	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/api/core.ts	WDG	230	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/api/index.ts	WDG	2	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/api/types.ts	WDG	25	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/components/BiatecChatRoot.vue	WDG	341	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/ChatLauncher.vue	WDG	36	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/ChatPanel.vue	WDG	91	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/activity/ActivityTimeline.vue	WDG	112	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/activity/activity.css	WDG	121	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/components/activity/model.ts	WDG	150	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/agent/AgentNotices.vue	WDG	40	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/agent/PermissionsDialog.vue	WDG	215	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/agent/agent.css	WDG	190	5	Reviewed	-	read in full; no hidden security text
+packages/chat-widget/src/components/agent/api.ts	WDG	71	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/agent/useAgent.ts	WDG	174	1,2,10	Reviewed with findings	BCHAT-073	read in full
+packages/chat-widget/src/components/cards/ActionPreviewCard.vue	WDG	269	3,4	Reviewed	BCHAT-026	read in full
+packages/chat-widget/src/components/cards/ReceiptCard.vue	WDG	55	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/cards/ReviewDialog.vue	WDG	73	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/cards/SafeCard.vue	WDG	140	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/cards/index.ts	WDG	5	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/cards/model.ts	WDG	105	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/chat/ChatView.vue	WDG	308	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/chat/MarkdownText.ts	WDG	55	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/chat/auth.ts	WDG	88	2,4,10	Reviewed with findings	BCHAT-073,BCHAT-028	read in full
+packages/chat-widget/src/components/chat/chat.css	WDG	490	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/components/chat/consent.ts	WDG	94	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/chat/format.ts	WDG	240	4,5	Reviewed with findings	BCHAT-074	read in full
+packages/chat-widget/src/components/chat/previews.ts	WDG	118	3,4,10	Reviewed with findings	BCHAT-060	read in full
+packages/chat-widget/src/components/chat/suggestions.ts	WDG	53	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/chat/useChat.ts	WDG	1132	2,3,4,9,10	Reviewed with findings	BCHAT-059,BCHAT-060,BCHAT-073,BCHAT-025,BCHAT-028	read in full
+packages/chat-widget/src/components/data/HoldingsCard.vue	WDG	74	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/data/MarketCard.vue	WDG	67	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/data/data.css	WDG	41	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/components/data/holdings.ts	WDG	118	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/data/index.ts	WDG	4	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/data/market.css	WDG	18	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/components/data/market.ts	WDG	81	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/export/ExportView.vue	WDG	254	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/export/api.ts	WDG	145	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/export/export.css	WDG	99	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/components/shell/BiatecChatInline.vue	WDG	40	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/shell/MinimizedBar.vue	WDG	24	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/shell/ShellHeader.vue	WDG	69	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/shell/StatusBar.vue	WDG	41	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/shell/agentMode.ts	WDG	23	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/components/shell/shell.css	WDG	328	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/i18n/en/activity.json	WDG	48	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/en/agent.json	WDG	56	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/en/cards.json	WDG	66	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/en/chat.json	WDG	87	10	Reviewed with findings	BCHAT-059,BCHAT-060	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/en/data.json	WDG	26	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/en/export.json	WDG	32	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/en/safe.json	WDG	40	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/en/ui.json	WDG	46	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/index.ts	WDG	46	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/i18n/sk/activity.json	WDG	48	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/sk/agent.json	WDG	56	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/sk/cards.json	WDG	66	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/sk/chat.json	WDG	87	10	Reviewed with findings	BCHAT-059,BCHAT-060	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/sk/data.json	WDG	26	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/sk/export.json	WDG	32	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/sk/safe.json	WDG	40	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/i18n/sk/ui.json	WDG	46	10	Reviewed	-	read; keys and placeholders compared en against sk by script
+packages/chat-widget/src/index.ts	WDG	28	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/options.ts	WDG	49	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/shims.d.ts	WDG	10	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/standalone/index.ts	WDG	130	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/standalone/mount.ts	WDG	93	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/standalone/types.ts	WDG	18	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/styles.css	WDG	42	5	Reviewed	-	read in full; no hidden security text
+packages/chat-widget/src/styles/a11y.css	WDG	44	5	Reviewed	-	read in full; no hidden security text
+packages/chat-widget/src/styles/cards.css	WDG	132	5	Reviewed	-	read in full; no hidden security text
+packages/chat-widget/src/styles/tokens.css	WDG	110	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/styles/ui.css	WDG	181	5	Sampled	-	searched for url(), @import, content, display and opacity only; no hidden security text found
+packages/chat-widget/src/theme/index.ts	WDG	76	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/tier.ts	WDG	4	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/transport/cookie.ts	WDG	64	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/transport/guards.ts	WDG	6	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/transport/index.ts	WDG	7	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/transport/keepalive.ts	WDG	33	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/transport/manager.ts	WDG	120	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/transport/probe.ts	WDG	23	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/transport/public.ts	WDG	141	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/transport/sse.ts	WDG	281	4,12	Reviewed	BCHAT-025	read in full
+packages/chat-widget/src/transport/types.ts	WDG	71	2,4,9,10,12	Reviewed	-	read in full
+packages/chat-widget/src/ui/BaiSymbol.vue	WDG	46	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/Button.vue	WDG	25	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/Chip.vue	WDG	18	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/Dialog.vue	WDG	79	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/IconButton.vue	WDG	29	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/Spinner.vue	WDG	11	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/StatusBadge.vue	WDG	15	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/Toast.vue	WDG	24	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/chipColors.ts	WDG	9	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/index.ts	WDG	9	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/status.ts	WDG	41	4,5,10	Reviewed	-	read in full
+packages/chat-widget/src/ui/uid.ts	WDG	2	4,5,10	Reviewed	-	read in full
+packages/chat-widget/test-types/standalone.ts	WDG	25	4,8	Reviewed	-	read in full
+packages/chat-widget/test-types/tsconfig.json	WDG	16	4,8	Reviewed	-	read in full
+packages/chat-widget/test/agent.test.ts	WDG	444	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/cards.test.ts	WDG	356	3	Reviewed	BCHAT-026	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/chat-conversation.test.ts	WDG	355	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/chat-markdown.test.ts	WDG	149	4,5	Reviewed with findings	BCHAT-074	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/chat-previews.test.ts	WDG	344	10	Reviewed with findings	BCHAT-060	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/chat-ui.test.ts	WDG	442	2	Reviewed with findings	BCHAT-028,BCHAT-073	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/consent-follow.test.ts	WDG	1261	9,10	Reviewed with findings	BCHAT-059	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/dex-host-a11y.test.ts	WDG	141	15	Reviewed	BCHAT-045	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/dex-integration.test.ts	WDG	210	15	Reviewed	BCHAT-045	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/docs-sri.test.ts	WDG	39	15	Reviewed	BCHAT-027	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/export.test.ts	WDG	448	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/holdings-card.test.ts	WDG	144	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/host-dialogs.test.ts	WDG	127	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/i18n-a11y.test.ts	WDG	396	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/market-card.test.ts	WDG	129	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/path-mount.test.ts	WDG	81	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/paths.test.ts	WDG	20	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/review.test.ts	WDG	62	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/safe-card.test.ts	WDG	227	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/setup.ts	WDG	35	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/shadow-focus.test.ts	WDG	57	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/shadow-theme.test.ts	WDG	170	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/shell.test.ts	WDG	487	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/standalone.test.ts	WDG	367	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/stream-limits.test.ts	WDG	227	4,12	Reviewed	BCHAT-025	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/styles.test.ts	WDG	50	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/suggestions.test.ts	WDG	41	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/transport.test.ts	WDG	359	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/ui.test.ts	WDG	187	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/test/widget.test.ts	WDG	76	4,10	Reviewed	-	read as evidence; long lines cut at about 200 characters
+packages/chat-widget/tsconfig.json	WDG	15	4,8	Reviewed	-	read in full
+packages/chat-widget/vite.config.ts	WDG	35	15	Reviewed	BCHAT-045	read in full
+packages/chat-widget/vite.standalone.config.ts	WDG	33	4,8	Reviewed	-	read in full
+packages/consent-protocol/conformance/.gitignore	CNS	1	8	Reviewed	-	no defect found
+packages/consent-protocol/conformance/.gitignore	DLV	1	8,15	Reviewed	-	no issue found
+packages/consent-protocol/conformance/README.md	CNS	104	1,2,3,4,7	Reviewed	-	no defect found
+packages/consent-protocol/conformance/src/global-setup.ts	CNS	26	2,4,7,8	Reviewed	-	no defect found
+packages/consent-protocol/conformance/src/kit.ts	CNS	353	2,4,7,8	Reviewed	BCHAT-024	polling honours interval
+packages/consent-protocol/conformance/src/needs.ts	CNS	104	2,8,11	Reviewed	-	no defect found
+packages/consent-protocol/conformance/src/report.ts	CNS	69	2,8,11	Reviewed	-	no defect found
+packages/consent-protocol/conformance/tests/consent.conformance.test.ts	CNS	80	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/conformance/tests/detection.test.ts	CNS	91	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/conformance/tests/refusals.conformance.test.ts	CNS	172	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/conformance/tests/relying-party.conformance.test.ts	CNS	412	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/conformance/tests/report.test.ts	CNS	191	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/conformance/tests/settings.conformance.test.ts	CNS	240	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/conformance/tsconfig.json	CNS	15	8	Reviewed	-	no defect found
+packages/consent-protocol/conformance/vitest.config.ts	CNS	26	8	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/Dockerfile	CNS	26	8,15	Reviewed	BCHAT-006	loopback default, helpers off
+packages/consent-protocol/mock-oidc/Dockerfile	DLV	26	8,13,15	Reviewed	-	no issue found
+packages/consent-protocol/mock-oidc/README.md	CNS	179	1,2,3,4,7	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/package.json	CNS	24	13	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/src/app.ts	CNS	1798	1,2,3,4,5,6,7,8,9,10,11,12	Reviewed with findings	BCHAT-049,BCHAT-071,BCHAT-006,BCHAT-024	both retests fixed; policy uses the value without the fee
+packages/consent-protocol/mock-oidc/src/build.ts	CNS	69	1,2,4,7,8,12	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/src/device-hub.ts	CNS	123	1,2,4,7,8,12	Reviewed	-	ticket checked before handleUpgrade
+packages/consent-protocol/mock-oidc/src/group.ts	CNS	209	1,2,4,7,8,12	Reviewed with findings	BCHAT-049,BCHAT-072	fee and OnCompletion ignored; close/rekey/clawback refused
+packages/consent-protocol/mock-oidc/src/lib.d.ts	CNS	99	1,2,4,7,8,12	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/src/rp.ts	CNS	122	1,2,4,7,8,12	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/src/seed.ts	CNS	88	1,2,4,7,8,12	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/src/server.ts	CNS	43	1,2,4,7,8,12	Reviewed	BCHAT-006	loopback default, helpers off
+packages/consent-protocol/mock-oidc/src/test-device.ts	CNS	3	1,2,4,7,8,12	Reviewed	-	no defect found
+packages/consent-protocol/mock-oidc/test/activation.test.ts	CNS	245	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/mock-oidc/test/device-hub.test.ts	CNS	201	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/mock-oidc/test/mock-oidc.test.ts	CNS	1543	1,3,4,7,10	Reviewed	BCHAT-006,BCHAT-024	regression tests read
+packages/consent-protocol/mock-oidc/test/relying-parties.test.ts	CNS	825	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/mock-oidc/test/rp-demo.test.ts	CNS	75	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/mock-oidc/tsconfig.json	CNS	15	8	Reviewed	-	no defect found
+packages/consent-protocol/package.json	CNS	18	13	Reviewed	-	no defect found
+packages/consent-protocol/schemas/authorization-details-action.schema.json	CNS	28	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/authorization-details-limits-change.schema.json	CNS	30	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/authorization-details-login.schema.json	CNS	23	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/authorization-details-payment.schema.json	CNS	53	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/authorization-details-transaction.schema.json	CNS	129	4,7,12	Reviewed with findings	BCHAT-049,BCHAT-072	no fee or operation member; symbol unrestricted (H-4)
+packages/consent-protocol/schemas/authorization-details.schema.json	CNS	43	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/backchannel-authentication-request.schema.json	CNS	56	4,7,12	Reviewed with findings	BCHAT-071	binding_message length only; stale trust anchor text (I-3)
+packages/consent-protocol/schemas/backchannel-authentication-response.schema.json	CNS	14	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/binding-code.schema.json	CNS	8	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/consent-receipt-signed.schema.json	CNS	91	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/consent-receipt.schema.json	CNS	62	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/consent-request.schema.json	CNS	109	4,7,12	Reviewed with findings	BCHAT-071	binding_message length only
+packages/consent-protocol/schemas/device-approval-signed.schema.json	CNS	22	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/device-enroll-proof.schema.json	CNS	43	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/device-signed.schema.json	CNS	37	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/link-created.schema.json	CNS	16	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/link-request.schema.json	CNS	32	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/link-signed.schema.json	CNS	30	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/link-status.schema.json	CNS	177	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/settings-change-signed.schema.json	CNS	70	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/stepup-challenge.schema.json	CNS	18	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/schemas/token-response.schema.json	CNS	16	4,7,12	Reviewed	-	no defect found
+packages/consent-protocol/scripts/generate-vectors.mjs	CNS	550	2,4,7,8	Reviewed	-	line 440 is not a real secret (TEST-005 false positive)
+packages/consent-protocol/scripts/lib.mjs	CNS	743	3,4,7,10,12	Reviewed	-	reference verifier; controls listed in CNS.md
+packages/consent-protocol/scripts/rp-client.mjs	CNS	146	1,2,4,7,8,12	Reviewed	-	no defect found
+packages/consent-protocol/scripts/rp-demo.mjs	CNS	189	2,4,7,8	Reviewed	-	nonce taken from the statement (I-6)
+packages/consent-protocol/spec/biatec-consent-protocol.md	CNS	706	1,2,3,4,7	Reviewed with findings	BCHAT-049,BCHAT-071,BCHAT-072	sections 3.1 and 15
+packages/consent-protocol/test/relying-parties.test.mjs	CNS	826	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/test/spec.test.mjs	CNS	151	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/test/vectors.test.mjs	CNS	943	1,3,4,7,10	Reviewed	-	test coverage read, not run
+packages/consent-protocol/vectors/canonicalization.json	CNS	76	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/device-signed.json	CNS	328	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/jwks.json	CNS	13	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/keys.json	CNS	53	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/link.json	CNS	400	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/receipts-1.0.json	CNS	509	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/receipts-1.2.json	CNS	1030	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/receipts.json	CNS	1349	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/consent-protocol/vectors/text-rules.json	CNS	545	7,8	Sampled	-	structure, names, verdicts and key fields; data not read value by value
+packages/evidence-verifier/cli.mjs	CNS	5	8	Reviewed	-	no defect found
+packages/evidence-verifier/package.json	CNS	22	13	Reviewed	-	no defect found
+packages/evidence-verifier/src/cli.ts	CNS	56	4,5,6,7,10,11,12	Reviewed with findings	BCHAT-056,BCHAT-022,BCHAT-023	both retests fixed; prints errors raw
+packages/evidence-verifier/src/index.ts	CNS	2	4,5,6,7,10,11,12	Reviewed	-	no defect found
+packages/evidence-verifier/src/verify.ts	CNS	269	4,5,6,7,10,11,12	Reviewed with findings	BCHAT-056,BCHAT-022,BCHAT-023	both retests fixed; raw bundle strings in errors
+packages/evidence-verifier/test/fixtures/bundle-deleted.json	CNS	72	8	Reviewed	-	no defect found
+packages/evidence-verifier/test/fixtures/bundle.json	CNS	80	8	Reviewed	-	no defect found
+packages/evidence-verifier/test/fixtures/jwks.json	CNS	24	8	Reviewed	-	no defect found
+packages/evidence-verifier/test/verify.test.ts	CNS	339	1,3,4,7,10	Reviewed	BCHAT-022,BCHAT-023	regression tests read
+packages/evidence-verifier/tsconfig.json	CNS	15	8	Reviewed	-	no defect found
+pnpm-workspace.yaml	DLV	20	8,13,15	Reviewed with findings	BCHAT-046	overrides resolve in the lockfile
+scripts/run.sh	DLV	126	5,8,10,15	Reviewed	-	no issue found
