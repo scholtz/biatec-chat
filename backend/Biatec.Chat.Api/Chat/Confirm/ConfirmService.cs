@@ -654,8 +654,7 @@ public sealed class ConfirmService(
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Signed), CancellationToken.None);
         if (claimed == 0) throw NoLongerAwaitingConsent();
         // Already persisted: not left dirty, or the next save on this context (evidence) would write it over whatever another request made of the step meanwhile.
-        var claimedStatus = db.Entry(step).Property(s => s.Status);
-        claimedStatus.CurrentValue = StepStatus.Signed; claimedStatus.OriginalValue = StepStatus.Signed;
+        AlreadyPersisted(db.Entry(step).Property(s => s.Status), StepStatus.Signed);
 
         try
         {
@@ -794,16 +793,18 @@ public sealed class ConfirmService(
             await tx.CommitAsync(CancellationToken.None);
         }
         // Already persisted: the tracked copies follow without becoming dirty, so a later save on this context (evidence) cannot write them again.
-        var s = db.Entry(step).Property(x => x.Status);
-        s.CurrentValue = stepTo; s.OriginalValue = stepTo;
-        if (txIds is not null)
-        {
-            var ids = db.Entry(step).Property(x => x.TxIds);
-            ids.CurrentValue = txIds; ids.OriginalValue = txIds;
-        }
-        var p = db.Entry(preview).Property(x => x.Status);
-        p.CurrentValue = previewTo; p.OriginalValue = previewTo;
+        AlreadyPersisted(db.Entry(step).Property(x => x.Status), stepTo);
+        if (txIds is not null) AlreadyPersisted(db.Entry(step).Property(x => x.TxIds), txIds);
+        AlreadyPersisted(db.Entry(preview).Property(x => x.Status), previewTo);
         return true;
+    }
+
+    /// <summary>The tracked copy follows a change made in SQL. Equal current and original values alone leave the property marked as modified, and it would be written again.</summary>
+    private static void AlreadyPersisted<TEntity, T>(Microsoft.EntityFrameworkCore.ChangeTracking.PropertyEntry<TEntity, T> property, T value) where TEntity : class
+    {
+        property.CurrentValue = value;
+        property.OriginalValue = value;
+        property.IsModified = false;
     }
 
     /// <summary>
