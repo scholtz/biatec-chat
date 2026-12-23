@@ -617,18 +617,15 @@ public sealed class ConfirmService(
             // The approval completes the request the user confirmed, so it reports the origin that consent was requested under.
             var origin = await ConsentOriginAsync(tenant, step, ct);
             var mcpScopes = await SessionScopesAsync(session.Id.ToString("N"), ct); // before anything is signed, as on a confirm
+            // T-025: signed under phone consent, so not counted in the soft cap; a safe approval or execution still counts. Valued before it is signed: nothing waits between signature and broadcast.
+            var consented = caps is null || Biatec.Chat.Tools.Caps.SpendCaps.KindOf(preview.Capability) == Biatec.Chat.Tools.Caps.CapKind.SoftCap
+                ? null : await CapRequestForAsync(tenant, session, preview, step, group, ct);
             var outcome = await signer.SignAsync(elevatedBearer, new WalletSignRequest(step.Network!, address, step.UnsignedGroupList(), Convert.FromHexString(step.SubjectHash),
                 RequireConsent: false, MaxConsentSeconds: remaining, Origin: origin), ct);
             await RecordExtraAsync(session, EvidenceKinds.SigningOutcome, SigningOutcomePayload(previewId, step, outcome), CancellationToken.None);
-            // T-025: signed under phone consent, so not counted in the soft cap; a safe approval or execution still counts.
-            if (outcome is WalletSignOutcome.Signed && caps is not null
-                && Biatec.Chat.Tools.Caps.SpendCaps.KindOf(preview.Capability) != Biatec.Chat.Tools.Caps.CapKind.SoftCap)
+            if (outcome is WalletSignOutcome.Signed && consented is not null)
             {
-                try
-                {
-                    if (await CapRequestForAsync(tenant, session, preview, step, group, CancellationToken.None) is { } consented)
-                        await caps.RecordConsentedAsync(consented, ((WalletSignOutcome.Signed)outcome).ValuedEur, CancellationToken.None);
-                }
+                try { await caps!.RecordConsentedAsync(consented, ((WalletSignOutcome.Signed)outcome).ValuedEur, CancellationToken.None); }
                 catch (Exception ex) { log.LogError("Could not record a consented safe action: {ErrorType}", ex.GetType().Name); }
             }
 

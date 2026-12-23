@@ -117,6 +117,7 @@ public sealed class ActionValuerTests
         Assert.False((await ValueAsync(new PaymentTransaction { Receiver = _other, Amount = 1, CloseRemainderTo = _other })).Complete);
         Assert.False((await ValueAsync(new AssetCloseTransaction { XferAsset = Usdc, AssetReceiver = _other, AssetCloseTo = _other })).Complete);
         Assert.False((await ValueAsync(new ApplicationClearStateTransaction { ApplicationId = 5 })).Complete);
+        Assert.False((await ValueAsync(new PaymentTransaction { Receiver = _user, Amount = 0, RekeyTo = _other })).Complete);
         Assert.False((await ValueAsync(new KeyRegisterOfflineTransaction())).Complete);
         Assert.False((await ValueAsync()).Complete);
         var testnet = Send(Usdc, 1);

@@ -38,7 +38,8 @@ public sealed record CapRequest(Tenant Tenant, string OidcSub, Guid StepId, stri
 {
     /// <summary>
     /// What the request counts as. An unknown value never counts as zero (BCHAT-058): it counts as the default consent threshold, the most an
-    /// action can be worth that Biatec OIDC signs without asking the phone by default. One such action still fits into an empty window.
+    /// action may be worth without a phone approval by default. That is a stand-in, not a bound: until Biatec OIDC enforces consent, and for a user who
+    /// raised their threshold, the action may be worth more. One such action still fits into an empty window, so a missing price does not stop the user.
     /// </summary>
     internal (decimal Eur, string Source) Counted =>
         SpendCaps.KindOf(Capability) == CapKind.SafeExecution ? (0m, "predicted")

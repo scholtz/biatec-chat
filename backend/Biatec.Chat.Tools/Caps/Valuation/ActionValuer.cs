@@ -109,6 +109,7 @@ public sealed class ActionValuer(IEurPrices prices, IAlgodAssetReader? assets, I
         foreach (var tx in group)
         {
             var self = tx.Sender.EncodeAsString();
+            if (IsSet(tx.RekeyTo)) m.Complete = false; // hands over the whole account
             switch (tx)
             {
                 case PaymentTransaction { CloseRemainderTo: var close } when IsSet(close): m.Complete = false; break;
