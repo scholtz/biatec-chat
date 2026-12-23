@@ -17,9 +17,13 @@ void main() {
         heads[i].start, i + 1 < heads.length ? heads[i + 1].start : ci.length);
   }
 
-  test('both authenticator jobs wait for the change check and can be skipped',
+  test('the authenticator jobs wait for the change check and can be skipped',
       () {
-    for (final name in ['authenticator', 'authenticator-security']) {
+    for (final name in [
+      'authenticator',
+      'authenticator-contract',
+      'authenticator-security'
+    ]) {
       final text = job(name);
       expect(text, contains('needs: changes'), reason: name);
       expect(text, contains("needs.changes.outputs.authenticator == 'true'"),
@@ -31,6 +35,23 @@ void main() {
     for (final name in ['backend', 'js', 'images', 'deploy-rbac']) {
       expect(job(name), isNot(contains('needs: changes')), reason: name);
     }
+  });
+
+  // BCHAT-090: without these the contract tests skip themselves and the build stays green.
+  test('the contract tests run against the mock, once with device proofs', () {
+    final text = job('authenticator-contract');
+    expect(text, contains('MOCK_OIDC_URL: http://127.0.0.1:'));
+    expect(text, isNot(contains('continue-on-error')));
+    final runs = RegExp(r'run: node infra/ci/authenticator_contract\.mjs$',
+            multiLine: true)
+        .allMatches(text)
+        .toList();
+    expect(runs, hasLength(2));
+    final proof = text.indexOf('MOCK_DEVICE_PROOF: "1"');
+    expect(proof, greaterThan(runs.first.start));
+    expect(proof, lessThan(runs.last.start));
+    expect(text,
+        contains(RegExp(r'ENROLLMENT_WITH_PROOF: (not-yet|required)\s')));
   });
 
   test('everything that is not a pull request runs the authenticator jobs', () {
@@ -58,6 +79,7 @@ void main() {
       'packages/consent-protocol/mock-oidc/src/index.js',
       'docs/AUTHENTICATOR-SECURITY.md',
       'docs/threat-model.md',
+      'infra/ci/authenticator_contract.mjs',
       '.github/workflows/ci.yml',
     ]) {
       expect(re.hasMatch(changed), isTrue, reason: changed);
