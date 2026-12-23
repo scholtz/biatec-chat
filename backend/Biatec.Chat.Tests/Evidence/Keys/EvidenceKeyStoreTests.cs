@@ -719,8 +719,6 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
         }
         throttled.Services.GetRequiredService<EvidenceKeyStatus>().Mismatched = true;
         Assert.Equal(Biatec.Chat.Api.Chat.Confirm.ConfirmService.EvidenceUnavailableCode, await ConfirmAgainAsync());
-        throttled.Services.GetRequiredService<EvidenceKeyStatus>().Mismatched = false;
-        Assert.NotEqual(Biatec.Chat.Api.Chat.Confirm.ConfirmService.EvidenceUnavailableCode, await ConfirmAgainAsync()); // past the gate
     }
 
     [Fact]

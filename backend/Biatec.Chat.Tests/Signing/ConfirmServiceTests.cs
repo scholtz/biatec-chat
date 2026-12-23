@@ -850,8 +850,9 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         public Task<string> RotateAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private ConfirmService WithKeys(ChatDbContext db, Exception? error) => new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp,
-        _confirmer, _evidence, _clock, NullLogger<ConfirmService>.Instance, evidenceKeys: new CheckedKeys(error));
+    private ConfirmService WithKeys(ChatDbContext db, Exception? error, bool knownMismatch = false) => new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp,
+        _confirmer, _evidence, _clock, NullLogger<ConfirmService>.Instance, evidenceKeys: new CheckedKeys(error),
+        evidenceKeyStatus: new Biatec.Chat.Api.Evidence.Keys.EvidenceKeyStatus { Mismatched = knownMismatch });
 
     [Fact]
     public async Task Confirm_WithAMismatchedEvidenceKey_SignsNothing_AndThePreviewCanBeConfirmedLater()
@@ -865,6 +866,11 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         }
         Assert.Empty(_oidc.Calls);
         Assert.Equal(ActionPreviewStatus.Proposed, (await LoadAsync(b.PreviewId)).Preview.Status);
+
+        // Known to be wrong, and the comparison cannot be made now: still refused.
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmService.EvidenceUnavailableCode, (await WithKeys(db, new TimeoutException(), knownMismatch: true).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, "https://chat.biatec.io", CancellationToken.None)).ErrorCode);
+        Assert.Empty(_oidc.Calls);
 
         // A check that could not be made is not a mismatch: evidence stays best effort, as for every other failure.
         await using (var db = NewContext())
