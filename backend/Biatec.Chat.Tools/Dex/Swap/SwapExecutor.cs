@@ -77,7 +77,7 @@ public sealed class SwapExecutor(
         McpToolResult result;
         try
         {
-            result = await mcp.CreateSwapTransactionAsync(req.Context, req.Network, req.From, req.FromAssetId, req.ToAssetId, req.Amount,
+            result = await mcp.CreateSwapTransactionAsync(req.Context, req.StepNetwork, req.From, req.FromAssetId, req.ToAssetId, req.Amount,
                 FormatPercent(slippageBps), ct);
         }
         catch (McpToolUnavailableException)
@@ -190,7 +190,7 @@ public sealed class SwapExecutor(
         [
             new NewStepSpec(ActionStepKind.Sign, group.GroupHash, expiresAt,
                 UnsignedGroup: JsonSerializer.Serialize(group.ToBase64()),
-                SenderAddress: req.From, Network: req.Network, FirstValid: (long)first, LastValid: (long)last),
+                SenderAddress: req.From, Network: req.StepNetwork, FirstValid: (long)first, LastValid: (long)last),
         ]);
         return new SwapPreviewReady(spec, card);
     }
