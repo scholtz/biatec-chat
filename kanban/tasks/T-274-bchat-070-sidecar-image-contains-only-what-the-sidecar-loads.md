@@ -39,7 +39,6 @@ The findings above can be retested as fixed.
 ## Parallel work
 
 Parallel work possible: **no**. Do not run it at the same time as T-277: both change `docs/cicd.md` and `ci.yml`.
-files.
 
 ## Acceptance criteria
 
