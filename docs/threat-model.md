@@ -71,8 +71,8 @@ store is built (expected on the current Kubernetes deployment, which has no KMS 
 Kubernetes secret, never in git or config maps.
 
 A replaced or lost key must not go unnoticed either (BCHAT-053): entries signed with it would name a published key id and fail
-verification. Before a replica signs under a key id it compares its key with the public key stored for that id, at start and again every
-5 minutes for the active one. On a mismatch it logs a critical message and signs nothing under that id. Chat stays available without being recorded, but
+verification. A replica compares its key with the public key stored for the active key id at start, every 5 minutes and before each payment, and verifies
+every evidence signature before it is stored. No active key and none that can be activated counts as a mismatch too. On a mismatch it logs a critical message and signs nothing under that id. Chat stays available without being recorded, but
 every action that needs a wallet signature is refused, because the ordinary recording is best effort and would let it through without evidence.
 Lowering limits, pausing the agent, switching it to analyze only, cancelling, denying and signing out stay possible, with an error log for the missing entry. The key is never replaced automatically: replicas that hold different keys would retire each
 other's, and the loss would be hidden. An error while comparing is not a mismatch: it is retried, and evidence stays best effort meanwhile. Recovery: `k8s/README.md`, "Evidence key mismatch".

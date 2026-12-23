@@ -18,6 +18,9 @@ public interface IEvidenceKeyMaterial
     /// <summary>Provisions the next key; <paramref name="usedKids"/> are the kids already recorded.</summary>
     Task<NewEvidenceKey> CreateAsync(IReadOnlySet<string> usedKids, CancellationToken ct);
 
+    /// <summary>False when <see cref="CreateAsync"/> has no key left that is not in <paramref name="usedKids"/>.</summary>
+    bool CanCreate(IReadOnlySet<string> usedKids);
+
     /// <summary>
     /// The public point of the key this source would sign <paramref name="kid"/> with, or null when it has no key for that kid.
     /// An error (KMS unreachable, throttled, no permission) is thrown: it says nothing about the key.
@@ -64,6 +67,8 @@ public sealed class SecretEvidenceKeyMaterial : IEvidenceKeyMaterial, IDisposabl
         var kid = "ev-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
         return Task.FromResult(Public(kid));
     }
+
+    public bool CanCreate(IReadOnlySet<string> usedKids) => true;
 
     /// <summary>Never null: a key can be derived for any kid, so a wrong master shows only in the point.</summary>
     public Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) => Task.FromResult<NewEvidenceKey?>(Public(kid));
@@ -112,6 +117,8 @@ public sealed class KmsEvidenceKeyMaterial : IEvidenceKeyMaterial
         if (next.Key is null) throw new InvalidOperationException("Every configured Evidence:Kms:KeyIds key has been used; add a new KMS key id to rotate.");
         return await FetchPublicAsync(next.Key, next.Value, ct);
     }
+
+    public bool CanCreate(IReadOnlySet<string> usedKids) => _keyIdByKid.Keys.Any(k => !usedKids.Contains(k));
 
     public async Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) =>
         _keyIdByKid.TryGetValue(kid, out var keyId) ? await FetchPublicAsync(kid, keyId, ct) : null;

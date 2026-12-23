@@ -23,7 +23,7 @@ public interface IEvidenceKeyStore
     Task<string> RotateAsync(CancellationToken ct);
 
     /// <summary>
-    /// Completes when the active key can sign entries that verify against its published public key. Any other exception than
+    /// Compares the active key with its published public key now, never from a cache, and completes when they match. Any other exception than
     /// <see cref="EvidenceKeyMismatchException"/> means that it could not be checked, which is not a mismatch. A store whose
     /// private and public keys are kept together has nothing to compare.
     /// </summary>
@@ -31,11 +31,14 @@ public interface IEvidenceKeyStore
     Task EnsureActiveKeyMatchesAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
-/// <summary>The private key available for <paramref name="kid"/> is missing or does not belong to its published public key, so nothing may be signed under that kid.</summary>
-public sealed class EvidenceKeyMismatchException(string kid, string detail)
-    : InvalidOperationException($"Evidence key '{kid}' cannot be used: {detail}")
+/// <summary>
+/// Nothing can be signed: the private key available for <paramref name="kid"/> is missing or does not belong to its published public
+/// key, or (<paramref name="kid"/> is null) there is no active key and none can be activated.
+/// </summary>
+public sealed class EvidenceKeyMismatchException(string? kid, string detail)
+    : InvalidOperationException(kid is null ? $"There is no active evidence key: {detail}" : $"Evidence key '{kid}' cannot be used: {detail}")
 {
-    public string Kid { get; } = kid;
+    public string? Kid { get; } = kid;
 }
 
 /// <summary>

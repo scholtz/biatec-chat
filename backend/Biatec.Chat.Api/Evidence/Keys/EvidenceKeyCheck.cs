@@ -6,13 +6,17 @@ namespace Biatec.Chat.Api.Evidence.Keys;
 /// <summary>What the rest of the backend does when the evidence key does not match its published public key (BCHAT-053).</summary>
 public static class EvidenceKeyGuard
 {
-    /// <summary>True only for a proven mismatch. A check that could not be made (database or KMS error) is false: it says nothing about the key.</summary>
+    private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>True only when it is proven that nothing can be signed (a mismatch, or no key that can be activated). A check that could not be made (database or KMS error) is false: it says nothing about the key.</summary>
     public static async Task<bool> IsMismatchedAsync(IEvidenceKeyStore? keys, CancellationToken ct)
     {
         if (keys is null) return false;
         try
         {
-            await keys.EnsureActiveKeyMatchesAsync(ct);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(CheckTimeout); // an answer that does not come is an error too
+            await keys.EnsureActiveKeyMatchesAsync(limit.Token);
             return false;
         }
         catch (EvidenceKeyMismatchException) { return true; }
@@ -58,14 +62,17 @@ public sealed class EvidenceKeyCheckService(IServiceProvider sp, EvidenceKeyStat
         try
         {
             await sp.GetRequiredService<IEvidenceKeyStore>().EnsureActiveKeyMatchesAsync(ct);
-            if (status.Mismatched) log.LogInformation("The evidence key matches its published public key again; evidence is signed and payments are accepted.");
+            if (status.Mismatched) log.LogInformation("There is an active evidence key that matches its published public key again; evidence is signed and payments are accepted.");
             status.Mismatched = false;
             return true;
         }
         catch (EvidenceKeyMismatchException ex)
         {
             status.Mismatched = true;
-            log.LogCritical("{Reason} No evidence is recorded and payments are refused until this is fixed: restore the evidence master key (or KMS key) this environment had before, or, if it is lost, retire the key id (k8s/README.md, \"Evidence key mismatch\").", ex.Message);
+            log.LogCritical("{Reason} No evidence is recorded and payments are refused until this is fixed: {Remedy} (k8s/README.md, \"Evidence key mismatch\").", ex.Message,
+                ex.Kid is null
+                    ? "add a KMS key id that was never used to Evidence:Kms:KeyIds and roll out"
+                    : "restore the evidence master key (or KMS key) this environment had before, or, if it is lost, retire the key id");
             return true;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -84,11 +91,11 @@ public sealed class EvidenceKeyStatus
 }
 
 /// <summary>
-/// Degraded (still 200) on a mismatch. It only reads the last verdict: <c>/health</c> is the startup and readiness probe, and a slow
+/// Degraded (still 200) on a mismatch, or when no key can be activated. It only reads the last verdict: <c>/health</c> is the startup and readiness probe, and a slow
 /// KMS or database call in here would take the chat out of service.
 /// </summary>
 public sealed class EvidenceKeyHealthCheck(EvidenceKeyStatus status) : IHealthCheck
 {
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
-        Task.FromResult(status.Mismatched ? HealthCheckResult.Degraded("The evidence key does not match its published public key.") : HealthCheckResult.Healthy());
+        Task.FromResult(status.Mismatched ? HealthCheckResult.Degraded("There is no evidence key that matches its published public key.") : HealthCheckResult.Healthy());
 }

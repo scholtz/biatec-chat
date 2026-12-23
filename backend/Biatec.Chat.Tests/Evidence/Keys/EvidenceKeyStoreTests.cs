@@ -114,7 +114,7 @@ public class EvidenceKeyMaterialTests
         Assert.Throws<InvalidOperationException>(() => SecretEvidenceKeyMaterial.FromBase64(Convert.ToBase64String(new byte[16])));
     }
 
-    private class KmsStub : DispatchProxy
+    internal class KmsStub : DispatchProxy
     {
         public Dictionary<string, ECDsa> Keys { get; } = [];
         public Exception? Error { get; set; }
@@ -479,10 +479,87 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
         public Exception? Error { get; set; }
         public bool NoKey { get; set; }
         public bool Hang { get; set; }
+        public bool CanCreate(IReadOnlySet<string> usedKids) => inner.CanCreate(usedKids);
         public Task<NewEvidenceKey> CreateAsync(IReadOnlySet<string> usedKids, CancellationToken ct) => inner.CreateAsync(usedKids, ct);
         public Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) =>
             Hang ? new TaskCompletionSource<NewEvidenceKey?>().Task.WaitAsync(ct) : Error is not null ? Task.FromException<NewEvidenceKey?>(Error) : NoKey ? Task.FromResult<NewEvidenceKey?>(null) : inner.GetPublicAsync(kid, ct);
         public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => inner.SignAsync(kid, data, ct);
+    }
+
+    /// <summary>A key source whose key can be replaced behind the same kid, as a KMS alias can.</summary>
+    private sealed class SwappableMaterial(IEvidenceKeyMaterial first) : IEvidenceKeyMaterial
+    {
+        public IEvidenceKeyMaterial Current { get; set; } = first;
+        public bool CanCreate(IReadOnlySet<string> usedKids) => Current.CanCreate(usedKids);
+        public Task<NewEvidenceKey> CreateAsync(IReadOnlySet<string> usedKids, CancellationToken ct) => Current.CreateAsync(usedKids, ct);
+        public Task<NewEvidenceKey?> GetPublicAsync(string kid, CancellationToken ct) => Current.GetPublicAsync(kid, ct);
+        public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => Current.SignAsync(kid, data, ct);
+    }
+
+    [Theory]
+    [InlineData(true)] // the periodic check runs between the swap and the next entry
+    [InlineData(false)] // no check: the signature itself is refused
+    public async Task KeyReplacedBehindTheKidWhileRunning_IsReported_AndSignsNothing(bool checkFirst)
+    {
+        await using var a = Host();
+        using var one = SecretEvidenceKeyMaterial.FromBase64(_master);
+        using var two = SecretEvidenceKeyMaterial.FromBase64(OtherMaster());
+        var material = new SwappableMaterial(one);
+        var store = Store(a, material);
+        var (service, logs) = Check(store);
+        var conv = Guid.NewGuid();
+        async Task AppendOneAsync() { await using var db = NewContext(); await new EvidenceLog(db, store).AppendAsync(conv, "message", new JsonObject()); }
+        await AppendOneAsync();
+        await service.CheckAsync(default);
+        Assert.Empty(logs.Entries);
+
+        material.Current = two;
+        if (checkFirst)
+        {
+            await service.CheckAsync(default);
+            Assert.Equal(LogLevel.Critical, Assert.Single(logs.Entries).Level);
+        }
+        await Assert.ThrowsAsync<EvidenceKeyMismatchException>(AppendOneAsync);
+        Assert.True(await EvidenceKeyGuard.IsMismatchedAsync(store, default)); // payments
+
+        material.Current = one;
+        await AppendOneAsync();
+        await using var read = NewContext();
+        var log = new EvidenceLog(read, store);
+        Assert.Equal(2, (await log.GetChainAsync(conv)).Count);
+        Assert.True((await log.VerifyAsync(conv)).Valid);
+    }
+
+    [Fact]
+    public async Task NoActiveKey_AndNoneThatCanBeActivated_StaysUnavailable_UntilAnUnusedIdIsAdded()
+    {
+        await using var a = Host(extra: new() { ["Evidence:RotationDays"] = "0" });
+        var kms = DispatchProxy.Create<IAmazonKeyManagementService, EvidenceKeyMaterialTests.KmsStub>();
+        var stub = (EvidenceKeyMaterialTests.KmsStub)(object)kms;
+        using var first = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var second = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        stub.Keys["alias/x"] = first;
+        var store = Store(a, new KmsEvidenceKeyMaterial(kms, ["alias/x"]));
+        var status = new EvidenceKeyStatus();
+        var (service, logs) = Check(store, status);
+        Assert.True(await service.CheckAsync(default)); // first start on an empty database
+        Assert.Empty(logs.Entries);
+        await store.GetActiveKidAsync(default);
+
+        stub.Keys["alias/x"] = second;
+        await service.CheckAsync(default);
+        await using (var db = NewContext())
+            await db.Database.ExecuteSqlRawAsync("""UPDATE "EvidenceSigningKeys" SET "IsActive" = false, "RetiredAt" = now() WHERE "IsActive" """);
+        await service.CheckAsync(default);
+        Assert.True(status.Mismatched);
+        Assert.True(await EvidenceKeyGuard.IsMismatchedAsync(store, default));
+        Assert.All(logs.Entries, e => Assert.Equal(LogLevel.Critical, e.Level));
+        Assert.Contains("never used", logs.Entries[^1].Message);
+
+        stub.Keys["alias/y"] = second;
+        var next = Store(a, new KmsEvidenceKeyMaterial(kms, ["alias/x", "alias/y"]));
+        await next.EnsureActiveKeyMatchesAsync(default);
+        Assert.Equal(KmsEvidenceKeyMaterial.KidFor("alias/y"), await next.GetActiveKidAsync(default));
     }
 
     [Fact]

@@ -65,7 +65,7 @@ public static class AgentModeEndpoints
     /// <summary>
     /// PUT /session/agent. Set only by the user (never a model tool). The global CSRF guard requires the custom header,
     /// a registered Origin and a client key. Anonymous sessions get 403. A change that only restricts the agent always takes effect,
-    /// also when its evidence entry cannot be written; any other change is refused with 503 then.
+    /// also when its evidence entry cannot be written; any other change is refused with 503 then, and with 409 when the settings changed meanwhile.
     /// </summary>
     public static IEndpointRouteBuilder MapAgentMode(this IEndpointRouteBuilder app)
     {
@@ -109,18 +109,29 @@ public static class AgentModeEndpoints
                 }
                 else
                 {
-                    // Anything that lets the agent do more needs its evidence entry: both are stored, or neither.
-                    await using var tx = await db.Database.BeginTransactionAsync(ctx.RequestAborted);
-                    var n = await row.ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentMode, newMode).SetProperty(s => s.Paused, newPaused), ctx.RequestAborted);
-                    if (n != 1) return Results.Unauthorized();
-                    try { await RecordAsync(ctx, session, newMode, newPaused, ctx.RequestAborted); }
-                    catch (Exception ex) when (!ctx.RequestAborted.IsCancellationRequested)
+                    // Anything that lets the agent do more needs its evidence entry: both are stored, or neither. The entry comes first, so that
+                    // the session row is not locked while a slow key service signs: a pause or a logout never waits for this request.
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                    limit.CancelAfter(EvidenceTimeout);
+                    int changed;
+                    await using (var tx = await db.Database.BeginTransactionAsync(ctx.RequestAborted))
                     {
-                        log.LogError("The agent keeps its restrictions, because the evidence entry of the change could not be written: {ErrorType}", ex.GetType().Name);
-                        return Results.Problem("This change cannot be recorded right now, so Biatec AI keeps its current restrictions. Please try again later.",
-                            statusCode: StatusCodes.Status503ServiceUnavailable);
+                        try { await RecordAsync(ctx, session, newMode, newPaused, limit.Token); }
+                        catch (Exception ex) when (!ctx.RequestAborted.IsCancellationRequested)
+                        {
+                            log.LogError("The agent keeps its restrictions, because the evidence entry of the change could not be written: {ErrorType}", ex.GetType().Name);
+                            return Results.Problem("This change cannot be recorded right now, so Biatec AI keeps its current restrictions. Please try again later.",
+                                statusCode: StatusCodes.Status503ServiceUnavailable);
+                        }
+                        // Only from the state this request has read: a pause made meanwhile is never overwritten.
+                        changed = await row.Where(s => s.AgentMode == session.AgentMode && s.Paused == session.Paused)
+                            .ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentMode, newMode).SetProperty(s => s.Paused, newPaused), ctx.RequestAborted);
+                        if (changed == 1) await tx.CommitAsync(ctx.RequestAborted);
                     }
-                    await tx.CommitAsync(ctx.RequestAborted);
+                    if (changed != 1) // rolled back, with its evidence entry
+                        return await row.AsNoTracking().AnyAsync(ctx.RequestAborted)
+                            ? Results.Json(new { error = "agent_changed", message = "The permissions were changed meanwhile, so this change was not made. Please check them and try again." }, statusCode: StatusCodes.Status409Conflict)
+                            : Results.Unauthorized();
                 }
             }
             return Results.Ok(new AgentSettings { AgentMode = AgentModePolicy.ToWire(newMode), Paused = newPaused });

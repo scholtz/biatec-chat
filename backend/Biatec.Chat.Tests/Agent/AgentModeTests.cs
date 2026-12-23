@@ -69,7 +69,14 @@ public sealed class AgentModeTests : IAsyncLifetime
         private readonly DevEvidenceKeyStore _inner = new();
         public Exception? Error { get; set; }
         public Task<string> GetActiveKidAsync(CancellationToken ct) => _inner.GetActiveKidAsync(ct);
-        public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => Error is null ? _inner.SignAsync(kid, data, ct) : Task.FromException<byte[]>(Error);
+        /// <summary>While set, signing hangs until it completes or the caller gives up.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct)
+        {
+            if (Gate is { } gate) { Entered.TrySetResult(); await gate.Task.WaitAsync(ct); }
+            return Error is null ? await _inner.SignAsync(kid, data, ct) : throw Error;
+        }
         public Task<IReadOnlyList<EvidencePublicKey>> GetPublicKeysAsync(CancellationToken ct) => _inner.GetPublicKeysAsync(ct);
         public Task<string> RotateAsync(CancellationToken ct) => _inner.RotateAsync(ct);
         public Task EnsureActiveKeyMatchesAsync(CancellationToken ct) => Error is null ? Task.CompletedTask : Task.FromException(Error);
@@ -334,6 +341,7 @@ public sealed class AgentModeTests : IAsyncLifetime
             await using var db = NewContext();
             await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "EvidenceEntries" RENAME TO "Gone" """);
         }
+        else if (how == "hang") _keys.Gate = new();
         else _keys.Error = how == "mismatch" ? new EvidenceKeyMismatchException("ev-1", "test") : new TaskCanceledException();
     }
 
@@ -375,11 +383,79 @@ public sealed class AgentModeTests : IAsyncLifetime
         Assert.Equal(oldPaused, s.GetProperty("paused").GetBoolean());
     }
 
+    private async Task<ChatSession?> StoredAsync(Guid id)
+    {
+        await using var db = NewContext();
+        return await db.ChatSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id);
+    }
+
+    private static HttpRequestMessage AsNavigation(HttpRequestMessage r)
+    {
+        r.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", "navigate");
+        r.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "document");
+        return r;
+    }
+
+    [Fact]
+    public async Task APauseDuringALooseningThatHangs_IsStoredAtOnce_AndTheLooseningNeverOverwritesIt()
+    {
+        var (cookie, id) = await NewSessionAsync(true);
+        await PutAgentAsync(cookie, "analyze", false);
+        _keys.Gate = new();
+        var loosening = PutAgentAsync(cookie, "prepare", false);
+        await _keys.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var pause = PutAgentAsync(cookie, "analyze", true);
+        for (var i = 0; i < 40 && (await StoredAsync(id))!.Paused == false; i++) await Task.Delay(100);
+        Assert.True((await StoredAsync(id))!.Paused); // while the loosening still hangs
+        Assert.False(loosening.IsCompleted);
+
+        _keys.Gate.SetResult(); // now the loosening could go on
+        Assert.Equal(HttpStatusCode.Conflict, (await loosening).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await pause).StatusCode);
+        var s = (await StoredAsync(id))!;
+        Assert.Equal((AgentMode.Analyze, true), (s.AgentMode, s.Paused));
+        // The refused change left no entry: the two that took effect are the only ones.
+        await using var db = NewContext();
+        Assert.Equal(2, await db.EvidenceEntries.CountAsync(e => e.ConversationId == s.ConversationId && e.Kind == "agent_mode_changed"));
+    }
+
+    [Fact]
+    public async Task ALogoutDuringALooseningThatHangs_DoesNotWaitForIt()
+    {
+        var (cookie, id) = await NewSessionAsync(true);
+        await PutAgentAsync(cookie, "analyze", false);
+        _keys.Gate = new();
+        var loosening = PutAgentAsync(cookie, "prepare", false);
+        await _keys.Entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.True((int)(await SendAsync(AsNavigation(Req(HttpMethod.Get, "/auth/logout", cookie))).WaitAsync(TimeSpan.FromSeconds(5))).StatusCode < 400);
+        Assert.Null(await StoredAsync(id));
+        Assert.False(loosening.IsCompleted);
+        _keys.Gate.SetResult();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await loosening).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("analyze", false, "prepare", false, HttpStatusCode.ServiceUnavailable)]
+    [InlineData("prepare", false, "prepare", true, HttpStatusCode.OK)]
+    public async Task WhenSigningNeverAnswers_ALooseningEndsWith503_AndARestrictionTakesEffect(string oldMode, bool oldPaused, string mode, bool paused, HttpStatusCode expected)
+    {
+        var (cookie, id) = await NewSessionAsync(true);
+        await PutAgentAsync(cookie, oldMode, oldPaused);
+        _keys.Gate = new();
+        Assert.Equal(expected, (await PutAgentAsync(cookie, mode, paused).WaitAsync(TimeSpan.FromSeconds(25))).StatusCode);
+        var s = (await StoredAsync(id))!;
+        var want = expected == HttpStatusCode.OK ? (mode, paused) : (oldMode, oldPaused);
+        Assert.Equal(want, (s.AgentMode == AgentMode.Analyze ? "analyze" : "prepare", s.Paused));
+    }
+
     // "Revoke all access" in the widget: cancel every open preview, then sign out.
     [Theory]
     [InlineData("mismatch")]
     [InlineData("kms")]
     [InlineData("database")]
+    [InlineData("hang")]
     public async Task RevokingAllAccess_Works_WhenEvidenceCannotBeWritten(string how)
     {
         var (cookie, id) = await NewSessionAsync(true);
@@ -393,11 +469,8 @@ public sealed class AgentModeTests : IAsyncLifetime
         }
         await BreakEvidenceAsync(how);
 
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(Req(HttpMethod.Post, $"/chat/previews/{preview.Id}/cancel", cookie, body: new { groupHash = hash }))).StatusCode);
-        var logout = Req(HttpMethod.Get, "/auth/logout", cookie);
-        logout.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", "navigate");
-        logout.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "document");
-        Assert.True((int)(await SendAsync(logout)).StatusCode < 400);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(Req(HttpMethod.Post, $"/chat/previews/{preview.Id}/cancel", cookie, body: new { groupHash = hash })).WaitAsync(TimeSpan.FromSeconds(25))).StatusCode);
+        Assert.True((int)(await SendAsync(AsNavigation(Req(HttpMethod.Get, "/auth/logout", cookie)))).StatusCode < 400);
         await using var after = NewContext();
         Assert.Equal(ActionPreviewStatus.Cancelled, (await after.ActionPreviews.SingleAsync(p => p.Id == preview.Id)).Status);
         Assert.False(await after.ChatSessions.AnyAsync(s => s.Id == id));
