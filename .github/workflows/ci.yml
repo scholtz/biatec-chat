@@ -329,6 +329,8 @@ jobs:
         run: |
           kubectl kustomize k8s/stage > /dev/null
           kubectl kustomize k8s/main > /dev/null
+          # No Ingress answers over plain http (BCHAT-043). The full script needs a kind cluster and is run by hand.
+          RENDER_ONLY=1 bash k8s/stage/dex-beta-ingress-test/run.sh
 
   # The deploy identity's Role must cover exactly what the overlays and deploy.yml do and grant nothing wider (BCHAT-020, k8s/rbac).
   # Its own job, so a failed image build does not hide RBAC drift. kubectl and jq are on the runner image; PyYAML is installed if missing.
