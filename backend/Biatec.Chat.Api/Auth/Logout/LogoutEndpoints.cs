@@ -44,35 +44,35 @@ public static class LogoutEndpoints
             var tenant = ctx.GetTenant()!;
             var token = SessionEndpoints.ReadCookie(ctx.Request);
             string? idToken = null;
+            var ct = CancellationToken.None; // a logout that has started is finished, also when the browser goes away (it may have left already)
 
             if (SessionService.WellFormed(token))
             {
                 var id = SessionService.IdFromToken(token!);
-                var exists = await db.ChatSessions.AsNoTracking().AnyAsync(s => s.Id == id && s.TenantId == tenant.Id, ctx.RequestAborted);
-                if (exists)
+                try
                 {
-                    var vaultId = id.ToString("N");
-                    try
+                    if (await db.ChatSessions.AsNoTracking().AnyAsync(s => s.Id == id && s.TenantId == tenant.Id, ct))
                     {
+                        var vaultId = id.ToString("N");
                         TokenVaultEntry? entry = null;
                         // Not even parked: the fallback is to destroy the entry and let the token age out.
-                        try { entry = await vault.EndAsync(vaultId, e => revocation.TryRevokeOrParkAsync(tenant, e.RefreshToken, log, ctx.RequestAborted), ctx.RequestAborted); }
+                        try { entry = await vault.EndAsync(vaultId, e => revocation.TryRevokeOrParkAsync(tenant, e.RefreshToken, log, ct), ct); }
                         catch (CryptographicException)
                         {
                             // Unreadable entry: nothing to revoke or hint with; delete it and let the token age out.
                             log.LogError("A vault entry could not be decrypted at logout; it is deleted without revocation.");
-                            await vault.DeleteAsync(vaultId, ctx.RequestAborted);
+                            await vault.DeleteAsync(vaultId, ct);
                         }
                         idToken = entry?.IdToken;
-                        await db.ChatSessions.Where(s => s.Id == id).ExecuteDeleteAsync(ctx.RequestAborted);
+                        await db.ChatSessions.Where(s => s.Id == id).ExecuteDeleteAsync(ct);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        // Transient vault/database failure: the session stays for the sweeper (which retries revocation
-                        // and deletion), but the browser still forgets the cookie. No hint, so no redirect.
-                        idToken = null;
-                        log.LogError("Logout could not end the session, the sweeper will: {ErrorType}", ex.GetType().Name);
-                    }
+                }
+                catch (Exception ex)
+                {
+                    // Transient vault/database failure or timeout: the session stays for the sweeper (which retries revocation
+                    // and deletion), but the browser still forgets the cookie. No hint, so no redirect.
+                    idToken = null;
+                    log.LogError("Logout could not end the session, the sweeper will: {ErrorType}", ex.GetType().Name);
                 }
             }
 
@@ -88,7 +88,7 @@ public static class LogoutEndpoints
                 var q = $"id_token_hint={Uri.EscapeDataString(idToken)}&client_id={Uri.EscapeDataString(tenant.OidcClientId)}";
                 return Results.Redirect(new UriBuilder(meta.EndSessionEndpoint) { Query = q }.Uri.AbsoluteUri);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
                 log.LogWarning("Could not build the end-session URL: {ErrorType}", ex.GetType().Name);
                 return Results.NoContent();

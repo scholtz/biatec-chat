@@ -113,6 +113,7 @@ public static class SessionEndpoints
             Tier = s.Tier == Core.Data.SessionTier.Anonymous ? ApiTier.Anonymous : ApiTier.Authenticated,
             // Derived strings only (T-083), never token material.
             Email = email,
+            UserKey = s.Tier == Core.Data.SessionTier.Anonymous || string.IsNullOrEmpty(s.OidcSub) ? null : Auth.AuthEndpoints.Hash($"user-key\n{s.TenantId}\n{s.OidcSub}"),
             PrimaryAddress = primaryAddress,
             Scopes = scopes,
             AuthRequestId = popup?.Id.ToString(),

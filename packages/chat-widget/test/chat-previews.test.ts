@@ -5,6 +5,7 @@ import BiatecChatRoot from "../src/components/BiatecChatRoot.vue";
 import { sharedCore, type WidgetServices } from "../src/api/core";
 import { PreviewClient, type ConfirmResult, type PreviewApi } from "../src/components/chat/previews";
 import { resolveOptions } from "../src/options";
+import { SESSION_EXPIRED, TransportError } from "../src/transport";
 
 const base = { backendUrl: "https://chat.biatec.io", clientKey: "k" };
 const authed: SessionState = {
@@ -340,5 +341,84 @@ describe("PreviewClient", () => {
     const gone = await mk({ error: "Expired", message: "Preview expired." }, 410).confirm("p", "h");
     expect(gone.status).toBe("error:Expired");
     expect(gone.message).toBe("Preview expired.");
+  });
+});
+
+describe("another user signs in (BCHAT-065)", () => {
+  const user = (userKey: string, email: string): SessionState => ({ ...authed, userKey, email });
+  const alice = user("key-a", "alice@example.com");
+
+  /** Alice has a card whose confirm asks for a new sign-in, an open Activity sheet and an unsent draft; then `next` is what the session says. */
+  async function signInAgain(next: SessionState | null, confirms: ConfirmResult[] = [result("sign_in_required")]) {
+    let now: SessionState | null = alice;
+    const list = vi.fn(async () => [
+      { conversationId: `conversation-of-${now?.userKey}`, createdAt: "2026-10-19T10:00:00Z", lastMessageAt: "2026-10-19T10:00:00Z", current: true, evidenceEntries: 1 },
+    ]);
+    const { svc, keepalive } = setup([{ type: "text_delta", text: "Balance of ALICEADDRESS" }, card(preview())], confirms, {
+      retention: { list, evidence: vi.fn(), erase: vi.fn() } as unknown as WidgetServices["retention"],
+    });
+    svc.auth.session = vi.fn(async () => now);
+    svc.auth.startLogin = vi.fn(async () => {
+      now = next;
+      return { authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" };
+    });
+    // The first answer comes while the old session is gone and the new cookie is not here yet: not a failure.
+    svc.auth.status = vi.fn(async () => "Complete" as const).mockResolvedValueOnce("Failed" as never);
+    const w = await chat(svc);
+    await w.get("[data-testid=activity-toggle]").trigger("click");
+    await confirmClick(w);
+    await w.get("textarea").setValue("alice's draft");
+    list.mockClear();
+    await w.get(".bc-preview-note button").trigger("click");
+    await vi.waitFor(() => expect(w.find("[data-testid=cancel-sign-in]").exists()).toBe(false));
+    await flushPromises();
+    return { w, list, keepalive };
+  }
+
+  it("shows nothing of the previous user: messages, cards, Activity, conversations, draft", async () => {
+    const { w, list, keepalive } = await signInAgain(user("key-b", "bob@example.com"));
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
+    expect(w.findAll("article.bc-card")).toHaveLength(0);
+    expect(w.findAll("[data-testid=activity-entry]")).toHaveLength(0);
+    expect(w.get<HTMLTextAreaElement>("textarea").element.value).toBe("");
+    expect(w.html()).not.toContain("ALICEADDRESS");
+    expect(w.html()).not.toContain("alice@example.com");
+    expect(w.html()).toContain("bob@example.com");
+    expect(list).toHaveBeenCalled(); // read again for the new user
+    expect(keepalive.release.mock.calls.length).toBeGreaterThanOrEqual(keepalive.hold.mock.calls.length);
+  });
+
+  it("the same user keeps the conversation, the card and the draft", async () => {
+    const { w } = await signInAgain({ ...alice, sessionId: "s-new", email: "alice.new@example.com" });
+    expect(w.findAll(".bc-msg")).toHaveLength(2);
+    expect(w.findAll("article.bc-card")).toHaveLength(1);
+    expect(w.get<HTMLTextAreaElement>("textarea").element.value).toBe("alice's draft");
+  });
+
+  it("clears the conversation when it cannot be read who signed in", async () => {
+    const { w } = await signInAgain(null);
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
+  });
+
+  it("remembers whose transcript is on the screen after that user's session expired", async () => {
+    const { svc } = setup([{ type: "text_delta", text: "Balance of ALICEADDRESS" }], []);
+    let now: SessionState = alice;
+    svc.auth.session = vi.fn(async () => now);
+    const w = await chat(svc);
+    svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      now = { sessionId: "s3", tier: "Anonymous", scopes: [], expiresAt: alice.expiresAt };
+      throw new TransportError("chat failed: 401", 401, SESSION_EXPIRED);
+    });
+    await w.get("textarea").setValue("next");
+    await w.get("[data-testid=send]").trigger("click");
+    await flushPromises();
+    expect(w.html()).toContain("ALICEADDRESS"); // the same person usually signs in again
+    svc.auth.startLogin = vi.fn(async () => {
+      now = user("key-b", "bob@example.com");
+      return { authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" };
+    });
+    await w.get(".bc-signin-card button").trigger("click");
+    await vi.waitFor(() => expect(w.html()).toContain("bob@example.com"));
+    expect(w.html()).not.toContain("ALICEADDRESS");
   });
 });

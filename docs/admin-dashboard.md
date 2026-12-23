@@ -85,14 +85,14 @@ browser ────────────────────────
 browser ──GET /auth/callback──────────────────▶ backend: purpose "admin", again only on Admin:Hosts
 backend ──code + PKCE verifier───────────────▶ Biatec OIDC token endpoint
 backend: validates the ID token (signature, iss, aud, nonce, exp), checks the email against Admin:Admins,
-         DISCARDS every token, stores an admin session in Redis
+         revokes or parks a refresh token, DISCARDS every token, stores an admin session in Redis
         ◀──302 /admin/  + Set-Cookie: __Host-biatec_admin=<opaque>
 ```
 
 - It reuses the tenant's registered OIDC client and redirect URI `/auth/callback`; nothing changes at Biatec OIDC. The
   tenant is the one the host name resolves to (for example `chat.biatec.io`).
 - **The browser never receives an access, refresh or ID token, and the backend keeps none for admins.** The ID token is
-  read once to learn the email and subject, then dropped. The scope has no `sign`, no `offline_access`, so no refresh token is requested; Biatec OIDC has no revocation call in this client, and the access token it issues lapses on its own.
+  read once to learn the email and subject, then dropped. The scope has no `sign`, no `offline_access`, so no refresh token is requested. When Biatec OIDC issues one all the same, it is retired at once, whatever the outcome of the sign-in: revoked, or parked encrypted in `PendingRevocation` like that of any other session ([security notes](security-notes-logout-and-revocation.md)). The access token lapses on its own.
 - The login state is bound to a short-lived `__Host-biatec_admin_login` cookie (login CSRF defence), is single use and
   expires after 10 minutes. An unknown, replayed or foreign state is refused.
 - A failed sign-in redirects to `/admin/?error=<code>` with one of `not_admin`, `email_not_verified` (checked first, so someone who cannot prove an email learns nothing about the list), `login_failed`,

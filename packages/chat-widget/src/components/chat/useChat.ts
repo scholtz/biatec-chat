@@ -158,6 +158,10 @@ export function useChat(svc: ChatServices) {
   let abort: AbortController | null = null;
   /** Bumped by resetConversation, so a reply still finishing from the old conversation is not announced. */
   let generation = 0;
+  /** Bumped by resetConversation, so the view drops what it holds itself (the unsent draft). */
+  const resets = ref(0);
+  /** The user whose conversation is on the screen (`userKey`). It outlives an expired session: the transcript stays, so its owner is remembered. */
+  let shownFor: string | null = null;
 
   /**
    * A live region only speaks when its text changes, so clear it first and set the text on the next tick: two
@@ -175,6 +179,11 @@ export function useChat(svc: ChatServices) {
 
   async function refreshSession(): Promise<void> {
     session.value = await svc.auth.session();
+    const user = session.value?.userKey;
+    if (!user) return;
+    // Another user signed in: nothing of the previous one's conversation stays on the screen. The backend started a new one (BCHAT-065).
+    if (shownFor && shownFor !== user) resetConversation();
+    shownFor = user;
   }
 
   /** Call on first panel open. */
@@ -366,7 +375,8 @@ export function useChat(svc: ChatServices) {
   }
   function syncKeepalive(e: PreviewEntry): void {
     const reason = `preview:${e.preview.previewId}`;
-    if (isPending(e)) {
+    // A card of a conversation that was reset meanwhile holds nothing.
+    if (isPending(e) && findPreview(e.preview.previewId)) {
       if (!held.has(reason)) {
         held.add(reason);
         svc.keepalive?.hold(reason);
@@ -407,6 +417,7 @@ export function useChat(svc: ChatServices) {
     const entry = findPreview(previewId);
     if (!entry || entry.submitting || !svc.previews) return;
     const hash = decisionHash(entry.preview);
+    const gen = generation;
     entry.submitting = true;
     entry.note = "";
     entry.needsSignIn = false;
@@ -416,6 +427,7 @@ export function useChat(svc: ChatServices) {
       let r;
       try {
         r = await svc.previews.confirm(previewId, hash);
+        if (gen !== generation) return; // the conversation was reset meanwhile: the answer is not for what is shown now
       } catch {
         entry.note = t("chat.previewConfirmFailed");
         return;
@@ -1033,6 +1045,7 @@ export function useChat(svc: ChatServices) {
 
     const pollMs = svc.pollMs ?? 1000;
     const deadline = Date.now() + (svc.timeoutMs ?? 5 * 60_000);
+    let failures = 0;
     while (!disposed && Date.now() < deadline && !mine.cancelled) {
       await sleep(pollMs);
       if (mine.cancelled) break;
@@ -1044,11 +1057,15 @@ export function useChat(svc: ChatServices) {
           /* ignore */
         }
         await refreshSession();
+        // Who signed in could not be read: it may be another user, so the previous one's conversation goes.
+        if (!opts.scope && !session.value && shownFor) resetConversation();
         phase.value = "idle";
         announceSignedIn();
         return true;
       }
-      if (status === "Failed") return fail();
+      // Asked twice: while the sign-in completes the old session is gone and the cookie of the new one not here yet, which reads as a failure.
+      if (status !== "Failed") failures = 0;
+      else if (++failures > 1) return fail();
     }
     if (mine.cancelled) return finishCancelled();
     return fail();
@@ -1113,11 +1130,13 @@ export function useChat(svc: ChatServices) {
 
   /**
    * Drop everything shown for the current conversation: the transcript, a reply still streaming, the keepalive holds
-   * of its previews, the live-region text, and (through onReset) the Activity derived from it. Sign-out and erasure
-   * use it; the backend has already moved the session on.
+   * of its previews, the live-region text, and (through onReset) the Activity derived from it. Sign-out, erasure
+   * and the sign-in of another user use it; the backend has already moved the session on.
    */
   function resetConversation(): void {
     generation++;
+    resets.value++;
+    shownFor = null;
     abort?.abort();
     abort = null;
     messages.splice(0, messages.length);
@@ -1136,5 +1155,5 @@ export function useChat(svc: ChatServices) {
     held.clear();
   });
 
-  return { confirmPreview, authorizePreview, cancelPreview, messages, session, tier, busy, phase, announcement, start, send, signIn, cancelSignIn, signOut, refreshSession, resetConversation };
+  return { confirmPreview, authorizePreview, cancelPreview, messages, session, tier, busy, phase, announcement, resets, start, send, signIn, cancelSignIn, signOut, refreshSession, resetConversation };
 }

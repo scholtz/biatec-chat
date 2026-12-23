@@ -223,10 +223,16 @@ public class VaultTests
     }
 
     [RedisFact]
-    public async Task Vault_refresh_failure_does_not_leak_tokens_and_fails_waiters_fast()
+    public Task Vault_refresh_failure_does_not_leak_tokens_and_fails_waiters_fast() => RefreshFailsAsync(new HttpRequestException("boom"));
+
+    /// <summary>An HTTP timeout is a cancellation nobody asked for: the refresh failed, so a confirm answers "sign-in unavailable".</summary>
+    [RedisFact]
+    public Task Vault_refresh_timeout_is_a_failed_refresh_not_a_cancellation() => RefreshFailsAsync(new TaskCanceledException("timed out"));
+
+    private static async Task RefreshFailsAsync(Exception failure)
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
-        var vault = NewVault(mux, new ThrowingRefresher());
+        var vault = NewVault(mux, new ThrowingRefresher(failure));
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Entry(DateTimeOffset.UtcNow.AddHours(8), DateTimeOffset.UtcNow.AddSeconds(-1)));
         try
@@ -238,10 +244,10 @@ public class VaultTests
         finally { await vault.DeleteAsync(sid); await mux.GetDatabase().KeyDeleteAsync("biatec:vault:refreshfail:" + sid); }
     }
 
-    private sealed class ThrowingRefresher : ITokenRefresher
+    private sealed class ThrowingRefresher(Exception ex) : ITokenRefresher
     {
         public Task<TokenRefreshResult> RefreshAsync(string sessionId, string refreshToken, CancellationToken ct) =>
-            throw new HttpRequestException("boom");
+            throw ex;
     }
 
     [KmsFact]

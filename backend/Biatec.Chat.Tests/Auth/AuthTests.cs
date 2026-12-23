@@ -414,4 +414,172 @@ public sealed class AuthTests : IAsyncLifetime
         Assert.Equal(MockOidc.Resource, req["resource"]);
         await Assert.ThrowsAsync<OidcException>(() => refresher.RefreshAsync(Guid.NewGuid().ToString("N"), "x", CancellationToken.None));
     }
+
+    private async Task<(string Cookie, Guid PopupId)> SignInAsync(string cookie, string sub)
+    {
+        _oidc.Sub = sub;
+        var (popup, login) = await StartPopupAsync(cookie);
+        var cb = await SendAsync(HttpMethod.Get, await LoginToOidcAsync(cookie, login), cookie);
+        Assert.Equal(HttpStatusCode.OK, cb.StatusCode);
+        return (TokenOf(SetCookie(cb)!), popup);
+    }
+
+    private async Task<ChatSession> SessionOfAsync(string cookie)
+    {
+        await using var db = NewContext();
+        var id = SessionService.IdFromToken(cookie);
+        return await db.ChatSessions.AsNoTracking().SingleAsync(s => s.Id == id);
+    }
+
+    private async Task<Guid> SeedPreviewAsync(Guid conversation, ActionPreviewStatus preview, StepStatus step, Core.Data.ConsentStatus? consent = null)
+    {
+        await using var db = NewContext();
+        var p = new ActionPreview { Id = Guid.NewGuid(), ConversationId = conversation, Capability = "wallet.transfer", CanonicalJson = "{}", Status = preview, ExpiresAt = _time.Now.AddMinutes(20) };
+        var s = new ActionStep { Id = Guid.NewGuid(), PreviewId = p.Id, Kind = ActionStepKind.Sign, SubjectHash = new string('a', 64), Network = "testnet", ExpiresAt = p.ExpiresAt, Status = step };
+        db.AddRange(p, s);
+        if (consent is { } c)
+            db.Add(new ConsentRequest { Id = Guid.NewGuid(), StepId = s.Id, SubjectHash = s.SubjectHash, AuthReqId = "r-" + s.Id, ExpiresAt = _time.Now.AddMinutes(5), Status = c });
+        await db.SaveChangesAsync();
+        return p.Id;
+    }
+
+    private async Task<string[]> ConversationIdsAsync(string cookie) =>
+        (await (await SendAsync(HttpMethod.Get, "/session/conversations", cookie)).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("conversations").EnumerateArray().Select(c => c.GetProperty("conversationId").GetString()!).ToArray();
+
+    private async Task<string?> UserKeyAsync(string cookie) =>
+        (await (await SendAsync(HttpMethod.Get, "/session", cookie)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("userKey").GetString();
+
+    [Fact]
+    public async Task SignIn_OfAnotherUser_StartsANewConversation_AndTheOldOneStaysWithItsOwner()
+    {
+        var (a, _) = await SignInAsync(await NewSessionAsync(), "sub-a");
+        var old = await SessionOfAsync(a);
+        var keyA = await UserKeyAsync(a);
+
+        var (b, popup) = await SignInAsync(a, "sub-b"); // the same e-mail: only the subject tells them apart
+
+        var now = await SessionOfAsync(b);
+        Assert.Equal("sub-b", now.OidcSub);
+        Assert.Equal(Core.Data.SessionTier.Authenticated, now.Tier);
+        Assert.NotEqual(old.ConversationId, now.ConversationId);
+        await using (var db = NewContext())
+        {
+            var first = await db.Conversations.SingleAsync(c => c.Id == old.ConversationId);
+            Assert.Equal("sub-a", first.OidcSub);
+            Assert.NotNull(first.EndedAt);
+            Assert.Equal("sub-b", (await db.Conversations.SingleAsync(c => c.Id == now.ConversationId)).OidcSub);
+            Assert.False(await db.ChatSessions.AnyAsync(s => s.Id == old.Id));
+
+            // Each conversation has its own evidence: nothing of the second sign-in is in the first chain, and the second starts by itself.
+            Assert.Equal(["session_started", "tier_changed"], await db.EvidenceEntries.Where(e => e.ConversationId == old.ConversationId).OrderBy(e => e.Seq).Select(e => e.Kind).ToListAsync());
+            var second = await db.EvidenceEntries.AsNoTracking().Where(e => e.ConversationId == now.ConversationId).OrderBy(e => e.Seq).ToListAsync();
+            Assert.Equal(["session_started", "tier_changed"], second.Select(e => e.Kind));
+            Assert.Equal("Anonymous", System.Text.Json.Nodes.JsonNode.Parse(second[1].Payload!)!["from"]!.GetValue<string>());
+            Assert.DoesNotContain(second, e => e.Payload!.Contains("sub-a") || e.Payload!.Contains(old.ConversationId.ToString()));
+        }
+        // The widget polls the popup with the new cookie, and sees that this is another user.
+        var poll = await SendAsync(HttpMethod.Get, $"/auth/popup/{popup}", b);
+        Assert.Equal("complete", (await poll.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString(), ignoreCase: true);
+        var keyB = await UserKeyAsync(b);
+        Assert.False(string.IsNullOrEmpty(keyA));
+        Assert.NotEqual(keyA, keyB);
+        Assert.DoesNotContain("sub-", keyA + keyB);
+
+        // Rights follow: the second user neither lists nor erases the first one's chat, the first one still does.
+        Assert.Equal([now.ConversationId.ToString()], await ConversationIdsAsync(b));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/session/erase", b)).StatusCode);
+        var (a2, _) = await SignInAsync(b, "sub-a");
+        Assert.Equal(keyA, await UserKeyAsync(a2));
+        Assert.Contains(old.ConversationId.ToString(), await ConversationIdsAsync(a2));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, "/session/erase", a2)).StatusCode);
+        await using var after = NewContext();
+        Assert.NotNull((await after.Conversations.SingleAsync(c => c.Id == old.ConversationId)).ErasedAt);
+    }
+
+    [Fact]
+    public async Task SignIn_OfAnotherUser_CancelsOpenPreviews_ButNotOneThatMayStillBeSignedOrLand()
+    {
+        var (a, _) = await SignInAsync(await NewSessionAsync(), "sub-a");
+        var conv = (await SessionOfAsync(a)).ConversationId;
+        var proposed = await SeedPreviewAsync(conv, ActionPreviewStatus.Proposed, StepStatus.Pending);
+        var phone = await SeedPreviewAsync(conv, ActionPreviewStatus.Confirmed, StepStatus.AwaitingConsent, Core.Data.ConsentStatus.Pending);
+        var kept = new Dictionary<Guid, (ActionPreviewStatus, StepStatus)>();
+        foreach (var (p, s, c) in new (ActionPreviewStatus, StepStatus, Core.Data.ConsentStatus?)[]
+        {
+            (ActionPreviewStatus.Confirmed, StepStatus.Pending, null), // the signing call is running
+            (ActionPreviewStatus.Confirmed, StepStatus.AwaitingConsent, Core.Data.ConsentStatus.Approved), // the approval is being redeemed
+            (ActionPreviewStatus.Confirmed, StepStatus.Signed, Core.Data.ConsentStatus.Approved),
+            (ActionPreviewStatus.InProgress, StepStatus.Submitted, null), // may still land
+            (ActionPreviewStatus.Completed, StepStatus.Confirmed, null),
+        })
+            kept[await SeedPreviewAsync(conv, p, s, c)] = (p, s);
+
+        var (b, _) = await SignInAsync(a, "sub-b");
+
+        await using var db = NewContext();
+        foreach (var id in new[] { proposed, phone })
+        {
+            Assert.Equal(ActionPreviewStatus.Cancelled, (await db.ActionPreviews.SingleAsync(p => p.Id == id)).Status);
+            Assert.Equal(StepStatus.Cancelled, (await db.ActionSteps.SingleAsync(s => s.PreviewId == id)).Status);
+        }
+        Assert.DoesNotContain(await db.ConsentRequests.ToListAsync(), c => c.Status == Core.Data.ConsentStatus.Pending);
+        foreach (var (id, (p, s)) in kept)
+        {
+            Assert.Equal(p, (await db.ActionPreviews.SingleAsync(x => x.Id == id)).Status);
+            Assert.Equal(s, (await db.ActionSteps.SingleAsync(x => x.PreviewId == id)).Status);
+        }
+        var cancelled = await db.EvidenceEntries.AsNoTracking().Where(e => e.Kind == "preview_cancelled").ToListAsync();
+        Assert.Equal(2, cancelled.Count);
+        Assert.All(cancelled, e => Assert.Equal(conv, e.ConversationId));
+        Assert.All(cancelled, e => Assert.Equal("account_switched", System.Text.Json.Nodes.JsonNode.Parse(e.Payload!)!["reason"]!.GetValue<string>()));
+        // The second user cannot act on any of them.
+        foreach (var id in kept.Keys.Append(proposed))
+        {
+            var r = await SendAsync(HttpMethod.Post, $"/chat/previews/{id}/cancel", b, m => m.Content = JsonContent.Create(new { groupHash = new string('a', 64) }));
+            Assert.False(r.IsSuccessStatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task SignIn_OfAGuest_AndOfTheSameUserAgain_KeepTheConversationAndItsPreviews()
+    {
+        var guest = await NewSessionAsync();
+        var conv = (await SessionOfAsync(guest)).ConversationId;
+        var (a, _) = await SignInAsync(guest, "sub-a");
+        Assert.Equal(conv, (await SessionOfAsync(a)).ConversationId);
+        var preview = await SeedPreviewAsync(conv, ActionPreviewStatus.Proposed, StepStatus.Pending);
+
+        _oidc.Email = "renamed@example.test"; // an e-mail can change; the subject is the user
+        var (again, _) = await SignInAsync(a, "sub-a");
+
+        var s = await SessionOfAsync(again);
+        Assert.Equal(conv, s.ConversationId);
+        Assert.Equal("sub-a", s.OidcSub);
+        await using var db = NewContext();
+        Assert.Equal(1, await db.Conversations.CountAsync());
+        Assert.Null((await db.Conversations.SingleAsync()).EndedAt);
+        Assert.Equal(ActionPreviewStatus.Proposed, (await db.ActionPreviews.SingleAsync(p => p.Id == preview)).Status);
+    }
+
+    [Theory]
+    [InlineData("/token")]
+    [InlineData("/.well-known/openid-configuration")]
+    [InlineData("/.well-known/jwks.json")]
+    public async Task AnHttpTimeoutAtTheProvider_IsAnOidcFailure_NotTheCallersCancellation(string path)
+    {
+        _oidc.TimesOut = path;
+        var client = _factory.Services.GetRequiredService<IOidcClient>();
+        var tenant = TenantSeed.BiatecChat();
+        if (path.EndsWith("jwks.json"))
+        {
+            await Assert.ThrowsAsync<OidcException>(() => _factory.Services.GetRequiredService<IOidcMetadataProvider>().GetSigningKeysAsync(false, CancellationToken.None));
+            return;
+        }
+        await Assert.ThrowsAsync<OidcException>(() => client.RefreshAsync(tenant, "r", CancellationToken.None));
+        await Assert.ThrowsAsync<OidcException>(() => client.ExchangeCodeAsync(tenant, "c", "v", CancellationToken.None));
+        using var gone = new CancellationTokenSource();
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.RefreshAsync(tenant, "r", gone.Token));
+    }
 }

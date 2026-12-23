@@ -8,6 +8,7 @@ using Biatec.Chat.Api.Vault;
 using Biatec.Chat.Core.Data;
 using Biatec.Chat.Tests.Auth;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -293,5 +294,56 @@ public sealed class LogoutTests : IAsyncLifetime
         var parked = Assert.Single(await db.PendingRevocations.ToListAsync());
         Assert.Equal("biatec-chat", parked.TenantId);
         Assert.DoesNotContain("REFRESH-ROTATED", System.Text.Encoding.UTF8.GetString(parked.EncryptedRefreshToken));
+    }
+
+    [Fact]
+    public async Task Sweeper_Logout_DatabaseDown_ClearsTheCookie_AndLeavesTheVaultEntryForTheSweeper()
+    {
+        var cookie = await NewSessionAsync();
+        Vault(cookie);
+        await AdminAsync($"DROP DATABASE \"{_dbName}\" WITH (FORCE)"); // this test's own database
+
+        var res = await GetAsync("/auth/logout", cookie);
+
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        AssertCookieCleared(res);
+        Assert.NotEmpty(_vault.Items); // its refresh token was not revoked, so it is not dropped either
+    }
+
+    /// <summary>The browser goes away while the refresh token is being revoked.</summary>
+    private sealed class AbortingRevocation(IHttpContextAccessor http) : IRevocationService
+    {
+        public bool IsConfigured => false;
+        public async Task RevokeOrParkAsync(Tenant tenant, string refreshToken, CancellationToken ct)
+        {
+            http.HttpContext!.Abort();
+            await Task.Delay(50, ct);
+        }
+        public Task<int> RetryPendingAsync(CancellationToken ct) => Task.FromResult(0);
+    }
+
+    [Fact]
+    public async Task Sweeper_Logout_AbortedByTheBrowser_StillEndsTheSession()
+    {
+        _factory.Dispose();
+        BuildFactory(s => { s.AddHttpContextAccessor(); s.RemoveAll<IRevocationService>(); s.AddScoped<IRevocationService, AbortingRevocation>(); });
+        var cookie = await NewSessionAsync();
+        Vault(cookie);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => GetAsync("/auth/logout", cookie));
+
+        await using var db = NewContext();
+        for (var i = 0; i < 100 && await db.ChatSessions.AnyAsync(); i++) await Task.Delay(50);
+        Assert.False(await db.ChatSessions.AnyAsync());
+        Assert.Empty(_vault.Items);
+    }
+
+    [Fact]
+    public async Task Sweeper_Logout_EndSessionDiscoveryTimesOut_StillClearsTheCookie()
+    {
+        _oidc.TimesOut = "/.well-known/openid-configuration";
+        var (_, res) = await LogoutAsync();
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        AssertCookieCleared(res);
     }
 }

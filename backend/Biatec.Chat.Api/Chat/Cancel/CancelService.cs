@@ -31,7 +31,31 @@ public sealed class CancelService(ChatDbContext db, TimeProvider clock, ILogger<
 {
     public const string EvidenceKind = "preview_cancelled";
 
-    public async Task<CancelResult> CancelAsync(ChatSession session, Guid previewId, string groupHash, CancellationToken ct)
+    /// <summary>
+    /// Another user signed in over this session (BCHAT-065): its open previews are cancelled by the same rules as the user's own Cancel, so an
+    /// action that is being signed, was approved on the phone or was submitted is left to its real outcome. Best effort: no session reaches
+    /// the conversation any more, so a preview that could not be cancelled can't be confirmed either; it only runs into its expiry.
+    /// </summary>
+    public async Task CancelOpenAsync(ChatSession replaced, string reason, CancellationToken ct)
+    {
+        try
+        {
+            var open = await db.ActionSteps.AsNoTracking()
+                .Where(s => (s.Status == StepStatus.Pending || s.Status == StepStatus.AwaitingConsent) && db.ActionPreviews.Any(p => p.Id == s.PreviewId
+                    && p.ConversationId == replaced.ConversationId
+                    && (p.Status == ActionPreviewStatus.Proposed || p.Status == ActionPreviewStatus.Confirmed || p.Status == ActionPreviewStatus.InProgress)))
+                .Select(s => new { s.PreviewId, s.Seq, s.SubjectHash }).ToListAsync(ct);
+            foreach (var step in open.GroupBy(s => s.PreviewId).Select(g => g.MinBy(s => s.Seq)!))
+                await CancelAsync(replaced, step.PreviewId, step.SubjectHash, ct, reason);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.LogError("Could not cancel the open previews of a replaced session: {ErrorType}", ex.GetType().Name);
+        }
+    }
+
+    /// <param name="reason">Why, when it was not the user's own Cancel; recorded in evidence.</param>
+    public async Task<CancelResult> CancelAsync(ChatSession session, Guid previewId, string groupHash, CancellationToken ct, string? reason = null)
     {
         var preview = await db.ActionPreviews.AsNoTracking().FirstOrDefaultAsync(p => p.Id == previewId, ct);
         if (preview is null) return new CancelResult(CancelOutcome.NotFound, "Preview not found.");
@@ -92,12 +116,14 @@ public sealed class CancelService(ChatDbContext db, TimeProvider clock, ILogger<
         {
             try
             {
-                await recorder.RecordAsync(session.ConversationId, EvidenceKind, new JsonObject
+                var payload = new JsonObject
                 {
                     ["previewId"] = previewId.ToString(), ["capability"] = preview.Capability,
                     ["stepIds"] = new JsonArray(openIds.Select(i => (JsonNode?)JsonValue.Create(i.ToString())).ToArray()),
                     ["groupHash"] = wanted, ["consentCancelled"] = consents > 0,
-                }, ct);
+                };
+                if (reason is not null) payload["reason"] = reason;
+                await recorder.RecordAsync(session.ConversationId, EvidenceKind, payload, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
