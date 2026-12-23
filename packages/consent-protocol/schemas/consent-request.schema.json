@@ -44,7 +44,7 @@
     "entry": { "enum": ["step-up", "direct"] },
     "authorization_details": { "$ref": "authorization-details.schema.json" },
     "client": { "oneOf": [{ "$ref": "#/$defs/clientV1_1" }, { "$ref": "#/$defs/clientV1_0" }] },
-    "binding_message": { "type": "string", "maxLength": 140, "description": "As it will be rendered and signed: the empty string for step-up entry and for a client without a proven domain." },
+    "binding_message": { "type": "string", "maxLength": 140, "description": "As it will be rendered and signed: the empty string for step-up entry and for a client without a proven domain. Any other text obeys the text rules of spec section 15 (relying-party profile)." },
     "requested_expiry": { "type": "integer", "minimum": 1, "maximum": 300 },
     "expiry": { "type": "integer", "minimum": 0, "maximum": 9007199254740991, "description": "Unix time in seconds after which the request is void." },
     "bound_hash": { "type": "string", "minLength": 1, "description": "group_hash or request_hash the consent is bound to; for the relying-party types (protocol 1.2) the details_hash of spec section 3.6." },

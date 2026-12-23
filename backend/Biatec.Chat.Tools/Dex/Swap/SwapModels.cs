@@ -23,7 +23,11 @@ public sealed record SwapRequest(
     ulong FromAssetId,
     ulong ToAssetId,
     string Amount,
-    ulong? PoolAppId = null);
+    ulong? PoolAppId = null)
+{
+    /// <summary>The network name stored on steps and sent to Biatec MCP and Biatec OIDC, for example <c>algorand-testnet</c>.</summary>
+    public string StepNetwork => McpNetworks.Algorand(Network);
+}
 
 public enum SwapRoute { BiatecRouter, BiatecPool }
 

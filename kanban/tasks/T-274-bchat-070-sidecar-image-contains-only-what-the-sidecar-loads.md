@@ -1,13 +1,13 @@
 ---
 id: T-274
 title: "Sidecar image contains only what the sidecar loads (BCHAT-070, BCHAT-044)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
 area: ["builders/sidecar/**", "docs/security-notes-dependencies.md"]
-parallel: yes
-conflicts_with: []
+parallel: no
+conflicts_with: [T-277]
 issue: "#458"
 branch: "task/T-274"
 owner: "worker-T-274"
@@ -38,8 +38,7 @@ The findings above can be retested as fixed.
 
 ## Parallel work
 
-Parallel work possible: **yes**. No other unfinished task that could run at the same time changes the same
-files.
+Parallel work possible: **no**. Do not run it at the same time as T-277: both change `docs/cicd.md` and `ci.yml`.
 
 ## Acceptance criteria
 
@@ -58,8 +57,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 17:11 · approve · PR #492 merged into main @ 6bc5871 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:22 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 16:48 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 17:11 · user · review → done · PR #492 merged into main @ 6bc5871 (synced by kanban-sync)

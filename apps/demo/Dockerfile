@@ -7,7 +7,7 @@ ARG CLIENT_KEY=biatec-demo
 RUN [ -n "$BACKEND_URL" ] || { echo "BACKEND_URL build argument is required, e.g. https://stage.chat.biatec.io" >&2; exit 1; }
 RUN corepack enable
 WORKDIR /repo
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
 COPY packages/chat-protocol/package.json packages/chat-protocol/
 COPY packages/chat-widget/package.json packages/chat-widget/
 COPY apps/demo/package.json apps/demo/

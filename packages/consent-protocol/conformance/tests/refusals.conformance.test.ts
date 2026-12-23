@@ -2,11 +2,12 @@
 // each refusal the chat backend has to map to something the user can read, reserve-then-spend, the user's own threshold and the
 // settings endpoint. The defaults are the mock's seed users (see the README for the variables that point the suite at another server).
 import { describe, it, expect, inject } from "vitest";
-import { account, buildGroup, config, elevate, http, needs, schemaProblems, signCall, transfer } from "../src/kit.ts";
+import { account, basicAuth, buildGroup, config, elevate, http, loadJson, needs, schemaProblems, sender, signCall, transfer } from "../src/kit.ts";
 import type { Need } from "../src/needs.ts";
 
 const base = inject("baseUrl");
 const bearer = (t: string) => "Bearer " + t;
+const groupRules = loadJson("vectors", "group-rules.json") as { max_group_fee_microalgo: number };
 // What the flow of a case needs: the user's token, the enrolled device key and the mock's device lookup (the authenticator is played by the kit).
 const approving: Need[] = ["userToken", "deviceKey", "mockHelpers"];
 const decimal = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
@@ -29,12 +30,42 @@ describe("the group is decoded and its id recomputed", () => {
     ["a rekey", { rekeyTo: account("attacker") }],
     ["an asset transfer with a close-to address", { closeTo: account("attacker") }],
     ["an asset transfer with a clawback address", { clawbackFrom: account("attacker") }],
+    ["a transfer with a fee above the ceiling", { fee: groupRules.max_group_fee_microalgo + 1 }],
   ] as const) {
     it(`${name} is 403 consent_unsupported_operation`, needs(["userToken"], async () => {
       const r = await signCall(base, config.stepUpBearer, buildGroup([transfer(10, extra)]));
       expect([r.status, r.json?.error]).toEqual([403, "consent_unsupported_operation"]);
     }));
   }
+
+  it("fees that only together are above the ceiling are 403 consent_unsupported_operation", needs(["userToken"], async () => {
+    const fee = groupRules.max_group_fee_microalgo / 2 + 1;
+    const r = await signCall(base, config.stepUpBearer, buildGroup([transfer(10, { fee }), transfer(20, { fee })]));
+    expect([r.status, r.json?.error]).toEqual([403, "consent_unsupported_operation"]);
+  }));
+
+  for (const onComplete of ["update", "delete", "closeout", "clear"] as const) {
+    it(`an application call with on-completion ${onComplete} is 403 consent_unsupported_operation`, needs(["userToken"], async () => {
+      const r = await signCall(base, config.stepUpBearer, buildGroup([{ sender: sender(), appId: 777, onComplete }]));
+      expect([r.status, r.json?.error]).toEqual([403, "consent_unsupported_operation"]);
+    }));
+  }
+
+  // What is refused must not be refused for everybody: the same calls within the rules reach the policy.
+  for (const [name, spec] of [["a fee at the ceiling", { fee: groupRules.max_group_fee_microalgo }], ["an opt-in", { onComplete: "optin" }]] as const) {
+    it(`an application call with ${name} is not refused`, needs(["userToken", "mockHelpers"], async () => {
+      const r = await signCall(base, config.stepUpBearer, buildGroup([{ sender: sender(), appId: 777, ...spec }]), { origin: `https://${name.replaceAll(" ", "-")}.example` });
+      expect(r.status, JSON.stringify(r.json)).toBe(401);
+      expect(r.json?.auth_req_id).toBeDefined();
+    }));
+  }
+
+  it("a binding_message with line breaks or direction controls is 400 and opens no request", needs(["clientSecret"], async () => {
+    for (const binding_message of ["Refund\n\nAmount: 1 EUR", "Refund \u202eRUE 1", "Refund\u200b"]) {
+      const r = await http(base, "POST", "/connect/ciba", { auth: basicAuth(config.clientId, config.clientSecret), body: { scope: "sign", resource: "https://api.biatec.io", login_hint: config.loginHint, network: config.network, address: sender(), unsigned_group: config.unsignedGroup, origin: config.origin, binding_message } });
+      expect([r.status, r.json?.error, r.json?.auth_req_id], JSON.stringify(binding_message)).toEqual([400, "invalid_request", undefined]);
+    }
+  }));
 
   it("a network that cannot be consented to is 403 consent_unsupported_network", needs(["userToken"], async () => {
     const r = await signCall(base, config.stepUpBearer, buildGroup([transfer(10)]), {}, config.unsupportedNetwork);

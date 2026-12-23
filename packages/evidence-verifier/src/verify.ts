@@ -191,8 +191,9 @@ function check(input: unknown, options: VerifyOptions, result: VerifyResult): Ve
 
   // Trusted keys: the published JWKS. Embedded keys are a convenience and must all be in the JWKS.
   let trusted: Map<string, Jwk>;
-  if (options.jwks) {
-    if (!Array.isArray(options.jwks.keys)) { fail("The JWKS has no keys array."); return result; }
+  if (options.jwks !== undefined) {
+    // Given but unusable (`null`, `0`) is a failure, never "not given": it must not fall back to the embedded keys.
+    if (!Array.isArray((options.jwks as Jwks | null)?.keys)) { fail("The JWKS has no keys array."); return result; }
     const km = keyMap(options.jwks.keys, "The JWKS");
     if ("error" in km) { fail(km.error); return result; }
     trusted = km.map;
