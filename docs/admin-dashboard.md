@@ -239,7 +239,7 @@ The backend image builds the app in a Node stage (`backend/Dockerfile`) and copi
 | Threat | Control |
 |---|---|
 | Someone signs in with an email that is not an admin | allow-list check after ID token validation; `401` everywhere; sessions re-checked per request |
-| A tenant (or whoever takes over its DNS) proxies its own host and captures an admin's cookie or an operator's key | dashboard, admin callback and operator API exist only on `Admin:Hosts`, never on a tenant's host; empty list: nowhere |
+| A tenant (or whoever takes over its DNS) proxies its own host and captures an admin's cookie or an operator's key | dashboard, admin callback and operator API exist only on `Admin:Hosts`, never on a tenant's host; empty list: nowhere. An operator key sent to a tenant's host anyway is exposed to its proxy whatever the answer is: replace it |
 | Login CSRF / forced login | state bound to a `__Host-` login cookie, single use, 10 minute TTL, PKCE |
 | Cross-site or same-site-other-origin request using the admin cookie | `SameSite=Strict`, no CORS, `Sec-Fetch-Site: same-origin`, custom header, exact `Origin` |
 | Token theft from the browser | no token ever reaches the browser; the backend keeps none for admins |

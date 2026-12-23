@@ -11,6 +11,7 @@ using Biatec.Chat.Api.Tenancy;
 using Biatec.Chat.Api.Vault;
 using Biatec.Chat.Core.Data;
 using Biatec.Chat.Tests.Auth;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -464,6 +465,7 @@ public sealed class AdminDashboardTests : IAsyncLifetime
 
     private static void Forward(HttpRequestMessage r, string host)
     {
+        r.Headers.TryAddWithoutValidation("X-Forwarded-For", "203.0.113.9");
         foreach (var h in ForwardedNames) r.Headers.TryAddWithoutValidation(h, h == "Forwarded" ? "host=" + host : host);
     }
 
@@ -505,15 +507,35 @@ public sealed class AdminDashboardTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(f, HttpMethod.Get, "/admin/api/users", cookie)).StatusCode);
     }
 
-    [Fact]
-    public async Task AdminHosts_ForwardedHostHeadersChangeNothing()
+    /// <summary>Requests arrive from the ingress, which ForwardedHeaders:KnownNetworks trusts; keeps the client address the backend made of it.</summary>
+    private sealed class FromTheIngress : IStartupFilter
     {
-        var f = MultiTenantFactory();
+        public IPAddress? Client;
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (ctx, n) =>
+            {
+                ctx.Connection.RemoteIpAddress = IPAddress.Parse("10.42.1.7");
+                await n(ctx);
+                Client = ctx.Connection.RemoteIpAddress;
+            });
+            next(app);
+        };
+    }
+
+    [Fact]
+    public async Task AdminHosts_ForwardedHostHeadersChangeNothing_EvenFromTheTrustedIngress()
+    {
+        var ingress = new FromTheIngress();
+        var f = MultiTenantFactory(new() { ["ForwardedHeaders:KnownNetworks:0"] = "10.0.0.0/8" })
+            .WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<IStartupFilter>(ingress)));
+        _factories.Add(f);
         var cookie = await AdminCookieAsync(f);
         foreach (var path in new[] { "/admin/", "/admin/auth/login", "/admin/api/me" })
         {
             Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: r => { On(CustomerHost)(r); Forward(r, Host); })).StatusCode);
             Assert.NotEqual(HttpStatusCode.NotFound, (await SendAsync(f, HttpMethod.Get, path, cookie, tweak: r => Forward(r, CustomerHost))).StatusCode);
+            Assert.Equal(IPAddress.Parse("203.0.113.9"), ingress.Client); // the peer really was trusted
         }
     }
 
