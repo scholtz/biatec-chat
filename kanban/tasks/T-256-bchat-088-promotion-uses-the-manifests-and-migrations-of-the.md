@@ -1,7 +1,7 @@
 ---
 id: T-256
 title: "Promotion uses the manifests and migrations of the promoted commit (BCHAT-088)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: [".github/workflows/deploy.yml", ".github/workflows/promote-production.yml
 parallel: no
 conflicts_with: [T-254, T-255, T-276]
 issue: "#476"
-branch: ""
-owner: ""
+branch: "task/T-256"
+owner: "worker-T-256"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -59,3 +59,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 16:14 · coordinator · backlog → in-progress · dispatched to worker
