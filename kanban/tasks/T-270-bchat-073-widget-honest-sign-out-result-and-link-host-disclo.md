@@ -1,0 +1,62 @@
+---
+id: T-270
+title: "Widget: honest sign-out result and link host disclosure (BCHAT-073, BCHAT-074)"
+status: backlog
+priority: P2
+epic: "Security"
+blocked_by: []
+area: ["packages/chat-widget/src/components/**"]
+parallel: no
+conflicts_with: [T-269]
+issue: "#461"
+branch: ""
+owner: ""
+taken_by: "scholtz"
+source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
+created: 2026-12-23
+updated: 2026-12-23
+---
+
+# T-270 · Widget: honest sign-out result and link host disclosure (BCHAT-073, BCHAT-074)
+
+## Context
+
+Findings of audit cycle 2, with location, root cause and proposed fix in the
+[report](../../audits/reports/20261223T124646914Z_claude-opus-5-6_162aba04b6e6_final_v01.md) (section with the finding's ID; retest ledger for cycle 1 findings):
+
+- **BCHAT-073** (#461): A cancelled sign-out whose session check failed reports "Signed out". Effect: A user on a shared device believes the session has ended.
+- **BCHAT-074** (#462): The link host disclosure can be bypassed with a suffix domain. Effect: A misleading link text in a model reply.
+
+## Goal
+
+The findings above can be retested as fixed.
+
+## Scope
+
+- In: Signed out only with an Anonymous session in hand; always show the host unless the label is exactly that host.
+- Out: other findings. A finding is closed by a retest, not by this task.
+
+## Parallel work
+
+Parallel work possible: **no**. Don't run it at the same time as T-269: they change the same files.
+
+## Acceptance criteria
+
+- [ ] BCHAT-073: TEST-056 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
+- [ ] BCHAT-074: TEST-057 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
+- [ ] The existing test suites of the changed parts pass.
+
+## Verification
+
+The product's tests for the changed parts, and the harness tests named above:
+`BIATEC_ROOT=<checkout> bash audits/harness/claude-opus-5-6/20261223T124646914Z_claude-opus-5-6_162aba04b6e6_final_v01/TEST-###.sh`.
+
+## Hand-off
+
+Filled in by the agent when it moves the task to `review`.
+
+## Review
+
+## Activity log
+
+- 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz

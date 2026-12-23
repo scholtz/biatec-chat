@@ -1,0 +1,63 @@
+---
+id: T-274
+title: "Sidecar image contains only what the sidecar loads (BCHAT-070, BCHAT-044)"
+status: backlog
+priority: P2
+epic: "Security"
+blocked_by: []
+area: ["builders/sidecar/**", "docs/security-notes-dependencies.md"]
+parallel: yes
+conflicts_with: []
+issue: "#458"
+branch: ""
+owner: ""
+taken_by: "scholtz"
+source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
+created: 2026-12-23
+updated: 2026-12-23
+---
+
+# T-274 · Sidecar image contains only what the sidecar loads (BCHAT-070, BCHAT-044)
+
+## Context
+
+Findings of audit cycle 2, with location, root cause and proposed fix in the
+[report](../../audits/reports/20261223T124646914Z_claude-opus-5-6_162aba04b6e6_final_v01.md) (section with the finding's ID; retest ledger for cycle 1 findings):
+
+- **BCHAT-070** (#458): The sidecar image ships the CLAMM library's documentation tooling, contrary to the dependency note. Effect: Unused vulnerable packages are available inside the pod, and the note is a wrong basis for acceptance.
+- **BCHAT-044** (#297, cycle 1): what the retest ledger lists as left.
+
+## Goal
+
+The findings above can be retested as fixed.
+
+## Scope
+
+- In: Bundle or prune, correct the note, use `.npmrc` (ignore-scripts) in the shipped images.
+- Out: other findings. A finding is closed by a retest, not by this task.
+
+## Parallel work
+
+Parallel work possible: **yes**. No other unfinished task that could run at the same time changes the same
+files.
+
+## Acceptance criteria
+
+- [ ] BCHAT-070: TEST-053 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
+- [ ] BCHAT-044: the part listed as left in the retest ledger is fixed, or the hand-off says why this repository cannot fix it.
+- [ ] The existing test suites of the changed parts pass.
+
+## Verification
+
+The product's tests for the changed parts, and the harness tests named above:
+`BIATEC_ROOT=<checkout> bash audits/harness/claude-opus-5-6/20261223T124646914Z_claude-opus-5-6_162aba04b6e6_final_v01/TEST-###.sh`.
+
+## Hand-off
+
+Filled in by the agent when it moves the task to `review`.
+
+## Review
+
+## Activity log
+
+- 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
