@@ -37,6 +37,8 @@ public sealed record BiatecDexApps(ulong ConfigAppId, ulong IdentityAppId, ulong
     public static readonly byte[] AddLiquidity = Convert.FromHexString("0440fa8f");
     /// <summary>removeLiquidity(uint64,uint64,axfer,uint64,uint64,uint64)uint256 of the Biatec CLAMM pool.</summary>
     public static readonly byte[] RemoveLiquidity = Convert.FromHexString("549a90a4");
+    /// <summary>swap(uint64,uint64,uint64,txn,uint64,uint64,uint64)uint256 of the Biatec CLAMM pool.</summary>
+    public static readonly byte[] Swap = Convert.FromHexString("2013349e");
     /// <summary>noop(uint64)void of the Biatec pool provider (the call clammAddLiquidityTxs puts before the deposit).</summary>
     public static readonly byte[] ProviderNoop = Convert.FromHexString("1b8ca919");
 
@@ -52,12 +54,25 @@ public sealed record BiatecDexApps(ulong ConfigAppId, ulong IdentityAppId, ulong
     /// config and identity apps and the pool's own assets. Transaction arguments are not app args: both methods take
     /// (config, identity, assetA, assetB, assetLp) here.
     /// </summary>
-    public bool IsLiquidityCall(IReadOnlyList<byte[]> args, byte[] method, ulong assetA, ulong assetB, ulong lpTokenId)
-    {
-        ulong[] expected = [ConfigAppId, IdentityAppId, assetA, assetB, lpTokenId];
-        return args.Count == 6 && args[0].AsSpan().SequenceEqual(method)
+    public bool IsLiquidityCall(IReadOnlyList<byte[]> args, byte[] method, ulong assetA, ulong assetB, ulong lpTokenId) =>
+        IsCall(args, method, ConfigAppId, IdentityAppId, assetA, assetB, lpTokenId);
+
+    /// <summary>
+    /// Whether <paramref name="args"/> are those of a pool's <c>swap</c> with this network's apps, the pool's own assets and exactly
+    /// <paramref name="minimum"/> as the least the pool may pay out. Which of the two assets is sold follows from the transfer before the call.
+    /// </summary>
+    public bool IsSwapCall(IReadOnlyList<byte[]> args, ulong assetA, ulong assetB, ulong minimum) =>
+        IsCall(args, Swap, ConfigAppId, IdentityAppId, PoolProviderAppId, assetA, assetB, minimum);
+
+    private static bool IsCall(IReadOnlyList<byte[]> args, byte[] method, params ulong[] expected) =>
+        args.Count == expected.Length + 1 && args[0].AsSpan().SequenceEqual(method)
             && args.Skip(1).Zip(expected).All(x => x.First.Length == 8 && System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(x.First) == x.Second);
-    }
+
+    /// <summary>Whether <paramref name="call"/> refers to nothing but this network's Biatec apps, the pool, <paramref name="assets"/> and the user.</summary>
+    public bool RefersOnlyTo(ApplicationNoopTransaction call, string user, ulong poolAppId, params ulong[] assets) =>
+        (call.ForeignApps ?? []).All(x => x == ConfigAppId || x == IdentityAppId || x == PoolProviderAppId || x == poolAppId)
+        && (call.ForeignAssets ?? []).All(assets.Contains)
+        && (call.Accounts ?? []).All(x => x.EncodeAsString() == user);
 
     /// <summary>Whether <paramref name="args"/> are those of the pool provider's <c>noop(uint64)</c>.</summary>
     public static bool IsProviderNoop(IReadOnlyList<byte[]> args) =>

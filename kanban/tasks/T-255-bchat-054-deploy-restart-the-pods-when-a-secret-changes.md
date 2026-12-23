@@ -1,7 +1,7 @@
 ---
 id: T-255
 title: "Deploy: restart the pods when a secret changes (BCHAT-054)"
-status: review
+status: done
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -58,8 +58,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 17:36 · approve · PR #496 merged into main @ 8737c4a (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 16:43 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 17:17 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 17:36 · user · review → done · PR #496 merged into main @ 8737c4a (synced by kanban-sync)

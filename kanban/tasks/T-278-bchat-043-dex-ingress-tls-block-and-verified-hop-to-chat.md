@@ -1,7 +1,7 @@
 ---
 id: T-278
 title: "DEX ingress: TLS block and verified hop to chat (BCHAT-043)"
-status: backlog
+status: in-progress
 priority: P3
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["k8s/stage/dex-beta-ingress.yaml", "k8s/stage/dex-beta-ingress-test/**", 
 parallel: no
 conflicts_with: [T-276]
 issue: "#296"
-branch: ""
-owner: ""
+branch: "task/T-278"
+owner: "worker-T-278"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -58,3 +58,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
+- 2026-12-23 17:38 · coordinator · backlog → in-progress · dispatched to worker
