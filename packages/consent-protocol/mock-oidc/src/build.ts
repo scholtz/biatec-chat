@@ -11,8 +11,12 @@ export interface TxSpec {
   asset?: number;
   /** Base units (microalgos, or the asset's smallest unit). */
   amount?: bigint | number;
-  /** An application call (no-op) to this application id; 0 creates one. */
+  /** An application call to this application id; 0 creates one. */
   appId?: number;
+  /** What the application call does on completion (default `noop`). */
+  onComplete?: keyof typeof ON_COMPLETE;
+  /** The fee in microalgos (default 1000, the minimum). */
+  fee?: number;
   note?: string;
   /** What the mock must refuse (consent_unsupported_operation). */
   rekeyTo?: string;
@@ -21,6 +25,15 @@ export interface TxSpec {
   /** A key registration (also refused). */
   keyreg?: boolean;
 }
+
+export const ON_COMPLETE = {
+  noop: algosdk.OnApplicationComplete.NoOpOC,
+  optin: algosdk.OnApplicationComplete.OptInOC,
+  closeout: algosdk.OnApplicationComplete.CloseOutOC,
+  clear: algosdk.OnApplicationComplete.ClearStateOC,
+  update: algosdk.OnApplicationComplete.UpdateApplicationOC,
+  delete: algosdk.OnApplicationComplete.DeleteApplicationOC,
+} as const;
 
 /** A valid Algorand address derived from a name, so a test names its accounts. */
 export const account = (name: string): string => algosdk.encodeAddress(createHash("sha256").update("biatec-mock:" + name, "utf8").digest());
@@ -36,9 +49,13 @@ const suggestedParams = {
 };
 
 function toTransaction(s: TxSpec): algosdk.Transaction {
-  const common = { sender: s.sender, note: s.note === undefined ? undefined : new TextEncoder().encode(s.note), rekeyTo: s.rekeyTo, suggestedParams };
+  const common = { sender: s.sender, note: s.note === undefined ? undefined : new TextEncoder().encode(s.note), rekeyTo: s.rekeyTo, suggestedParams: { ...suggestedParams, fee: s.fee ?? suggestedParams.fee } };
   if (s.keyreg) return algosdk.makeKeyRegistrationTxnWithSuggestedParamsFromObject({ ...common, nonParticipation: true });
-  if (s.appId !== undefined) return algosdk.makeApplicationNoOpTxnFromObject({ ...common, appIndex: s.appId });
+  if (s.appId !== undefined) {
+    // An update carries the new programs; the smallest one that approves (`#pragma version 8; int 1`) stands for both.
+    const program = Uint8Array.of(8, 0x81, 1);
+    return algosdk.makeApplicationCallTxnFromObject({ ...common, appIndex: s.appId, onComplete: ON_COMPLETE[s.onComplete ?? "noop"], ...(s.onComplete === "update" ? { approvalProgram: program, clearProgram: program } : {}) });
+  }
   if (s.asset !== undefined && s.asset !== 0) {
     return algosdk.makeAssetTransferTxnWithSuggestedParamsFromObject({ ...common, receiver: s.receiver ?? s.sender, assetIndex: s.asset, amount: s.amount ?? 0, closeRemainderTo: s.closeTo, assetSender: s.clawbackFrom });
   }

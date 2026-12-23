@@ -60,7 +60,7 @@ the **direct entry** (`POST /connect/ciba`) the suite plays client and authentic
 6. the two entries produce receipts with identical structure.
 
 `tests/refusals.conformance.test.ts` covers the answers of the signing endpoint besides a signature and the policy behind them: the group id
-recomputed (`400 group_hash_mismatch`), `403 consent_unsupported_operation` (rekey, close-to, clawback), `consent_unsupported_network`,
+recomputed (`400 group_hash_mismatch`), `403 consent_unsupported_operation` (rekey, close-to, clawback, fees above the ceiling, an application update, delete, close-out or clear-state), a `binding_message` that breaks the text rules (`400`), `consent_unsupported_network`,
 `consent_unavailable` with `reason: no_active_device`, `client_paused`, `unproven_client_blocked`, `daily_cap_exceeded` with `cap_eur`,
 `consent_hash_mismatch` (one byte changed after approval, the consent stays usable), `401 consent not usable` on a second use, the consent
 token refused on another endpoint, `valuedEur`, `429 too_many_pending_requests`, `429 rate_limited`, the user's own threshold (5000 EUR) and
