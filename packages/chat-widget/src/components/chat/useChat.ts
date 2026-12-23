@@ -128,6 +128,13 @@ const isEarlierRound = (incoming: ConsentStatus, current: ConsentStatus | null):
   const b = current?.expiresAt ? Date.parse(current.expiresAt) : Number.NaN;
   return !Number.isNaN(a) && !Number.isNaN(b) && a < b;
 };
+/** Error codes shown from the catalogue; any other code shows the backend's own (English) message. */
+const REPLY_ERRORS = new Map([
+  ["stream_too_large", "chat.replyTooLarge"],
+  ["reply_truncated", "chat.replyTruncated"],
+  ["reply_blocked", "chat.replyBlocked"],
+  ["reply_incomplete", "chat.replyIncomplete"],
+]);
 /** Confirm outcomes that say nothing is wrong with the action itself: the card stays confirmable. */
 const RECOVERABLE = ["sign_in_required", "sign_in_unavailable", "agent_paused", "agent_analyze_only"];
 const jitter = (ms: number): number => ms + Math.random() * ms * 0.2;
@@ -288,7 +295,7 @@ export function useChat(svc: ChatServices) {
         break;
       }
       case "error":
-        m.error = e.code === "stream_too_large" ? t("chat.replyTooLarge") : e.message;
+        m.error = REPLY_ERRORS.has(e.code) ? t(REPLY_ERRORS.get(e.code)!) : e.message;
         break;
       default:
         break;

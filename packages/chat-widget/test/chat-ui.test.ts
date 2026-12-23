@@ -6,6 +6,7 @@ import { resolveOptions } from "../src/options";
 import type { ChatServices } from "../src/components/chat/useChat";
 import { AuthClient } from "../src/components/chat/auth";
 import { promptsFor } from "../src/components/chat/suggestions";
+import { en, sk, setLocale } from "../src/i18n";
 
 const opts = resolveOptions({ backendUrl: "https://chat.biatec.io", clientKey: "k" });
 
@@ -135,6 +136,32 @@ describe("streaming", () => {
     await flushPromises();
     expect(w.get("[role=alert]").text()).toBe("Rate limited");
     w.unmount();
+  });
+
+  it.each([
+    ["reply_truncated", "replyTruncated"],
+    ["reply_blocked", "replyBlocked"],
+    ["reply_incomplete", "replyIncomplete"],
+  ] as const)("says in the user's language why a reply did not finish: %s", async (code, key) => {
+    const svc = services();
+    svc.transport.send = vi.fn(async function* () {
+      yield { type: "text_delta", text: "Partial" } as ChatEvent;
+      yield { type: "error", code, message: "backend text", retryable: false } as ChatEvent;
+    });
+    const w = await open(svc);
+    try {
+      for (const [locale, catalog] of [["en", en], ["sk", sk]] as const) {
+        setLocale(locale);
+        await w.get("textarea").setValue("x");
+        await w.get("form").trigger("submit");
+        await flushPromises();
+        expect(w.findAll("[role=alert]").at(-1)!.text()).toBe(catalog.chat[key]);
+      }
+      expect(w.text()).toContain("Partial");
+    } finally {
+      setLocale("en");
+      w.unmount();
+    }
   });
 });
 
