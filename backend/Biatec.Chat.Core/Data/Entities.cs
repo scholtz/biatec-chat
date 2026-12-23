@@ -258,7 +258,7 @@ public class SoftCapSpend
     public DateTimeOffset ReservedAt { get; set; }
     public DateTimeOffset? SpentAt { get; set; }
     public decimal AmountEur { get; set; }
-    /// <summary>Where AmountEur came from: oidc (valuedEur returned with the signature) or predicted.</summary>
+    /// <summary>Where AmountEur came from: oidc (valuedEur returned with the signature), predicted, unknown (counted at the default consent threshold) or test_network (zero).</summary>
     public string ValueSource { get; set; } = "predicted";
 }
 

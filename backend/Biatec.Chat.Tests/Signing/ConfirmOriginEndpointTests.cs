@@ -60,6 +60,14 @@ public sealed class ConfirmOriginEndpointTests : IAsyncLifetime
     private string Cs => new NpgsqlConnectionStringBuilder(AdminCs) { Database = _dbName, Pooling = false }.ConnectionString;
     private readonly MemoryVault _vault = new();
     private readonly FakeOidc _oidc = new();
+    private readonly Caps.FakePrices _prices = new();
+
+    private sealed class SixDecimals : IAlgodAssetReader
+    {
+        public Task<AlgodAssetParams?> GetAssetAsync(string network, ulong assetId, CancellationToken ct = default) => Task.FromResult<AlgodAssetParams?>(new(assetId, 6, null));
+        public Task<AlgodAccountAsset?> GetAccountAssetAsync(string network, string address, ulong assetId, CancellationToken ct = default) => throw new NotSupportedException();
+        public bool IsConfigured(string network) => true;
+    }
     private readonly Account _user = new();
     private WebApplicationFactory<Program> _factory = null!;
 
@@ -89,6 +97,10 @@ public sealed class ConfirmOriginEndpointTests : IAsyncLifetime
                 s.AddSingleton<ITokenVault>(_vault);
                 s.RemoveAll<IWalletSigningClient>();
                 s.AddSingleton<IWalletSigningClient>(_oidc);
+                s.RemoveAll<Biatec.Chat.Tools.Market.IMarketPriceReader>();
+                s.AddSingleton<Biatec.Chat.Tools.Market.IMarketPriceReader>(_prices);
+                s.RemoveAll<IAlgodAssetReader>();
+                s.AddSingleton<IAlgodAssetReader>(new SixDecimals());
             });
         });
     }
@@ -143,9 +155,9 @@ public sealed class ConfirmOriginEndpointTests : IAsyncLifetime
         return (token, session.ConversationId);
     }
 
-    private async Task<(Guid PreviewId, string GroupHash)> SeedAsync(Guid conversationId)
+    private async Task<(Guid PreviewId, string GroupHash)> SeedAsync(Guid conversationId, Transaction? tx = null, string network = "algorand-testnet")
     {
-        var pay = new PaymentTransaction
+        var pay = tx ?? new PaymentTransaction
         {
             Sender = _user.Address, Receiver = new Address("KV2XGKMXGYJ6PWYQA5374BYIQBL3ONRMSIARPCFCJEAMAHQEVYPB7PL3KU"),
             Amount = 5_000_000, Fee = 1000, FirstValid = 710399, LastValid = 711399, GenesisId = "testnet-v1.0",
@@ -164,7 +176,7 @@ public sealed class ConfirmOriginEndpointTests : IAsyncLifetime
         {
             Id = Guid.NewGuid(), PreviewId = preview.Id, Seq = 0, Kind = ActionStepKind.Sign, SubjectHash = group.GroupHash,
             UnsignedGroup = JsonSerializer.Serialize(group.ToBase64()), SenderAddress = _user.Address.EncodeAsString(),
-            Network = "algorand-testnet", ExpiresAt = exp, Status = StepStatus.Pending,
+            Network = network, ExpiresAt = exp, Status = StepStatus.Pending,
         });
         await db.SaveChangesAsync();
         return (preview.Id, group.GroupHash);
@@ -182,6 +194,65 @@ public sealed class ConfirmOriginEndpointTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode); // the fake wallet endpoint refused after recording
         Assert.Equal(origin, Assert.Single(_oidc.Calls).Origin);
+    }
+
+    /// <summary>T-260: a price that did not come, or that nobody waited for, is not a price.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Confirm_AnUnansweredPriceIsUnknown_AndARetryAfterAnAbortedConfirmGetsTheRealValue(bool abort)
+    {
+        const string origin = "https://dex.biatec.io";
+        const ulong token = 777, usdc = 31566704;
+        _prices.Prices[(token, 0)] = 5m; // through ALGO: 1 USD
+        _prices.Prices[(0, usdc)] = 0.2m;
+        _prices.Prices[(token, usdc)] = 0.000001m;
+        var gate = _prices.Gates[(token, 0)] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (cookie, conv) = await NewSignedInSessionAsync(origin);
+        await using (var db = NewContext())
+        {
+            await db.ChatSessions.Where(x => x.ConversationId == conv).ExecuteUpdateAsync(u => u.SetProperty(x => x.OidcSub, "user-1"));
+            await db.Conversations.Where(x => x.Id == conv).ExecuteUpdateAsync(u => u.SetProperty(x => x.OidcSub, "user-1"));
+        }
+        var (previewId, hash) = await SeedAsync(conv, new AssetTransferTransaction
+        {
+            Sender = _user.Address, AssetReceiver = new Address("KV2XGKMXGYJ6PWYQA5374BYIQBL3ONRMSIARPCFCJEAMAHQEVYPB7PL3KU"), XferAsset = token, AssetAmount = 2_000_000_000,
+            Fee = 1000, FirstValid = 710399, LastValid = 711399, GenesisId = "mainnet-v1.0", GenesisHash = new Digest(Convert.FromBase64String(AlgorandGenesis.MainnetHash)),
+        }, "algorand-mainnet");
+        HttpRequestMessage Confirm() => Req(HttpMethod.Post, $"/chat/previews/{previewId}/confirm", origin, cookie, new { groupHash = hash });
+
+        if (abort)
+        {
+            using var client = _factory.CreateClient();
+            using var page = new CancellationTokenSource();
+            var first = client.SendAsync(Confirm(), page.Token);
+            await UntilAsync(() => { lock (_prices.Asked) return Task.FromResult(_prices.Asked.Contains((token, 0UL))); });
+            page.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            await UntilAsync(async () => { await using var db = NewContext(); return (await db.ActionPreviews.AsNoTracking().SingleAsync(x => x.Id == previewId)).Status is not ActionPreviewStatus.Confirmed; });
+            Assert.Empty(_oidc.Calls);
+            gate.SetResult();
+        }
+        else
+        {
+            // The lookup hangs: the value is unknown, which fits once. Biatec OIDC (the fake) then refuses it.
+            await SendAsync(Confirm());
+            Assert.Single(_oidc.Calls);
+            await using var db = NewContext();
+            var counted = await db.EvidenceEntries.AsNoTracking().Where(x => x.ConversationId == conv && x.Kind == Biatec.Chat.Core.Evidence.EvidenceKinds.SigningRequested).SingleAsync();
+            Assert.Contains("unknown", counted.Payload);
+            return;
+        }
+
+        var r = await SendAsync(Confirm());
+        Assert.Contains("\"soft_cap\"", await r.Content.ReadAsStringAsync()); // 2000 EUR, above the cap by itself
+        Assert.Empty(_oidc.Calls);
+    }
+
+    private static async Task UntilAsync(Func<Task<bool>> done)
+    {
+        for (var i = 0; i < 200; i++) { if (await done()) return; await Task.Delay(50); }
+        Assert.Fail("Timed out.");
     }
 
     [Fact]

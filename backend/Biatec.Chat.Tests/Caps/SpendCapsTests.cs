@@ -120,6 +120,54 @@ public sealed class SpendCapsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Caps_an_unknown_value_counts_as_the_default_threshold_never_as_zero()
+    {
+        // BCHAT-058: one action of unknown value fits into an empty window, a second does not, however they are timed.
+        var steps = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
+        var results = await Task.WhenAll(steps.Select(s => Task.Run(() => ReserveAsync(null, stepId: s))));
+        var allowed = Assert.Single(results, r => r.Outcome == CapOutcome.Allowed);
+        Assert.Equal(CapKind.SoftCap, allowed.Reserved);
+        Assert.Equal(5, results.Count(r => r.Outcome == CapOutcome.RequireConsent && r.Reason == SpendCaps.UnknownValueReason));
+        var row = Assert.Single(await SpendsAsync());
+        Assert.Equal((1000m, "unknown"), (row.AmountEur, row.ValueSource));
+
+        // Known values still fit next to it, the final row keeps what was counted, and Biatec OIDC's own value replaces it.
+        Assert.Equal(CapOutcome.Allowed, (await ReserveAsync(500m)).Outcome);
+        await WithCapsAsync(c => c.FinalizeAsync(row.Id, null));
+        Assert.Equal("soft_cap", (await ReserveAsync(1m)).Reason);
+        Assert.Equal(1500m, (await SpendsAsync()).Sum(r => r.AmountEur));
+        var valued = Guid.NewGuid();
+        _clock.Now = _clock.Now.AddMinutes(61);
+        await WithCapsAsync(c => c.PruneAsync());
+        await ReserveAsync(null, stepId: valued);
+        await WithCapsAsync(c => c.FinalizeAsync(valued, "3.50"));
+        var final = Assert.Single(await SpendsAsync(), r => r.Id == valued);
+        Assert.Equal((3.50m, "oidc"), (final.AmountEur, final.ValueSource));
+    }
+
+    [Fact]
+    public async Task Caps_an_unknown_value_counts_its_known_part_when_that_is_more_and_a_test_network_counts_zero()
+    {
+        await using var db = NewContext();
+        var caps = new SpendCaps(db, _clock);
+        var request = new CapRequest(_tenant, Sub, Guid.NewGuid(), "dex.addLiquidity", null);
+        Assert.Equal(CapOutcome.RequireConsent, (await caps.ReserveAsync(request with { AtLeastEur = 5000m })).Outcome);
+        Assert.Equal(CapOutcome.Allowed, (await caps.ReserveAsync(request with { AtLeastEur = 1400m })).Outcome);
+        for (var i = 0; i < 5; i++)
+            Assert.Equal(CapOutcome.Allowed, (await caps.ReserveAsync(request with { StepId = Guid.NewGuid(), TestNetwork = true })).Outcome);
+        var rows = await SpendsAsync();
+        Assert.Equal(1400m, rows.Sum(r => r.AmountEur));
+        Assert.Equal(5, rows.Count(r => r is { ValueSource: "test_network", AmountEur: 0m }));
+    }
+
+    [Fact]
+    public async Task Caps_safe_approvals_of_unknown_value_count_toward_the_approval_value_cap()
+    {
+        for (var i = 0; i < 2; i++) Assert.Equal(CapOutcome.Allowed, (await ReserveAsync(null, SpendCaps.SafeApprove)).Outcome);
+        Assert.Equal("safe_approval_cap", (await ReserveAsync(null, SpendCaps.SafeApprove)).Reason);
+    }
+
+    [Fact]
     public async Task Caps_release_frees_the_reservation_and_a_retry_of_the_same_step_does_not_double_count()
     {
         var step = Guid.NewGuid();

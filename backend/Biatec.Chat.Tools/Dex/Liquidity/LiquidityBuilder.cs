@@ -22,7 +22,13 @@ public sealed record PoolInfo(
 {
     /// <summary>Price range of asset A in asset B as decimal text, for example "0.13 to 0.14".</summary>
     public string PriceRange => $"{LiquidityFormat.Scaled(PriceMin)} to {LiquidityFormat.Scaled(PriceMax)}";
+
+    /// <summary>What the pool holds and the liquidity its LP tokens share, for valuing LP tokens (T-260). Null when the pool's state does not say.</summary>
+    public PoolReserves? Reserves { get; init; }
 }
+
+/// <summary>All three in the pool's 1e9 scale, whatever the decimals of the assets. <see cref="UserLiquidity"/> is the pool's liquidity without the collected fees.</summary>
+public sealed record PoolReserves(BigInteger AssetA, BigInteger AssetB, BigInteger UserLiquidity);
 
 /// <summary>A pool the account may not use, and why (its verification class is below the pool's minimum).</summary>
 public sealed record ExcludedPool(ulong AppId, int RequiredVerificationClass);

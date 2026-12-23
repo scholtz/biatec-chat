@@ -215,6 +215,8 @@ describe("following a phone approval", () => {
 
   it.each([
     ["client_paused", "paused this site"],
+    ["soft_cap", "hourly spending limit"],
+    ["soft_cap_unknown_value", "could not be determined"],
     ["unproven_client_blocked", "could not prove its domain"],
     ["consent_unsupported", "cannot be approved on your phone"],
     ["too_many_pending", "try again in a little while"],

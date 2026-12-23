@@ -44,9 +44,14 @@ public sealed class AlgodLiquidityPoolRegistry(IHttpClientFactory http, IOptions
         if (box is null || Bytes(box.RootElement, "value") is not { Length: 8 } value || BinaryPrimitives.ReadUInt64BigEndian(value) != appId) return null;
 
         // Registered and on Biatec's configuration, so the rest of its state can be believed too.
-        var liquidity = state.TryGetValue("L", out var l) && Bytes(l, "bytes") is { } raw ? new BigInteger(raw, isUnsigned: true, isBigEndian: true) : BigInteger.Zero;
+        var liquidity = Big("L") ?? BigInteger.Zero;
+        // "ab"/"bb": the pool's own holdings; "Lu"/"Lb": liquidity collected as fees, which no LP token was issued for.
+        var userLiquidity = liquidity - (Big("Lu") ?? 0) - (Big("Lb") ?? 0);
+        var reserves = Big("ab") is { } ab && Big("bb") is { } bb && userLiquidity.Sign > 0 ? new PoolReserves(ab, bb, userLiquidity) : null;
         return new PoolInfo(appId, a, b, lp, LiquidityFormat.Scaled((new BigInteger(fee) * 100).ToString(CultureInfo.InvariantCulture)),
-            Id(min), Id(max), Id(Uint("price", out var price) ? price : 0), liquidity.ToString(CultureInfo.InvariantCulture), (int)cls);
+            Id(min), Id(max), Id(Uint("price", out var price) ? price : 0), liquidity.ToString(CultureInfo.InvariantCulture), (int)cls) { Reserves = reserves };
+
+        BigInteger? Big(string key) => state.TryGetValue(key, out var e) && Bytes(e, "bytes") is { } raw ? new BigInteger(raw, isUnsigned: true, isBigEndian: true) : null;
 
         bool Uint(string key, out ulong v)
         {

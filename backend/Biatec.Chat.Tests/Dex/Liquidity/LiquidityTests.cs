@@ -572,6 +572,20 @@ public sealed class LiquidityTests : IAsyncLifetime
         Assert.DoesNotContain("SECRET", r.Content);
     }
 
+    /// <summary>T-260: what the soft cap counts for the groups the liquidity builder accepts.</summary>
+    [Fact]
+    public async Task Liquidity_groups_have_a_complete_value_for_the_caps()
+    {
+        // 1000 EURS and 2000 USDC in the pool (9 decimals), 100 LP owned by users (9 decimals).
+        var pool = _registryOnChain.Pools[1001] = _registryOnChain.Pools[1001] with { Reserves = new PoolReserves(1_000_000_000_000, 2_000_000_000_000, 100_000_000_000) };
+        var b = new LiquidityBuilder(_builders, _registryOnChain);
+        var add = await b.BuildAddAsync("testnet", _builderSender, pool, "100000000", "108000000");
+        var remove = await b.BuildRemoveAsync("testnet", _builderSender, pool, "10000000"); // 10 of the 100 LP
+
+        Assert.Equal(new Biatec.Chat.Tools.Caps.Valuation.ActionValue(197.2m, true), await Caps.BuiltGroups.ValueAsync("dex.addLiquidity", add.Group.ToBase64(), Eurs, Usdc, _registryOnChain));
+        Assert.Equal(new Biatec.Chat.Tools.Caps.Valuation.ActionValue(280m, true), await Caps.BuiltGroups.ValueAsync("dex.removeLiquidity", remove.Group.ToBase64(), Eurs, Usdc, _registryOnChain));
+    }
+
     [Fact]
     public async Task Liquidity_add_after_confirm_signs_and_submits_exactly_the_previewed_group()
     {
