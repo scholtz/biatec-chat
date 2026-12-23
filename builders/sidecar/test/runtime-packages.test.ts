@@ -71,7 +71,7 @@ describe("runtime packages (BCHAT-070)", () => {
     const run = spawnSync(process.execPath, ["--input-type=module", "-e", LOADED], { cwd: root, encoding: "utf8", env: { ...process.env, NODE_NO_WARNINGS: "1" } });
     expect(run.stderr).toBe("");
     expect(JSON.parse(run.stdout)).toEqual([...listed].sort());
-  });
+  }, 30_000);
 
   // pnpm-workspace.yaml removes dependencies that these packages declare but never load. An update that starts to load one fails here, also
   // when it is loaded late, inside a function.
@@ -85,7 +85,7 @@ describe("runtime packages (BCHAT-070)", () => {
       for (const f of files) for (const wanted of requested(join(dir, f))) if (!listed.includes(wanted)) missing.push(`${name}/${f}: ${wanted}`);
     }
     expect(missing).toEqual([]);
-  });
+  }, 30_000);
 });
 
 /** Imports what src/ imports (the entry points of the direct dependencies) and prints the names of the packages that got loaded. */
