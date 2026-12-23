@@ -126,6 +126,8 @@ public static class ConsentEndpoints
                         if (step.Result is not null) await WriteAsync(ctx.Response, "confirm_result", ToResponse(step.Result), ctx.RequestAborted);
                         break;
                     }
+                    // Approved, but no outcome long after the window: the follower that was signing is gone. The stream does not wait for it for ever.
+                    if (step.Status is { State: ConsentState.Approved, ExpiresAt: { } end } && clock.GetUtcNow() >= end + SessionPolicy.InFlightGrace) break;
                     // Never faster than the interval Biatec OIDC asked for (and raised on slow_down).
                     var wait = step.PollAfter is { } asked && asked > options.Value.Interval ? asked : options.Value.Interval;
                     await Task.Delay(wait, clock, ctx.RequestAborted);
