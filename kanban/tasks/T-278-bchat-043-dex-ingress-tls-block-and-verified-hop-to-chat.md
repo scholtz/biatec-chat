@@ -1,7 +1,7 @@
 ---
 id: T-278
 title: "DEX ingress: TLS block and verified hop to chat (BCHAT-043)"
-status: review
+status: done
 priority: P3
 epic: "Security"
 blocked_by: []
@@ -55,8 +55,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-23 23:21 · approve · PR #503 merged into main @ 369824e (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 17:38 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 18:14 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-23 23:21 · user · review → done · PR #503 merged into main @ 369824e (synced by kanban-sync)

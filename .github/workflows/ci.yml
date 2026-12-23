@@ -5,6 +5,11 @@ name: ci
 on:
   pull_request:
   workflow_call:
+    inputs:
+      deploy:
+        description: "The run is the first stage of a deploy: an npm or NuGet registry that cannot be reached is a warning there"
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -118,6 +123,26 @@ jobs:
           pnpm --filter @biatec/admin typecheck
           pnpm --filter @biatec/admin test
           pnpm --filter @biatec/admin build
+
+  # Known advisories in the locked npm packages and the restored NuGet packages (BCHAT-046). Fails when an advisory is published, too, without
+  # a change here: update the package, or add it to infra/ci/dependency-allowlist.json (docs/security-notes-dependencies.md). Its own job, so
+  # the other results do not depend on it. In a stage deploy an unreachable registry is a warning, an advisory still blocks. The script decides
+  # that, not the step, so a crash or an unreadable answer fails there too. dependency-scan.yml runs the same check every day.
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Self-test of the check
+        run: python3 infra/ci/check_dependencies.py --self-test
+      - name: Scan npm and NuGet dependencies
+        run: python3 infra/ci/check_dependencies.py ${{ inputs.deploy && '--unreachable-warns' || '' }}
 
   authenticator:
     needs: changes
@@ -329,6 +354,8 @@ jobs:
         run: |
           kubectl kustomize k8s/stage > /dev/null
           kubectl kustomize k8s/main > /dev/null
+          # No Ingress answers over plain http (BCHAT-043). The full script needs a kind cluster and is run by hand.
+          RENDER_ONLY=1 bash k8s/stage/dex-beta-ingress-test/run.sh
 
   # The deploy identity's Role must cover exactly what the overlays and deploy.yml do and grant nothing wider (BCHAT-020, k8s/rbac).
   # Its own job, so a failed image build does not hide RBAC drift. kubectl and jq are on the runner image; PyYAML is installed if missing.
