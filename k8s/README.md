@@ -124,7 +124,7 @@ setup with `infra/aws/rolesanywhere.sh`; the full walk-through is [docs/aws-setu
   is fixed nothing is signed under that kid: the chat works but its turns are not recorded, payments and other signed actions are
   refused (`evidence_unavailable`), letting the agent do more (resume, analyze to prepare), evidence export and administrator actions that need evidence fail, and the key is not rotated.
   A database or KMS error during the comparison is only a warning, and it is tried again.
-  *Fix:* restore the previous value (set the `EVIDENCE_MASTER_KEY` GitHub secret from the backup and deploy, or put the KMS key back), then restart the backend.
+  *Fix:* restore the previous value (set the `EVIDENCE_MASTER_KEY` GitHub secret from the backup and deploy, which restarts the backend, see docs/cicd.md "Changing a secret"; or put the KMS key back, which is noticed within 5 minutes).
   *Only if the old key is lost, or the switch is intended* (for example `Secret` to `Kms`): first make sure that every replica runs with the new key, then
   retire the active kid in PostgreSQL: `UPDATE "EvidenceSigningKeys" SET "IsActive" = false, "RetiredAt" = now() WHERE "IsActive";`.
   With `Kms`, first add a key id that was never used to `Evidence__Kms__KeyIds`: the kid is made from the id, so an id whose alias now
