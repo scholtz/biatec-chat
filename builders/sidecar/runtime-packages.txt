@@ -1,0 +1,16 @@
+# npm packages the sidecar's container image may contain, one name a line; versions come from pnpm-lock.yaml.
+# Checked against the installed production dependencies (test/runtime-packages.test.ts) and against the built image
+# (infra/ci/check_sidecar_image.py). Add a package only when the sidecar loads it (BCHAT-070).
+@algorandfoundation/algokit-utils
+@hono/node-server
+algo-safe
+algorand-msgpack
+algosdk
+biatec-concentrated-liquidity-amm
+bignumber.js
+hi-base32
+hono
+js-sha512
+json-bigint
+tweetnacl
+vlq
