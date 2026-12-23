@@ -7,11 +7,13 @@ using Algorand.Algod.Model;
 using Algorand.Algod.Model.Transactions;
 using ActionPreview = Biatec.Chat.Core.Data.ActionPreview;
 using ActionStep = Biatec.Chat.Core.Data.ActionStep;
+using AgentMode = Biatec.Chat.Core.Data.AgentMode;
 using ActionPreviewStatus = Biatec.Chat.Core.Data.ActionPreviewStatus;
 using SessionTier = Biatec.Chat.Core.Data.SessionTier;
 using Biatec.Chat.Api.Data;
 using Biatec.Chat.Api.Auth;
 using Biatec.Chat.Api.Auth.Elevation;
+using Biatec.Chat.Api.Chat.Cancel;
 using Biatec.Chat.Api.Chat.Confirm;
 using Biatec.Chat.Api.Config;
 using Biatec.Chat.Api.Consent;
@@ -157,10 +159,13 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
     private sealed class FakeMcp : IBiatecMcpClient
     {
         public readonly List<string> Submits = [];
-        public Task<McpToolResult> SubmitTransactionToBlockchainAsync(McpCallContext ctx, string network, string signedTransactionBase64, CancellationToken ct = default)
+        public bool SubmitFails;
+        public Func<Task>? DuringSubmit;
+        public async Task<McpToolResult> SubmitTransactionToBlockchainAsync(McpCallContext ctx, string network, string signedTransactionBase64, CancellationToken ct = default)
         {
             Submits.Add(signedTransactionBase64);
-            return Task.FromResult(new McpToolResult(false, "", null));
+            if (DuringSubmit is not null) await DuringSubmit();
+            return new McpToolResult(SubmitFails, "", null);
         }
         public Task<IReadOnlyList<McpToolInfo>> GetToolsAsync(McpCallContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<McpToolResult> ListAlgorandAddressesAsync(McpCallContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
@@ -175,7 +180,8 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
     private sealed class FakeConfirmer : ITransactionConfirmer
     {
         public Task<TxConfirmation> WaitAsync(string network, string txId, ulong lastValid, CancellationToken ct = default) =>
-            Task.FromResult(new TxConfirmation(TxConfirmationState.Confirmed, 4242));
+            Throws ? throw new HttpRequestException("algod down") : Task.FromResult(new TxConfirmation(TxConfirmationState.Confirmed, 4242));
+        public bool Throws;
     }
 
     private sealed class FakeEvidence : IEvidenceLog
@@ -197,6 +203,7 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
     private readonly Account _user = new();
     private readonly MemoryVault _vault = new();
     private readonly FakeMcp _mcp = new();
+    private readonly FakeConfirmer _confirmer = new();
     private readonly FakeEvidence _evidence = new();
     private readonly MockConsentServer _server = new();
     private readonly FakeMetadata _metadata = new();
@@ -271,7 +278,7 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
     }
 
     private ConfirmService NewConfirm(ChatDbContext db) =>
-        new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _wallet, _mcp, new FakeConfirmer(), _evidence, _clock,
+        new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _wallet, _mcp, _confirmer, _evidence, _clock,
             NullLogger<ConfirmService>.Instance);
 
     private ConsentReceiptService NewReceipts() =>
@@ -369,6 +376,297 @@ public sealed class ConsentOrchestratorTests : IAsyncLifetime
         _server.State = "approved";
         Assert.Equal(ConsentState.Pending, (await AdvanceAsync(b.PreviewId, afterSeconds: 0)).Status.State);
         Assert.Equal(ConsentState.Approved, (await AdvanceAsync(b.PreviewId, afterSeconds: 2)).Status.State);
+    }
+
+    /// <summary>A consent stream: one DbContext and the session and tenant it was opened with, for every poll. The clock moves one interval on first.</summary>
+    private async Task<ConsentAdvance> StreamPollAsync(ConsentOrchestrator stream, Guid previewId, int seconds = 8)
+    {
+        _clock.Now = _clock.Now.AddSeconds(seconds);
+        return await stream.AdvanceAsync(_tenant, _session, previewId, CancellationToken.None);
+    }
+
+    // BCHAT-061
+    [Fact]
+    public async Task SlowDown_StaysInForce_ForTheRestOfTheStream()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using var db = NewContext();
+        var stream = NewOrchestrator(db);
+        Assert.Equal(TimeSpan.FromSeconds(2), (await StreamPollAsync(stream, b.PreviewId)).PollAfter);
+        _server.State = "slow_down";
+        Assert.Equal(TimeSpan.FromSeconds(7), (await StreamPollAsync(stream, b.PreviewId)).PollAfter);
+        _server.State = "pending";
+        Assert.Equal(TimeSpan.FromSeconds(7), (await StreamPollAsync(stream, b.PreviewId)).PollAfter);
+        // Asked again after the old interval: answered from the stored state, Biatec OIDC is not polled.
+        var polls = _server.TokenRequests.Count;
+        Assert.Equal(TimeSpan.FromSeconds(4), (await StreamPollAsync(stream, b.PreviewId, 3)).PollAfter);
+        Assert.Equal(polls, _server.TokenRequests.Count);
+        // A slow_down another follower received counts here too.
+        _server.State = "slow_down";
+        Assert.Equal(TimeSpan.FromSeconds(12), (await AdvanceAsync(b.PreviewId)).PollAfter);
+        _server.State = "pending";
+        Assert.Equal(TimeSpan.FromSeconds(4), (await StreamPollAsync(stream, b.PreviewId)).PollAfter);
+    }
+
+    // BCHAT-048: two followers of one consent. The one that did not sign reports the stored outcome, before and after the consent window.
+    [Theory]
+    [InlineData(StepStatus.Confirmed, ConfirmOutcome.Landed, "landed")]
+    [InlineData(StepStatus.Submitted, ConfirmOutcome.Submitted, "submitted")]
+    public async Task AFollowerThatDidNotSign_GetsTheStoredOutcomeWithItsTxIds_AndNeverExpiresIt(StepStatus stored, ConfirmOutcome outcome, string wire)
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using var db = NewContext();
+        var stream = NewOrchestrator(db);
+        Assert.False((await StreamPollAsync(stream, b.PreviewId)).Terminal);
+
+        _server.State = "approved";
+        Assert.Equal(ConfirmOutcome.Landed, (await AdvanceAsync(b.PreviewId)).Result!.Outcome);
+        if (stored == StepStatus.Submitted) // broadcast, not yet seen on chain
+            await using (var other = NewContext())
+            {
+                await other.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Submitted));
+                await other.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.InProgress));
+            }
+        var before = await LoadAsync(b.PreviewId);
+        var recorded = _evidence.Entries.Count;
+
+        foreach (var seconds in new[] { 8, 400 })
+        {
+            var r = await StreamPollAsync(stream, b.PreviewId, seconds);
+            if (stored == StepStatus.Submitted && seconds < ConsentOrchestrator.SettleWait.TotalSeconds)
+            {
+                Assert.False(r.Terminal); // not an outcome yet: the follower that submits may still learn more
+                Assert.Null(r.Result);
+                continue;
+            }
+            Assert.True(r.Terminal);
+            Assert.Equal(ConsentState.Approved, r.Status.State);
+            Assert.Null(r.Status.BindingCode);
+            Assert.Equal(outcome, r.Result!.Outcome);
+            Assert.Equal(b.Group.TxIds, r.Result.TxIds);
+            Assert.Null(r.Result.ErrorCode);
+            Assert.Equal(wire, ConsentEndpoints.ToResponse(r.Result).Status);
+        }
+        var after = await LoadAsync(b.PreviewId);
+        Assert.Equal(stored, after.Step.Status);
+        Assert.Equal(before.Preview.Status, after.Preview.Status);
+        Assert.Equal(ConsentRequestStatus.Approved, after.Consent.Status);
+        Assert.Equal(recorded, _evidence.Entries.Count);
+        Assert.Single(_mcp.Submits);
+    }
+
+    // The window is found elapsed by several followers at once: one ends the consent, the others report what it stored, one evidence entry.
+    [Fact]
+    public async Task ManyFollowersAtTheEndOfTheWindow_EndTheConsentOnce()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _clock.Now = _clock.Now.AddSeconds(301);
+        var all = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(async () =>
+        {
+            await using var db = NewContext();
+            return await NewOrchestrator(db).AdvanceAsync(_tenant, _session, b.PreviewId, CancellationToken.None);
+        })));
+        Assert.All(all, r => { Assert.Equal(ConsentState.TimedOut, r.Status.State); Assert.Equal("consent_expired", r.Result!.ErrorCode); });
+        Assert.Single(_evidence.Entries, e => e.Kind == "consent_expired");
+        Assert.Equal(StepStatus.Expired, (await LoadAsync(b.PreviewId)).Step.Status);
+    }
+
+    // While another follower is signing there is no outcome yet: approved, not the end of the stream, and nothing is expired under it.
+    [Fact]
+    public async Task WhileAnotherFollowerIsSigning_TheStreamKeepsWaiting()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using (var other = NewContext())
+        {
+            await other.ConsentRequests.ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentRequestStatus.Approved).SetProperty(c => c.LastPolledAt, _clock.Now.AddSeconds(299)));
+            await other.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Signed));
+        }
+        var r = await AdvanceAsync(b.PreviewId, afterSeconds: 301);
+        Assert.Equal(ConsentState.Approved, r.Status.State);
+        Assert.Null(r.Result);
+        Assert.False(r.Terminal);
+        Assert.Equal(StepStatus.Signed, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "consent_expired");
+    }
+
+    // Submitted is stored before the group is handed on: a follower is not told "submitted" with an id that will never exist.
+    [Fact]
+    public async Task AFollowerDuringASubmissionThatIsRefused_IsNeverToldItWasSubmitted()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using var db = NewContext();
+        var follower = NewOrchestrator(db);
+        ConsentAdvance? during = null;
+        _mcp.SubmitFails = true;
+        _mcp.DuringSubmit = async () => during = await follower.AdvanceAsync(_tenant, _session, b.PreviewId, CancellationToken.None);
+        _server.State = "approved";
+        Assert.Equal("submit_failed", (await AdvanceAsync(b.PreviewId)).Result!.ErrorCode);
+
+        Assert.Equal(ConsentState.Approved, during!.Status.State);
+        Assert.Null(during.Result);
+        Assert.False(during.Terminal);
+        var after = await StreamPollAsync(follower, b.PreviewId);
+        Assert.True(after.Terminal);
+        Assert.Equal("action_failed", after.Result!.ErrorCode);
+        Assert.Empty(after.Result.TxIds);
+    }
+
+    // Tracking fails after the group was handed on: the caller that did the work is told so at once, nobody else is settling it.
+    [Fact]
+    public async Task AResumeThatThrowsAfterTheSubmit_ReportsSubmittedWithItsTxIds()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _confirmer.Throws = true;
+        _server.State = "approved";
+        var r = await AdvanceAsync(b.PreviewId);
+        Assert.Single(_mcp.Submits);
+        Assert.True(r.Terminal);
+        Assert.Equal(ConfirmOutcome.Submitted, r.Result!.Outcome);
+        Assert.Equal(b.Group.TxIds, r.Result.TxIds);
+        Assert.Equal(StepStatus.Submitted, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "consent_expired");
+    }
+
+    // The widget asks a last time 10 seconds after the consent window: a transaction that may still land is never held back from that poll.
+    [Fact]
+    public async Task ALateApprovalLeftSubmitted_IsReportedToTheLastPollAfterTheWindow()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        var end = (await LoadAsync(b.PreviewId)).Consent.ExpiresAt;
+        _clock.Now = end.AddSeconds(-30);
+        _confirmer.Throws = true;
+        _server.State = "approved";
+        await AdvanceAsync(b.PreviewId, afterSeconds: 0);
+
+        Assert.False((await AdvanceAsync(b.PreviewId, afterSeconds: 10)).Terminal); // another follower, inside the window: still being settled
+        _clock.Now = end.AddSeconds(10);
+        var last = await AdvanceAsync(b.PreviewId, afterSeconds: 0);
+        Assert.True(last.Terminal);
+        Assert.Equal(ConfirmOutcome.Submitted, last.Result!.Outcome);
+        Assert.Equal(b.Group.TxIds, last.Result.TxIds);
+    }
+
+    // The denial is claimed first and its receipt fetched before the step ends: a follower in between waits for the result, but not for ever.
+    [Fact]
+    public async Task AFollowerWhileADenialIsBeingEnded_WaitsForItsResult()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using (var other = NewContext())
+            await other.ConsentRequests.ExecuteUpdateAsync(u => u.SetProperty(c => c.Status, ConsentRequestStatus.Denied).SetProperty(c => c.LastPolledAt, _clock.Now));
+        await using var db = NewContext();
+        var follower = NewOrchestrator(db);
+        var during = await StreamPollAsync(follower, b.PreviewId, 3);
+        Assert.Equal(ConsentState.Denied, during.Status.State);
+        Assert.Null(during.Result);
+        Assert.False(during.Terminal);
+
+        // The follower that was ending it never finished: denied is still true, and the stream ends.
+        var late = await StreamPollAsync(follower, b.PreviewId, 200);
+        Assert.Equal(ConsentState.Denied, late.Status.State);
+        Assert.True(late.Terminal);
+
+        await using (var other = NewContext())
+            await other.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Cancelled));
+        Assert.Equal("consent_denied", (await StreamPollAsync(follower, b.PreviewId, 3)).Result!.ErrorCode);
+    }
+
+    /// <summary>Runs something in another request while the CIBA poll is on its way.</summary>
+    private sealed class DuringPoll(ICibaTokenClient inner, Func<Task> meanwhile) : ICibaTokenClient
+    {
+        public async Task<CibaPollOutcome> PollAsync(Uri tokenEndpoint, string clientId, string clientSecret, string resource, string authReqId, CancellationToken ct = default)
+        {
+            var r = await inner.PollAsync(tokenEndpoint, clientId, clientSecret, resource, authReqId, ct);
+            await meanwhile();
+            return r;
+        }
+    }
+
+    private async Task<CancelOutcome> CancelAsync(Guid previewId, string groupHash)
+    {
+        await using var db = NewContext();
+        return (await new CancelService(db, _clock, NullLogger<CancelService>.Instance).CancelAsync(_session, previewId, groupHash, CancellationToken.None)).Outcome;
+    }
+
+    // BCHAT-048, the lesser variant: the cancel wins, then the poll's answer arrives. It stays cancelled, with no false "expired" or "denied".
+    [Theory]
+    [InlineData("approved")]
+    [InlineData("denied")]
+    [InlineData("expired")]
+    [InlineData("pending")]
+    public async Task ACancelDuringThePoll_StaysCancelled_WhateverThePollAnswers(string answer)
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _server.State = answer;
+        var cancelled = CancelOutcome.NotFound;
+        await using var db = NewContext();
+        var orchestrator = new ConsentOrchestrator(db, NewConfirm(db), new DuringPoll(new CibaTokenClient(new HttpClient(_server)), async () => cancelled = await CancelAsync(b.PreviewId, b.Group.GroupHash)),
+            _metadata, new FakeSecrets(), Options.Create(new OidcOptions { Issuer = Issuer, McpResource = Resource }), _evidence, _clock, NullLogger<ConsentOrchestrator>.Instance, NewReceipts());
+        var r = await orchestrator.AdvanceAsync(_tenant, _session, b.PreviewId, CancellationToken.None);
+
+        Assert.Equal(CancelOutcome.Cancelled, cancelled);
+        Assert.Equal(ConsentState.Denied, r.Status.State);
+        Assert.Equal("action_cancelled", r.Result!.ErrorCode);
+        var (preview, step, consent) = await LoadAsync(b.PreviewId);
+        Assert.Equal(StepStatus.Cancelled, step.Status);
+        Assert.Equal(ActionPreviewStatus.Cancelled, preview.Status);
+        Assert.Equal(ConsentRequestStatus.Cancelled, consent.Status);
+        Assert.Single(_wallet.Calls); // only the first call, which asked for consent
+        Assert.Empty(_mcp.Submits);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind is "consent_expired" or "consent_denied");
+    }
+
+    // The same race one moment later: the approval is claimed, then the cancel reaches the step row before the resume does.
+    [Fact]
+    public async Task ACancelThatTakesTheStepAfterTheApproval_IsNotTurnedIntoExpired()
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using (var other = NewContext()) // CancelService has flipped the step and is about to flip the rest
+            await other.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Cancelled));
+        _server.State = "approved";
+        var r = await AdvanceAsync(b.PreviewId);
+        Assert.Equal("action_cancelled", r.Result!.ErrorCode);
+        Assert.Equal(StepStatus.Cancelled, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.Empty(_mcp.Submits);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "consent_expired");
+    }
+
+    // BCHAT-057: PUT /session/agent and a logout write the database row; the stream still holds the session it was opened with.
+    [Theory]
+    [InlineData("paused", "agent_paused")]
+    [InlineData("analyze", "agent_analyze_only")]
+    [InlineData("logout", "sign_in_required")]
+    public async Task ARestrictionSetInAnotherRequest_StopsAnOpenStreamBeforeSigning(string change, string code)
+    {
+        var b = await BuildPreviewAsync();
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using var db = NewContext();
+        var stream = NewOrchestrator(db);
+        await StreamPollAsync(stream, b.PreviewId);
+        await using (var other = NewContext())
+            await (change switch
+            {
+                "paused" => other.ChatSessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.Paused, true)),
+                "analyze" => other.ChatSessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentMode, AgentMode.Analyze)),
+                _ => other.ChatSessions.ExecuteDeleteAsync(),
+            });
+        _server.State = "approved";
+        var r = await StreamPollAsync(stream, b.PreviewId);
+
+        Assert.Equal(code, r.Result!.ErrorCode);
+        Assert.DoesNotContain(_wallet.Calls, c => c.Bearer == ConsentToken);
+        Assert.Empty(_mcp.Submits);
+        Assert.Equal(StepStatus.Cancelled, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "consent_expired");
     }
 
     [Fact]
