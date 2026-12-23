@@ -583,6 +583,31 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WhenTheKeyCannotBeCompared_AKnownMismatchStands_UntilACheckClearsIt()
+    {
+        await using var a = Host();
+        await AppendAsync(a, Guid.NewGuid(), 1);
+        using var right = SecretEvidenceKeyMaterial.FromBase64(_master);
+        var material = new FakeMaterial(right) { Error = new TimeoutException() };
+        var store = Store(a, material);
+        var status = new EvidenceKeyStatus();
+        var (service, _) = Check(store, status);
+        Assert.False(await EvidenceKeyGuard.IsMismatchedAsync(store, default, status)); // unknown, and nothing known before
+
+        (material.Error, material.NoKey) = (null, true);
+        Assert.True(await EvidenceKeyGuard.IsMismatchedAsync(store, default, status));
+        material.Error = new TimeoutException();
+        Assert.True(await EvidenceKeyGuard.IsMismatchedAsync(store, default, status)); // unknown, but the mismatch is known
+        Assert.False(await service.CheckAsync(default));
+        Assert.True(status.Mismatched);
+
+        (material.Error, material.NoKey) = (null, false);
+        Assert.True(await service.CheckAsync(default));
+        material.Error = new TimeoutException();
+        Assert.False(await EvidenceKeyGuard.IsMismatchedAsync(store, default, status));
+    }
+
+    [Fact]
     public async Task DatabaseErrorAtStart_IsNotAMismatch()
     {
         var services = new ServiceCollection();
@@ -652,7 +677,7 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheApplicationsOwnConfirmService_RefusesWhileTheKeyIsWrong()
+    public async Task TheApplicationsOwnConfirmService_RefusesWhileTheKeyIsWrong_AlsoWhenItCannotBeComparedAgain()
     {
         await using (var before = Host()) await AppendAsync(before, Guid.NewGuid(), 1);
         await using var host = Host(master: OtherMaster());
@@ -678,6 +703,24 @@ public sealed class EvidenceKeyStoreTests : IAsyncLifetime
         var r = await scope.ServiceProvider.GetRequiredService<Biatec.Chat.Api.Chat.Confirm.ConfirmService>()
             .ConfirmAsync(tenant, session, preview.Id, hash, "https://web.biatec.io", default);
         Assert.Equal(Biatec.Chat.Api.Chat.Confirm.ConfirmService.EvidenceUnavailableCode, r.ErrorCode);
+
+        // The key source does not answer any more; the application still knows its verdict.
+        using var right = SecretEvidenceKeyMaterial.FromBase64(_master);
+        await using var throttled = host.WithWebHostBuilder(b => b.ConfigureServices(s =>
+        {
+            s.RemoveAll<IEvidenceKeyStore>();
+            s.AddSingleton<IEvidenceKeyStore>(Store(host, new FakeMaterial(right) { Error = new TimeoutException() }));
+        }));
+        async Task<string?> ConfirmAgainAsync()
+        {
+            await using var again = throttled.Services.CreateAsyncScope();
+            return (await again.ServiceProvider.GetRequiredService<Biatec.Chat.Api.Chat.Confirm.ConfirmService>()
+                .ConfirmAsync(tenant, session, preview.Id, hash, "https://web.biatec.io", default)).ErrorCode;
+        }
+        throttled.Services.GetRequiredService<EvidenceKeyStatus>().Mismatched = true;
+        Assert.Equal(Biatec.Chat.Api.Chat.Confirm.ConfirmService.EvidenceUnavailableCode, await ConfirmAgainAsync());
+        throttled.Services.GetRequiredService<EvidenceKeyStatus>().Mismatched = false;
+        Assert.NotEqual(Biatec.Chat.Api.Chat.Confirm.ConfirmService.EvidenceUnavailableCode, await ConfirmAgainAsync()); // past the gate
     }
 
     [Fact]

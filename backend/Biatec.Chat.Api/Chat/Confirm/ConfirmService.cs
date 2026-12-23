@@ -72,16 +72,17 @@ public sealed class ConfirmService(
     IEnumerable<IPreviewFreshnessGate>? freshnessGates = null,
     Biatec.Chat.Tools.Caps.ISpendCaps? caps = null,
     Biatec.Chat.Tools.Caps.NoDevice.INoDeviceGate? noDevice = null,
-    IEvidenceKeyStore? evidenceKeys = null)
+    IEvidenceKeyStore? evidenceKeys = null,
+    Biatec.Chat.Api.Evidence.Keys.EvidenceKeyStatus? evidenceKeyStatus = null)
 {
     public const string EvidenceUnavailableCode = "evidence_unavailable";
     public const string EvidenceUnavailableMessage = "Payments and other signed actions are paused here, because the service cannot keep a verifiable record of them right now. Nothing was signed; please try again later.";
 
     /// <summary>
     /// BCHAT-053: true when this backend holds the wrong evidence key. Recording is best effort and swallows its failures, so without
-    /// this check an action would be signed and leave no evidence. Any other failure to check keeps the best-effort behaviour.
+    /// this check an action would be signed and leave no evidence. When it cannot be checked, a known mismatch stands; otherwise recording stays best effort.
     /// </summary>
-    private Task<bool> EvidenceKeyMismatchedAsync(CancellationToken ct) => Biatec.Chat.Api.Evidence.Keys.EvidenceKeyGuard.IsMismatchedAsync(evidenceKeys, ct);
+    private Task<bool> EvidenceKeyMismatchedAsync(CancellationToken ct) => Biatec.Chat.Api.Evidence.Keys.EvidenceKeyGuard.IsMismatchedAsync(evidenceKeys, ct, evidenceKeyStatus);
 
     public const string OutageMessage = "The sign-in service is unavailable. Your session is unchanged; please try again shortly.";
 

@@ -8,8 +8,8 @@ public static class EvidenceKeyGuard
 {
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>True only when it is proven that nothing can be signed (a mismatch, or no key that can be activated). A check that could not be made (database or KMS error) is false: it says nothing about the key.</summary>
-    public static async Task<bool> IsMismatchedAsync(IEvidenceKeyStore? keys, CancellationToken ct)
+    /// <summary>True only when it is proven that nothing can be signed (a mismatch, or no key that can be activated). A check that could not be made (database or KMS error) says nothing about the key, so the last verdict in <paramref name="status"/> stands: false unless a mismatch is known.</summary>
+    public static async Task<bool> IsMismatchedAsync(IEvidenceKeyStore? keys, CancellationToken ct, EvidenceKeyStatus? status = null)
     {
         if (keys is null) return false;
         try
@@ -19,8 +19,12 @@ public static class EvidenceKeyGuard
             await keys.EnsureActiveKeyMatchesAsync(limit.Token);
             return false;
         }
-        catch (EvidenceKeyMismatchException) { return true; }
-        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
+        catch (EvidenceKeyMismatchException)
+        {
+            if (status is not null) status.Mismatched = true; // known from now on; only the periodic check clears it, and reports that
+            return true;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return status?.Mismatched == true; }
     }
 
     /// <summary>Endpoints that cannot answer without a signature (evidence export, agent mode, admin changes) say so with 503.</summary>
@@ -83,7 +87,7 @@ public sealed class EvidenceKeyCheckService(IServiceProvider sp, EvidenceKeyStat
     }
 }
 
-/// <summary>The verdict of the last completed <see cref="EvidenceKeyCheckService"/> check.</summary>
+/// <summary>The last known verdict: set by <see cref="EvidenceKeyCheckService"/> and by a payment that finds a mismatch, cleared only by the former.</summary>
 public sealed class EvidenceKeyStatus
 {
     private volatile bool _mismatched;
