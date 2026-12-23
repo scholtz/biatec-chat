@@ -99,6 +99,7 @@
     "agentPaused": "The agent was paused while the approval was waiting, so the action was cancelled. Nothing was signed. Resume the agent and ask for it again.",
     "agentAnalyzeOnly": "The agent was set to analyze only while the approval was waiting, so the action was cancelled. Nothing was signed. Change the mode and ask for it again.",
     "actionCancelled": "This action was cancelled before it was signed.",
+    "evidenceUnavailable": "Nothing was signed, because the record of this action cannot be written at the moment. Please try again later.",
     "actionFailed": "This action could not be completed, and its transaction did not go through. Ask for a fresh preview to try again."
   }
 }

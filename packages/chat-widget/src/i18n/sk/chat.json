@@ -99,6 +99,7 @@
     "agentPaused": "Agent bol pozastavený počas čakania na schválenie, preto bola akcia zrušená. Nič sa nepodpísalo. Obnovte agenta a požiadajte o ňu znova.",
     "agentAnalyzeOnly": "Agent bol prepnutý len na analýzu počas čakania na schválenie, preto bola akcia zrušená. Nič sa nepodpísalo. Zmeňte režim a požiadajte o ňu znova.",
     "actionCancelled": "Táto akcia bola zrušená skôr, než bola podpísaná.",
+    "evidenceUnavailable": "Nič sa nepodpísalo, pretože záznam o tejto akcii momentálne nemožno zapísať. Skúste to prosím neskôr.",
     "actionFailed": "Túto akciu sa nepodarilo dokončiť a jej transakcia neprebehla. Ak to chcete skúsiť znova, požiadajte o nový náhľad."
   }
 }

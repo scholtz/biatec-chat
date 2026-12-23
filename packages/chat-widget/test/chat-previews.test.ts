@@ -106,6 +106,7 @@ afterEach(() => {
   root?.unmount();
   root = null;
   document.body.innerHTML = "";
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -301,7 +302,14 @@ describe("preview cards in the conversation", () => {
     });
 
     it("a confirm that never arrived can be reviewed and confirmed again", async () => {
-      const { w, confirm } = await lost(result("awaiting_confirmation"));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { w, confirm, reconcile } = await lost(result("awaiting_confirmation"), result("awaiting_confirmation"));
+      // One look is not enough: the confirm may still be on its way.
+      expect(reconcile).toHaveBeenCalledTimes(1);
+      expect(w.get("article.bc-card").attributes("data-status")).toBe("unknown");
+      await vi.advanceTimersByTimeAsync(6_500);
+      vi.useRealTimers();
+      await flushPromises();
       expect(w.get(".bc-preview-note").text()).toContain("nothing was submitted");
       confirm.mockResolvedValueOnce(result("landed", { txIds: ["TX6"] }));
       await confirmClick(w);

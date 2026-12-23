@@ -135,6 +135,7 @@ const CODE_TEXT: Record<string, string> = {
   too_many_pending: "consent.tooManyPending",
   action_cancelled: "consent.actionCancelled",
   action_failed: "consent.actionFailed",
+  evidence_unavailable: "consent.evidenceUnavailable",
   expired: "chat.previewNotLanded",
   network_rejected: "chat.previewNetworkRejected",
   submit_failed: "chat.previewSubmitFailed",
@@ -576,6 +577,7 @@ export function useChat(svc: ChatServices) {
       return entry && openOutcome(entry) === hash ? entry : null;
     };
     const run = async (): Promise<void> => {
+      let notConfirmed = false;
       for (const ms of OUTCOME_CHECK_MS.slice(from)) {
         await sleepUnlessAborted(jitter(ms), ctl.signal);
         await untilVisible(ctl.signal);
@@ -586,6 +588,11 @@ export function useChat(svc: ChatServices) {
         const now = open();
         if (!now) return;
         now.checking = false;
+        // The confirm whose answer was lost may still be on its way to the backend: "never confirmed" counts only when a later look says it again.
+        if (r?.status === "awaiting_confirmation" && !notConfirmed) {
+          notConfirmed = true;
+          continue;
+        }
         if (r && takeOutcome(now, hash, r)) return;
       }
     };

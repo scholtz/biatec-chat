@@ -218,12 +218,14 @@ describe("following a phone approval", () => {
     ["unproven_client_blocked", "could not prove its domain"],
     ["consent_unsupported", "cannot be approved on your phone"],
     ["too_many_pending", "try again in a little while"],
+    ["evidence_unavailable", "the record of this action cannot be written"],
   ])("%s on the confirm answer shows its own text", async (errorCode, text) => {
     const m = await mountChat(fakeConsent(), [{ type: "preview_card", preview: preview() }]);
     wrapper = m.wrapper;
     m.confirm.mockResolvedValueOnce(result("failed", { errorCode, message: "The backend says so" }));
     await m.chat.confirmPreview("p1");
     expect(m.entry().note).toContain(text);
+    expect(m.entry().preview.status).toBe("AwaitingConfirmation"); // still confirmable
   });
 
   it("an unknown reason falls back to the backend's message", async () => {
@@ -363,7 +365,8 @@ describe("following a phone approval", () => {
   it.each([
     ["action_cancelled", "Denied", "Cancelled", "was cancelled before it was signed"],
     ["action_failed", "Approved", "Failed", "its transaction did not go through"],
-  ] as const)("%s, the stored outcome a second tab gets, has its own text", async (errorCode, state, card, text) => {
+    ["evidence_unavailable", "Approved", "Failed", "the record of this action cannot be written"],
+  ] as const)("%s at the end of an approval closes the card and has its own text", async (errorCode, state, card, text) => {
     const consent = fakeConsent({
       stream: vi.fn(async function* () {
         yield status(ended(state));
