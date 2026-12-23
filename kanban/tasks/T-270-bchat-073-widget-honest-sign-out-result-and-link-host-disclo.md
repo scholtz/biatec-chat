@@ -34,6 +34,10 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: Signed out only with an Anonymous session in hand; always show the host unless the label is exactly that host.
+- In, from T-285 (PR #495): a text in English and Slovak for the answer 409 `agent_changed` (the agent mode was changed elsewhere meanwhile; show the current mode).
+- In, from the review of T-269 (PR #499): Activity logs "Rejected on phone" for an action that was cancelled in another tab.
+- In, from the review of PR #495: after a 409 the widget reloads the agent state, and a change of the mode sends only the mode. Today a tab with an old state that tries
+  "allow prepare" again also sends `paused:false`, which lifts a pause made in another tab.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work

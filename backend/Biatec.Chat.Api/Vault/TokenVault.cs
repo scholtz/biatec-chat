@@ -39,6 +39,9 @@ public sealed class VaultOptions
 
     /// <summary>How long a caller waits for another pod's refresh before giving up.</summary>
     public TimeSpan WaitTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long the end of a session (logout, sweep, new sign-in) waits for a refresh in progress before it goes ahead without the lock.</summary>
+    public TimeSpan EndWaitTimeout { get; set; } = TimeSpan.FromSeconds(5);
 }
 
 public interface ITokenVault
@@ -70,6 +73,21 @@ public interface ITokenVault
         await PutAsync(sessionId, next, ct);
         return current;
     }
+
+    /// <summary>
+    /// Ends the entry: hands it to <paramref name="retire"/> (revoke or park its refresh token) and only then deletes it, so a crash or an
+    /// error in between leaves an entry the sweeper still finds. When <paramref name="retire"/> throws, nothing is deleted. An entry that a
+    /// refresh rotated meanwhile is retired as well before it is deleted, and a refresh still in flight cannot re-create it (BCHAT-063).
+    /// Returns the last entry retired, or null when there was none. The default implementation is a plain read and delete for in-memory
+    /// stores; <see cref="TokenVault"/> takes the refresh lock, but goes ahead without it after <see cref="VaultOptions.EndWaitTimeout"/>.
+    /// </summary>
+    async Task<TokenVaultEntry?> EndAsync(string sessionId, Func<TokenVaultEntry, Task> retire, CancellationToken ct = default)
+    {
+        var current = await GetAsync(sessionId, ct);
+        if (current is not null) await retire(current);
+        await DeleteAsync(sessionId, ct);
+        return current;
+    }
 }
 
 /// <summary>Tokens encrypted with an envelope scheme and stored in Redis keyed by session id. Nothing here logs a token.</summary>
@@ -77,6 +95,7 @@ public sealed class TokenVault(
     IConnectionMultiplexer redis,
     IKeyProvider keys,
     ITokenRefresher refresher,
+    IRefreshTokenRetirement retirement,
     IOptions<VaultOptions> options,
     ILogger<TokenVault> log,
     TimeProvider? clock = null) : ITokenVault
@@ -101,7 +120,11 @@ public sealed class TokenVault(
     public async Task<TokenVaultEntry?> GetAsync(string sessionId, CancellationToken ct = default)
     {
         byte[]? blob = await Db.StringGetAsync(EntryKey(sessionId));
-        if (blob is null) return null;
+        return blob is null ? null : await OpenAsync(sessionId, blob, ct);
+    }
+
+    private async Task<TokenVaultEntry?> OpenAsync(string sessionId, byte[] blob, CancellationToken ct)
+    {
         var plain = await VaultCrypto.OpenAsync(keys, sessionId, blob, ct);
         try { return JsonSerializer.Deserialize<TokenVaultEntry>(plain); }
         finally { CryptographicOperations.ZeroMemory(plain); }
@@ -123,23 +146,57 @@ public sealed class TokenVault(
             var lockToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
             if (await Db.StringSetAsync(LockKey(sessionId), lockToken, _o.LockTtl, When.NotExists))
             {
-                try
-                {
-                    // Another pod may have refreshed between our read and taking the lock.
-                    entry = await GetAsync(sessionId, ct);
-                    if (entry is null || _clock.GetUtcNow() >= entry.AbsoluteExpiresAt) return null;
-                    if (IsFresh(entry)) return entry.AccessToken;
-                    if (await Db.KeyExistsAsync(FailKey(sessionId)))
-                        throw new VaultRefreshException("A recent token refresh for this session failed.");
-                    return await RefreshAsync(sessionId, entry, lockToken, ct);
-                }
-                finally { await ReleaseAsync(sessionId, lockToken); }
+                // A caller that goes away stops waiting, but a refresh that has started is finished: the identity provider may already
+                // have rotated the refresh token, and abandoning the call would lose the new one without a record.
+                return await RefreshLockedAsync(sessionId, lockToken).WaitAsync(ct);
             }
 
             if (_clock.GetUtcNow() >= deadline)
                 throw new VaultRefreshException("Timed out waiting for a token refresh in progress.");
             await Task.Delay(50, ct);
         }
+    }
+
+    private async Task<string?> RefreshLockedAsync(string sessionId, string lockToken)
+    {
+        try
+        {
+            // Another pod may have refreshed between the caller's read and taking the lock.
+            var entry = await GetAsync(sessionId);
+            if (entry is null || _clock.GetUtcNow() >= entry.AbsoluteExpiresAt) return null;
+            if (IsFresh(entry)) return entry.AccessToken;
+            if (await Db.KeyExistsAsync(FailKey(sessionId)))
+                throw new VaultRefreshException("A recent token refresh for this session failed.");
+            return await RefreshAsync(sessionId, entry, lockToken);
+        }
+        finally { await ReleaseAsync(sessionId, lockToken); }
+    }
+
+    public async Task<TokenVaultEntry?> EndAsync(string sessionId, Func<TokenVaultEntry, Task> retire, CancellationToken ct = default)
+    {
+        // Waiting for a refresh in progress lets it store the rotated token, which is then the one retired. It is a courtesy, not a
+        // condition: without the lock the comparison in EndIfUnchanged and the existence check in WriteIfLocked keep this correct.
+        var lockToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        var deadline = _clock.GetUtcNow() + _o.EndWaitTimeout;
+        bool locked;
+        while (!(locked = await Db.StringSetAsync(LockKey(sessionId), lockToken, _o.LockTtl, When.NotExists)) && _clock.GetUtcNow() < deadline)
+            await Task.Delay(50, ct);
+        if (!locked) log.LogWarning("Ending session {Session} without the vault lock: a token refresh is still in progress.", Redact.Session(sessionId));
+        try
+        {
+            TokenVaultEntry? retired = null;
+            while (true)
+            {
+                byte[]? blob = await Db.StringGetAsync(EntryKey(sessionId));
+                if (blob is null || await OpenAsync(sessionId, blob, ct) is not { } entry) return retired;
+                await retire(entry);
+                retired = entry;
+                if ((int)await Db.ScriptEvaluateAsync(EndIfUnchanged, [(RedisKey)LockKey(sessionId), (RedisKey)EntryKey(sessionId)], [blob]) == 1)
+                    return retired;
+                // A refresh stored rotated tokens after the read: retire those too.
+            }
+        }
+        finally { if (locked) await ReleaseAsync(sessionId, lockToken); }
     }
 
     public async Task<TokenVaultEntry?> ReplaceAsync(string sessionId, Func<TokenVaultEntry, TokenVaultEntry?> replace, CancellationToken ct = default)
@@ -159,10 +216,8 @@ public sealed class TokenVault(
                     var ttl = Ttl(next);
                     if (ttl <= TimeSpan.Zero) return null;
                     var blob = await SealAsync(sessionId, next, ct);
-                    var ok = (int)await Db.ScriptEvaluateAsync(WriteIfLocked,
-                        [(RedisKey)LockKey(sessionId), (RedisKey)EntryKey(sessionId)],
-                        [lockToken, blob, (long)Math.Max(1, ttl.TotalMilliseconds)]) == 1;
-                    if (!ok) throw new VaultRefreshException("The vault lock was lost before the replacement was stored.");
+                    if (!await StoreAsync(sessionId, lockToken, blob, ttl))
+                        throw new VaultRefreshException("The session ended or the vault lock was lost before the replacement was stored.");
                     return current;
                 }
                 finally { await ReleaseAsync(sessionId, lockToken); }
@@ -172,11 +227,11 @@ public sealed class TokenVault(
         }
     }
 
-    private async Task<string> RefreshAsync(string sessionId, TokenVaultEntry old, string lockToken, CancellationToken ct)
+    private async Task<string> RefreshAsync(string sessionId, TokenVaultEntry old, string lockToken)
     {
         TokenRefreshResult r;
-        try { r = await refresher.RefreshAsync(sessionId, old.RefreshToken, ct); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        try { r = await refresher.RefreshAsync(sessionId, old.RefreshToken, CancellationToken.None); }
+        catch (Exception ex)
         {
             // Waiters fail fast instead of presenting a refresh token that may already be spent. No token in the message.
             await Db.StringSetAsync(FailKey(sessionId), "1", TimeSpan.FromSeconds(5));
@@ -194,23 +249,54 @@ public sealed class TokenVault(
             Scopes = r.Scopes ?? old.Scopes,
             AbsoluteExpiresAt = old.AbsoluteExpiresAt,
         };
-        var blob = await SealAsync(sessionId, updated, ct);
-        var ttl = Ttl(updated);
-        // Write only while we still hold the lock, so a lock that expired mid-refresh cannot clobber a newer entry.
-        var ok = (int)await Db.ScriptEvaluateAsync(WriteIfLocked,
-            [(RedisKey)LockKey(sessionId), (RedisKey)EntryKey(sessionId)],
-            [lockToken, blob, (long)Math.Max(1, ttl.TotalMilliseconds)]) == 1;
-        if (!ok)
+        // Write only while the entry exists and we still hold the lock, so a session that ended mid-refresh is not re-created and a lock
+        // that expired mid-refresh cannot clobber a newer entry. Rotated tokens that end up in no entry are retired: nobody else knows them.
+        var stored = false;
+        try { stored = await StoreAsync(sessionId, lockToken, await SealAsync(sessionId, updated, CancellationToken.None), Ttl(updated)); }
+        finally { if (!stored) await RetireUnstoredAsync(sessionId, r, old); }
+        if (!stored)
         {
-            log.LogError("Refresh lock for session {Session} was lost before the rotated tokens were stored.", Redact.Session(sessionId));
-            throw new VaultRefreshException("Refresh lock was lost.");
+            log.LogWarning("Session {Session} ended, or its refresh lock was lost, before the rotated tokens were stored.", Redact.Session(sessionId));
+            throw new VaultRefreshException("The session ended or the refresh lock was lost during the refresh.");
         }
         log.LogDebug("Refreshed tokens for session {Session}", Redact.Session(sessionId));
         return updated.AccessToken;
     }
 
+    private async Task RetireUnstoredAsync(string sessionId, TokenRefreshResult r, TokenVaultEntry old)
+    {
+        // Without rotation the old token is still the current one, and whoever ended the session has retired it.
+        if (string.IsNullOrEmpty(r.RefreshToken) || r.RefreshToken == old.RefreshToken) return;
+        try { await retirement.RetireAsync(r.Tenant, r.RefreshToken); }
+        catch (Exception ex)
+        {
+            log.LogError("A rotated refresh token of session {Session} could be neither stored nor revoked nor parked: {ErrorType}", Redact.Session(sessionId), ex.GetType().Name);
+        }
+    }
+
+    /// <summary>True when the blob is what the vault now holds; false when the write was refused.</summary>
+    private async Task<bool> StoreAsync(string sessionId, string lockToken, byte[] blob, TimeSpan ttl)
+    {
+        try
+        {
+            return (int)await Db.ScriptEvaluateAsync(WriteIfLocked, [(RedisKey)LockKey(sessionId), (RedisKey)EntryKey(sessionId)],
+                [lockToken, blob, (long)Math.Max(1, ttl.TotalMilliseconds)]) == 1;
+        }
+        catch (Exception ex) when (ex is RedisException or TimeoutException)
+        {
+            // The answer was lost, not necessarily the write: look before treating the tokens as not stored.
+            byte[]? held = await Db.StringGetAsync(EntryKey(sessionId));
+            return held is not null && held.AsSpan().SequenceEqual(blob);
+        }
+    }
+
+    // Pods of the previous version run beside this one during a rolling update: key names, value formats and the meaning of the lock stay as they were.
     private const string WriteIfLocked =
-        "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('set', KEYS[2], ARGV[2], 'PX', ARGV[3]) return 1 end return 0";
+        "if redis.call('get', KEYS[1]) == ARGV[1] and redis.call('exists', KEYS[2]) == 1 then redis.call('set', KEYS[2], ARGV[2], 'PX', ARGV[3]) return 1 end return 0";
+
+    // The lock goes with the entry: a refresh still in flight, also on a pod of the previous version (whose write checks only the lock), can no longer store.
+    private const string EndIfUnchanged =
+        "if redis.call('get', KEYS[2]) == ARGV[1] then redis.call('del', KEYS[2], KEYS[1]) return 1 end return 0";
 
     private const string Unlock =
         "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0";
