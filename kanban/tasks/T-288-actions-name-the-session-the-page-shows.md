@@ -5,7 +5,7 @@ status: blocked
 priority: P2
 epic: "Security"
 blocked_by: [T-268]
-area: ["backend/Biatec.Chat.Api/Retention/**", "backend/Biatec.Chat.Api/Sessions/**", "packages/chat-widget/src/components/chat/**"]
+area: ["backend/Biatec.Chat.Api/Retention/**", "backend/Biatec.Chat.Api/Agent/**", "packages/chat-widget/src/components/chat/**"]
 parallel: no
 conflicts_with: [T-270]
 issue: "#508"
