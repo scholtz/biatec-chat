@@ -1,7 +1,7 @@
 ---
 id: T-279
 title: "Authenticator: proof of possession in enrollment, keys removed only on an explicit signal (BCHAT-076, BCHAT-078, BCHAT-030)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: [T-251, T-277]
@@ -61,6 +61,8 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-24 20:44 · approve · PR #515 merged into main @ 6c88a88 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
@@ -68,3 +70,4 @@ Filled in by the agent when it moves the task to `review`.
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251, T-277
 - 2026-12-24 19:37 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-24 20:11 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-24 20:44 · user · review → done · PR #515 merged into main @ 6c88a88 (synced by kanban-sync)
