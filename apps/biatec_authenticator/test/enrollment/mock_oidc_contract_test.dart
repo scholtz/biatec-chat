@@ -79,9 +79,9 @@ void main() {
     expect(a.recoveryCodeToShow, isNull);
 
     // A waiting device asks whether it is active, and is told when it was cancelled from another one.
+    now = DateTime.now().toUtc();
     final (c, _) = install(() => now);
     await c.enroll(loginToken: 'login-alice');
-    now = DateTime.now().toUtc();
     await c.pollActivation();
     expect(c.state.phase, EnrollmentPhase.inactive, reason: c.state.error);
     expect(c.waitingProblem, isNull);
