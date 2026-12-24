@@ -227,9 +227,9 @@ void main() {
       final redirect = read(
           'android/app/src/main/kotlin/io/biatec/authenticator/LoginRedirectActivity.kt');
       expect(redirect,
-          contains('isLoginAnswer(answer, BuildConfig.LOGIN_REDIRECTS)'));
+          contains('loginAnswer(it, BuildConfig.LOGIN_REDIRECTS)'));
       // What was checked is what is passed on: a Uri object of another app can read like a return address and be opaque inside.
-      expect(redirect, contains('val answer = intent.data?.toString()'));
+      expect(redirect, contains('val answer = intent.data?.toString()?.let'));
       expect(redirect, contains('.setData(Uri.parse(answer))'));
       expect(gradle, contains('javaArray(loginLinks))'));
       expect(gradle, contains('javaArray(loginLinks + loginDebugLink))'));

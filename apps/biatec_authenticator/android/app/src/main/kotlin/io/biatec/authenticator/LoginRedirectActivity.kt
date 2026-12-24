@@ -7,23 +7,21 @@ import android.net.Uri
 import android.os.Bundle
 
 /**
- * Whether [address] is one of the [redirects], without a query or with one AppAuth can read. They are whole addresses (scheme, host and path), so nothing else can match.
+ * What AppAuth gets for [address]: null when it is not one of the [redirects] (whole addresses: scheme, host and path) with a `code` or an `error`; otherwise that
+ * redirect with the parameters in [ANSWER], as they were written, and nothing else.
  *
- * AppAuth reads the whole query before it compares `state`, and throws, which ends the app, on an empty `state` or `code`, on an `expires_in` that is no number and
- * on a parameter whose name is written with an escape. The parameters in [NOT_IN_A_CODE_ANSWER] never belong to the login of this app (a code with PKCE).
+ * AppAuth reads the whole query before it compares `state`, and throws, which ends the app, on values it does not expect: an empty `state`, an `expires_in` that
+ * is no number, a `scope` that begins with a space, a name written with an escape. So it only gets what the login of this app (a code with PKCE) needs.
  */
-internal fun isLoginAnswer(address: String, redirects: Array<String>): Boolean {
-    if (address in redirects) return true
-    val redirect = redirects.firstOrNull { address.startsWith("$it?") } ?: return false
-    return address.substring(redirect.length + 1).substringBefore('#').split('&').all {
-        val name = it.substringBefore('=')
-        PLAIN_NAME.matches(name) && name !in NOT_IN_A_CODE_ANSWER && (name !in NEVER_EMPTY || it.substringAfter('=', "").isNotEmpty())
-    }
+internal fun loginAnswer(address: String, redirects: Array<String>): String? {
+    val redirect = redirects.firstOrNull { address.startsWith("$it?") } ?: return null
+    val answer = address.substring(redirect.length + 1).substringBefore('#').split('&')
+        .filter { it.substringBefore('=') in ANSWER && it.substringAfter('=', "").isNotEmpty() }
+    if (answer.none { it.startsWith("code=") || it.startsWith("error=") }) return null
+    return redirect + "?" + answer.joinToString("&")
 }
 
-private val PLAIN_NAME = Regex("[A-Za-z0-9_.-]+")
-private val NEVER_EMPTY = setOf("state", "code")
-private val NOT_IN_A_CODE_ANSWER = setOf("token_type", "access_token", "id_token", "expires_in")
+private val ANSWER = setOf("code", "state", "error", "error_description", "error_uri")
 
 /**
  * Where the browser returns after the in-app login. It has no screen: it hands the address to AppAuth's receiver in the app's own task and closes.
@@ -33,7 +31,7 @@ private val NOT_IN_A_CODE_ANSWER = setOf("token_type", "access_token", "id_token
  * affinity, and up to Android 10 it then gets its activity into this app's task (StrandHogg). So the task is named here instead of being looked up:
  * [ActivityManager.AppTask] reaches the tasks of this app only.
  *
- * Any app can start this activity, as it could AppAuth's receiver. Only a return address of this build is passed on ([isLoginAnswer]); anything else closes the
+ * Any app can start this activity, as it could AppAuth's receiver. Only a return address of this build is passed on, and of it only what a login needs ([loginAnswer]); anything else closes the
  * activity and leaves a waiting sign-in alone (AppAuth crashes on an opaque address, such as `mailto:x`, and on some queries). An app that knows the return address can still end
  * a waiting sign-in: AppAuth takes an answer with `error=` before it looks at `state`. It cannot complete one: an answer without an error needs the right `state`.
  */
@@ -41,8 +39,8 @@ class LoginRedirectActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // As text, and parsed again below: another app can send a Uri object that reads like a return address but is opaque inside.
-        val answer = intent.data?.toString()
-        if (answer == null || !isLoginAnswer(answer, BuildConfig.LOGIN_REDIRECTS)) {
+        val answer = intent.data?.toString()?.let { loginAnswer(it, BuildConfig.LOGIN_REDIRECTS) }
+        if (answer == null) {
             close()
             return
         }

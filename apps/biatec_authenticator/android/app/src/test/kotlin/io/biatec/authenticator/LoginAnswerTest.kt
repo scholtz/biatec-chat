@@ -1,18 +1,22 @@
 package io.biatec.authenticator
 
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What LoginRedirectActivity passes on to AppAuth. Runs on the developer's machine: gradlew :app:testDebugUnitTest. */
 class LoginAnswerTest {
-    private fun accepted(address: String) = isLoginAnswer(address, BuildConfig.LOGIN_REDIRECTS)
+    private val callback = "https://oidc.biatec.io/app/authenticator/callback"
+
+    private fun answer(address: String) = loginAnswer(address, BuildConfig.LOGIN_REDIRECTS)
+
+    private fun accepted(address: String) = answer(address) == address
 
     @Test
     fun theRegisteredReturnAddressesAreAccepted() {
         assertTrue(accepted("https://oidc.biatec.io/app/authenticator/callback?code=a&state=b"))
         assertTrue(accepted("https://stage.oidc.biatec.io/app/authenticator/callback?error=access_denied&state=b"))
-        assertTrue(accepted("https://oidc.biatec.io/app/authenticator/callback"))
         // A debug build, which this test runs with, has the custom scheme too.
         assertTrue(accepted("io.biatec.authenticator:/oauth2redirect?code=a&state=b"))
     }
@@ -36,29 +40,27 @@ class LoginAnswerTest {
             "https://oidc.biatec.io/?u=https://oidc.biatec.io/app/authenticator/callback?code=a",
             "io.biatec.authenticator://evil/oauth2redirect?code=a",
             "io.biatec.authenticator:/other?code=a",
-        )) assertFalse(address, accepted(address))
+        )) assertNull(address, answer(address))
     }
 
     @Test
-    fun aQueryAppAuthCrashesOnIsRefused() {
-        val callback = "https://oidc.biatec.io/app/authenticator/callback"
-        for (query in listOf(
-            "?state=", "?state", "?code=", "?code=a&state=", "?state=&state=b", "?state=#x",
-            "?expires_in=x", "?token_type=", "?access_token=", "?id_token=",
-            // A name written with an escape: AppAuth lists it by its plain name and then does not find it.
-            "?code=a&state=b&%66oo=1",
-            "?", "?&", "?code=a&&state=b",
-        )) assertFalse(query, accepted(callback + query))
+    fun anAddressWithoutAnAnswerIsRefused() {
+        for (query in listOf("", "?", "?&", "?state=b", "?code", "?code=", "?error=&state=b", "?code=#x", "#code=a", "?%63ode=a", "?codes=a"))
+            assertNull(query, answer(callback + query))
     }
 
     @Test
-    fun whatAServerMaySendIsAccepted() {
-        val callback = "https://oidc.biatec.io/app/authenticator/callback"
-        for (query in listOf(
-            "?code=a%2Fb%3D%3D&state=b-_.~&iss=https%3A%2F%2Foidc.biatec.io&session_state=x.y&scope=openid%20enroll-device",
-            "?error=access_denied&error_description=&state=b",
-            "?error=server_error",
-            "?code=a=&state=b#_=_",
-        )) assertTrue(query, accepted(callback + query))
+    fun onlyWhatALoginNeedsIsPassedOn() {
+        // Each of the dropped parameters makes AppAuth throw while a sign-in waits.
+        for (extra in listOf("state=", "state", "expires_in=x", "token_type=", "access_token=", "id_token=", "scope=+a", "scope=%20a", "%66oo=1", "", "x[]=1"))
+            for (query in listOf("code=a&state=b&$extra", "$extra&code=a&state=b"))
+                assertEquals(query, "$callback?code=a&state=b", answer("$callback?$query"))
+        assertEquals("$callback?code=a", answer("$callback?code=a&state=#x"))
+    }
+
+    @Test
+    fun theAnswerStaysAsItWasWritten() {
+        for (query in listOf("code=a%2Fb%3D%3D&state=b-_.~+c", "code=a=&state=b", "error=access_denied&error_description=No%20%C5%BEiados%C5%A5&state=b", "error=server_error"))
+            assertEquals("$callback?$query", answer("$callback?$query"))
     }
 }
