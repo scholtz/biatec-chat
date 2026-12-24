@@ -1,7 +1,7 @@
 ---
 id: T-270
 title: "Widget: honest sign-out result and link host disclosure (BCHAT-073, BCHAT-074)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: [T-268]
@@ -9,8 +9,8 @@ area: ["packages/chat-widget/src/components/**"]
 parallel: no
 conflicts_with: [T-269, T-288]
 issue: "#461"
-branch: ""
-owner: ""
+branch: "task/T-270"
+owner: "worker-T-270"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -40,6 +40,9 @@ The findings above can be retested as fixed.
   "allow prepare" again also sends `paused:false`, which lifts a pause made in another tab.
 - In, from the hand-off of T-269 (PR #499): a card with several steps reads "Completed" as a whole although a later step was denied, expired or failed.
   The whole card says completed only when every step is; otherwise it says which part was done.
+- In, from the last review of T-268 (PR #504): when the one session read right after a completed sign-in fails, the chat is reset and the card of a payment whose
+  outcome is unknown disappears without a word. Repeat the read a few times; if it still fails, reset, but say that the outcome is not known.
+- In: the standalone bundle has 383 bytes left of its 110 kB gzip budget (112,640 bytes). Find savings first; raise the budget only when none are left, and say why.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
@@ -70,3 +73,5 @@ Filled in by the agent when it moves the task to `review`.
 - 2026-12-24 00:37 · coordinator · note · scope: status of a card with several steps; waits for T-268, which changes the same files
 - 2026-12-24 00:37 · kanban-board · backlog → blocked · waiting on: T-268
 - 2026-12-24 01:08 · kanban-board · blocked → backlog · blockers done: T-268
+- 2026-12-24 01:08 · coordinator · note · scope: the finding of the last review of PR #504, bundle size
+- 2026-12-24 01:08 · coordinator · backlog → in-progress · dispatched to worker
