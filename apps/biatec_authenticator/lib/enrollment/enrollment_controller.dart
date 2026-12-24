@@ -867,6 +867,12 @@ class EnrollmentController extends ChangeNotifier {
       await api.cancelDevice(record.deviceToken, record.kid);
     } on DeviceCallException catch (e) {
       if (session != _session) return true;
+      // Certainly not cancelled by this request: nothing was sent, or Biatec OIDC refused it. What is found later is then somebody else's doing. An answer
+      // of 5xx or none leaves it open.
+      final status = e.status ?? 0;
+      if (e.keyUnavailable || (status >= 400 && status < 500)) {
+        _cancelRequested = askedBefore;
+      }
       // Already cancelled elsewhere: the same end, with the notice that says so.
       if (e.refusal != DeviceRefusal.cancelled) _cancelError = e.message;
       await _onRefusal(record, session,

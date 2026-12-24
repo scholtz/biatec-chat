@@ -517,6 +517,24 @@ void main() {
       expect(c.state.notice, EnrollStrings.of().removedHere);
     });
 
+    for (final (status, notice) in [
+      (409, EnrollStrings.of().deviceCancelled),
+      (500, EnrollStrings.of().removedHere),
+    ]) {
+      test('after a cancel answered with $status the notice names who may have cancelled it', () async {
+        final c = build(
+            devicesStatus: 401,
+            cancelStatus: status,
+            refusal: 'device_cancelled');
+        await c.signInAndEnroll();
+        expect(await c.cancelThisDevice(), isFalse);
+        expect(c.state.phase, isNot(EnrollmentPhase.notEnrolled));
+        await c.pollActivation();
+        expect(c.state.phase, EnrollmentPhase.notEnrolled);
+        expect(c.state.notice, notice);
+      });
+    }
+
     for (final status in [200, 401, 500]) {
       test('a late answer ($status) leaves the enrollment made meanwhile alone', () async {
         auth = FakeAuth(['good-token', 'good-token']);
