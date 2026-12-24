@@ -1,7 +1,7 @@
 ---
 id: T-281
 title: "Authenticator: vault key and app lock hold on every path (BCHAT-055, BCHAT-080, BCHAT-081, BCHAT-082)"
-status: in-progress
+status: review
 priority: P1
 epic: "Security"
 blocked_by: [T-251]
@@ -14,7 +14,7 @@ owner: "worker-T-281"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # T-281 · Authenticator: vault key and app lock hold on every path (BCHAT-055, BCHAT-080, BCHAT-081, BCHAT-082)
@@ -66,3 +66,4 @@ Filled in by the agent when it moves the task to `review`.
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
 - 2026-12-24 21:07 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-25 00:04 · coordinator · in-progress → review · PR open, in code review
