@@ -262,6 +262,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
             .build()
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
+                OpenPrompt.passed()
                 session.passed()
                 worker.execute { guarded(result, then) }
             }
@@ -273,7 +274,8 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
         host.runOnUiThread {
             try {
                 val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback)
-                if (!OpenPrompt.show(prompt, info, crypto, words.asked)) result.error("auth_failed", "The app locked")
+                val closed = { result.error("auth_failed", "The app locked") }
+                if (!OpenPrompt.show(host, prompt, info, crypto, words.asked, closed)) closed()
             } catch (e: Throwable) {
                 result.error("auth_failed", "The biometric check could not start")
             }

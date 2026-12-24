@@ -127,14 +127,14 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
         val asked = OpenPrompt.cancels
         var opening: VaultSession.Opening? = null
         val callback = object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = off({
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) { OpenPrompt.passed(); off({
                 vault.passed()
                 val known = binding.arm()
                 // Android 9 and 10: this one prompt opens the vault as well, so its codes need no second one. A failure leaves that to the vault, which then asks by itself.
                 try { opening?.let { vault.opened(it) } } catch (e: Exception) { /* the vault asks */ }
                 known
                 // Not known: the app stays closed, and the next status says that the biometrics changed.
-            }, { answer(if (it) "success" else "failed") }, { answer("failed") })
+            }, { answer(if (it) "success" else "failed") }, { answer("failed") }) }
 
             // A single mismatch keeps the prompt open; the platform counts the tries and locks out.
             override fun onAuthenticationError(code: Int, message: CharSequence) = answer(
@@ -155,7 +155,8 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
     private fun show(host: FragmentActivity, info: BiometricPrompt.PromptInfo, callback: BiometricPrompt.AuthenticationCallback, opening: VaultSession.Opening?, asked: Int, answer: (String) -> Unit) {
         try {
             val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback)
-            if (!OpenPrompt.show(prompt, info, opening?.let { BiometricPrompt.CryptoObject(it.cipher) }, asked)) answer("cancelled")
+            val shown = OpenPrompt.show(host, prompt, info, opening?.let { BiometricPrompt.CryptoObject(it.cipher) }, asked) { answer("cancelled") }
+            if (!shown) answer("cancelled")
         } catch (e: Throwable) {
             answer("failed")
         }

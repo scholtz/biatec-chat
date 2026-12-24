@@ -214,6 +214,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
             .build()
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
+                OpenPrompt.passed()
                 // Signing is the keystore's work again: off the platform thread. The worker is made again if the plugin was detached meanwhile, and
                 // whatever happens the Dart call is answered.
                 try {
@@ -250,7 +251,8 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
         host.runOnUiThread {
             try {
                 val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback)
-                if (!OpenPrompt.show(prompt, info, BiometricPrompt.CryptoObject(signature), asked)) result.error("cancelled", "The app locked")
+                val closed = { result.error("cancelled", "The app locked") }
+                if (!OpenPrompt.show(host, prompt, info, BiometricPrompt.CryptoObject(signature), asked, closed)) closed()
             } catch (e: Throwable) {
                 result.error("auth_failed", "The biometric check could not start")
             }

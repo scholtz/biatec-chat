@@ -11,6 +11,7 @@ import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
 import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
 import java.security.Key
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -29,24 +30,39 @@ import javax.crypto.spec.SecretKeySpec
 /** The biometric prompt this app has open, so that a lock closes it: a prompt never stays above the lock screen. */
 internal object OpenPrompt {
     private var current: BiometricPrompt? = null
+    private var closed: (() -> Unit)? = null
 
     /** How often [cancel] was called. Read it when a request for a prompt comes in, and give it to [show]. */
     @Volatile var cancels = 0
         private set
 
-    /** Starts [prompt] on the main thread. False when the app locked since the request came in: the prompt is not shown. */
-    fun show(prompt: BiometricPrompt, info: BiometricPrompt.PromptInfo, crypto: BiometricPrompt.CryptoObject?, asked: Int): Boolean {
-        if (asked != cancels) return false
+    /**
+     * Starts [prompt] on the main thread. False when it is not shown: the app locked since the request came in, or it went to the background, where BiometricPrompt drops
+     * the request without a word. [closed] answers the request when [cancel] closes the prompt, because the prompt itself is silent in some states (an activity that was stopped or
+     * replaced); a request that is never answered would refuse every later one.
+     */
+    fun show(host: FragmentActivity, prompt: BiometricPrompt, info: BiometricPrompt.PromptInfo, crypto: BiometricPrompt.CryptoObject?, asked: Int, closed: () -> Unit): Boolean {
+        if (asked != cancels || host.isDestroyed || host.supportFragmentManager.isStateSaved) return false
         current = prompt
+        this.closed = closed
         if (crypto == null) prompt.authenticate(info) else prompt.authenticate(info, crypto)
         return true
     }
 
-    /** From the main thread. The prompt answers its callback with ERROR_CANCELED; nothing happens when none is open. */
+    /** From the main thread, first thing when a biometric succeeded: a lock from now on does not take back what the user just confirmed (a decision being signed). */
+    fun passed() {
+        current = null
+        closed = null
+    }
+
+    /** From the main thread. Nothing happens when no prompt is open. */
     fun cancel() {
         cancels++
-        current?.cancelAuthentication()
-        current = null
+        val open = current
+        val tell = closed
+        passed()
+        open?.cancelAuthentication()
+        tell?.invoke()
     }
 }
 
