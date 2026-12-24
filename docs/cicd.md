@@ -26,6 +26,11 @@ production has none. See "Demo site" below and [demo-site.md](demo-site.md).
 Production is never deployed by a push. Production deploys need a human approval: the `Production` environment must have required
 reviewers (see "The deploy identity" below for the commands); the deploy job then waits for approval. A single reviewer who also starts the promotion can approve their own run; add a second reviewer and set `prevent_self_review` if the team wants a real second pair of eyes.
 
+**Order: backend first, then the widget.** Publish a new widget version only after the backend of the same commit runs in production: the
+promotion is done and "Wait for rollout" is green. Merging the version bump publishes at once, so merge it after that. A widget that is newer
+than its backend still pauses and lowers the agent mode (it falls back to the older request), but cannot raise the mode or resume. After a
+backend rollback the same holds until the backend is rolled forward.
+
 ## Authenticator contract tests
 
 The job `authenticator-contract` runs the app's real clients against the mock Biatec OIDC of this repository

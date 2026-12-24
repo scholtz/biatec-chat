@@ -8,8 +8,8 @@ version may change the public API. Releases are tagged `chat-widget-v<version>`.
 - "Signed out" is shown only when the backend has confirmed it. When the check fails, the chat and the Sign out button stay and the widget says that the user may still be signed in.
 - When the session cannot be read right after a completed sign-in, the widget tries a few more times before it clears the chat. If an action was under way then, it says that its outcome is not known and where to look.
 - An action of which only some steps were done reads "Completed in part", never "Completed".
-- A link in a reply always shows its real host, unless its label is exactly that host.
-- A change of the agent mode sends only the mode, and Pause or Resume only the pause, so a tab with an old state does not undo what was set in another one. If the permissions were changed elsewhere at the same moment, the dialog shows the current state and says so. Needs a backend of the same release or newer.
+- A link in a reply always shows its real host, unless its label is exactly that host. Invisible characters that change the direction of text are removed from replies and cards, so they cannot reverse the host, an address or an amount.
+- A change of the agent mode sends only the mode, and Pause or Resume only the pause, so a tab with an old state does not undo what was set in another one. If the permissions were changed elsewhere at the same moment, the dialog shows the current state and says so. Raising the mode and Resume need a backend of the same release or newer; Pause and lowering the mode also work with an older one.
 - Activity no longer logs "Rejected on phone" for an action that was cancelled in another tab.
 - The standalone build is about 5 kB smaller (gzip): the message compiler of `vue-i18n` is left out.
 - When a different user signs in, the widget clears the previous user's messages, cards, Activity, conversation list and unsent draft. The same user signing in again keeps them. A sign-in that completes after the widget stopped waiting for it is recognised too.

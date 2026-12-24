@@ -122,6 +122,9 @@ For maintainers of [scholtz/biatec-chat](https://github.com/scholtz/biatec-chat)
 
 ### Cutting a release (automatic)
 
+First deploy the backend of the same commit to production and wait until its rollout is finished ([docs/cicd.md](https://github.com/scholtz/biatec-chat/blob/main/docs/cicd.md)):
+merging the version bump publishes at once.
+
 1. In a pull request: bump `version` in `packages/chat-widget/package.json` (semver; before 1.0 a minor may break the
    API) and add a `## <version>` section to [CHANGELOG.md](https://github.com/scholtz/biatec-chat/blob/main/packages/chat-widget/CHANGELOG.md). The PR runs the workflow as a dry run
    (build, typecheck, test, pack, list the tarball's files, `npm publish --dry-run`; the last step is skipped with a

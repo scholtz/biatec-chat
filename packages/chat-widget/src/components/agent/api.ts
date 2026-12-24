@@ -29,7 +29,7 @@ export class AgentApiError extends Error {
 }
 
 /** One change by the user. What is left out stays as the server has it: this tab may show an old state (a pause made in another one). */
-export type AgentChange = { mode: AgentMode } | { paused: boolean };
+export type AgentChange = { mode: AgentMode; paused?: boolean } | { mode?: AgentMode; paused: boolean };
 
 export interface AgentApi {
   /** PUT /session/agent with only what the user changed; the response is the whole state the server now enforces. */

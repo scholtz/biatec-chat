@@ -149,6 +149,19 @@ describe("size limits", () => {
     expect(events.at(-1)?.type).toBe("error");
   });
 
+  it("no text of an event keeps a control that reverses what stands next to it: a reply split over events, a card, a tool line", async () => {
+    const step = { stepId: "s1", index: 0, title: "Send\u202E", status: "AwaitingConfirmation", groupHash: "H", to: "ADDR", assets: [{ assetId: "1", symbol: "US\u2067DC", amount: "5", decimals: 6 }] };
+    const preview = { previewId: "p", capability: "c", intent: "Send 5 to \u202EBOB", network: "n", genesisId: "g", status: "AwaitingConfirmation", expiresAt: "2030-01-01T00:00:00Z", steps: [step] };
+    const frames = [{ type: "text_delta", text: "a\u202E" }, { type: "text_delta", text: "\u2066b \u05D0" }, { type: "tool_status", toolCallId: "t", label: "x\u200F", state: "Started" }, { type: "preview_card", preview }];
+    const events: ChatEvent[] = [];
+    // One frame as raw characters, the others escaped as \\uXXXX in the JSON: both are the same text once parsed.
+    const json = (f: object, i: number) => (i ? JSON.stringify(f).replace(/[\u200F-\u2069]/g, (c) => "\\u" + c.charCodeAt(0).toString(16)) : JSON.stringify(f));
+    for await (const e of readChatEvents(body(frames.map((f, i) => `data: ${json(f, i)}\n\n`)))) events.push(e);
+    expect(events).toHaveLength(4);
+    expect(JSON.stringify(events)).not.toMatch(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/);
+    expect(events.map((e) => (e.type === "text_delta" ? e.text : "")).join("")).toBe("ab \u05D0");
+  });
+
   it("readChatEvents ends the stream with an error event and reads no more", async () => {
     const events: ChatEvent[] = [];
     for await (const e of readChatEvents(body(['data: {"type":"text_delta","text":"ok"}\n\n', "data: " + "x".repeat(MAX_FRAME_CHARS + 10), 'data: {"type":"text_delta","text":"never"}\n\n']))) events.push(e);

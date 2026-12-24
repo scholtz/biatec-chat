@@ -539,6 +539,7 @@ describe("preview cards in the conversation", () => {
     expect(cancelPreview).toHaveBeenCalledWith("p1", "H2");
     expect(w.get("article.bc-card").attributes("data-status")).toBe("partial");
     expect(w.findAll(".bc-step").map((s) => s.attributes("data-status"))).toEqual(["completed", "cancelled"]);
+    expect(sharedCore()!.activity.entries.map((e) => e.title).slice(-2)).toEqual(["previewCancelled", "partial"]);
     expect(w.text()).toContain("TX1");
   });
 
@@ -919,6 +920,59 @@ describe("another user signs in (BCHAT-065)", () => {
     expect(w.html()).toContain("alice@example.com");
     expect(w.find("[data-testid=sign-out]").exists()).toBe(true);
     expect(w.get("[data-testid=announcer]").text()).not.toContain("Signed in");
+  });
+
+  describe("the session cannot be read when a sign-in starts", () => {
+    /** `known`: what the widget read when it opened; `now`: what every read after the sign-in button says, the first of them fails. */
+    async function start(known: SessionState | null, now: SessionState | null, over: Partial<WidgetServices["auth"]> = {}) {
+      const { svc } = setup([], []);
+      svc.auth.session = vi.fn(async () => known);
+      svc.auth.startLogin = vi.fn(async () => ({ authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" }));
+      svc.auth.status = vi.fn(async () => "Failed" as const);
+      Object.assign(svc.auth, over);
+      const w = await chat(svc);
+      vi.mocked(svc.auth.session).mockImplementation(async () => now).mockImplementationOnce(async () => null);
+      const ok = await sharedCore()!.chat.signIn();
+      await flushPromises();
+      return { w, ok };
+    }
+
+    it("and the login cannot start: the signed-in user stays signed in, with Sign out", async () => {
+      const { w, ok } = await start(alice, null, { startLogin: vi.fn(async () => null) });
+      expect(ok).toBe(false);
+      expect(w.find("[data-testid=sign-out]").exists()).toBe(true);
+      expect(w.html()).toContain("alice@example.com");
+    });
+
+    it.each([
+      ["the session was known before", alice],
+      ["no session was ever read", null],
+    ])("and the backend says it failed: it is not announced as signed in (%s)", async (_name, known) => {
+      const { w, ok } = await start(known, alice);
+      expect(ok).toBe(false);
+      expect(w.get(".bc-signin-status").text()).toContain("did not complete");
+      expect(w.get("[data-testid=announcer]").text()).not.toContain("Signed in");
+      expect(w.find("[data-testid=sign-out]").exists()).toBe(true);
+    });
+  });
+
+  it("after an erase whose session read fails the user stays signed in, and another user still gets an empty chat", async () => {
+    const { svc } = setup([{ type: "text_delta", text: "Balance of ALICEADDRESS" }], []);
+    let now: SessionState | null = alice;
+    svc.auth.session = vi.fn(async () => now);
+    const w = await chat(svc);
+    now = null;
+    await sharedCore()!.resetConversation();
+    await flushPromises();
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
+    expect(w.find("[data-testid=sign-out]").exists()).toBe(true);
+    await sharedCore()!.chat.send("again");
+    await flushPromises();
+    expect(w.findAll(".bc-msg")).toHaveLength(2);
+    now = user("key-b", "bob@example.com");
+    await sharedCore()!.chat.refreshSession();
+    await flushPromises();
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
   });
 
   it("a sign-in that really failed is reported as failed and leaves the signed-in user's chat", async () => {

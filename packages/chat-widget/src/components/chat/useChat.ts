@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import { SESSION_EXPIRED, TransportError, type TransportManager } from "../../transport";
 import type { AuthClient } from "./auth";
 import type { ConsentApi, ConsentStreamEvent } from "./consent";
-import { ENDED_UNDONE, stepStatusKey } from "../cards/model";
+import { ENDED_UNDONE, isPartial, stepStatusKey } from "../cards/model";
 import { OPEN_STEP_STATUSES, PENDING_STATUSES, decisionHash, previewValueEur, type ConfirmResult, type PreviewApi, type PreviewEntry } from "./previews";
 
 export interface ToolLine {
@@ -246,10 +246,13 @@ export function useChat(svc: ChatServices) {
     show(await svc.auth.session());
   }
 
-  /** Reads the session again. Without an answer nothing changes: a read that failed does not mean that the user is signed out. */
+  /**
+   * Reads the session again. Without an answer the known one stays: a read that failed does not mean that the user is signed out. (Shown again,
+   * so that a conversation started after an erase has its owner.)
+   */
   async function rereadSession(): Promise<SessionState | null> {
     const next = await svc.auth.session();
-    if (next && !disposed) show(next);
+    if (!disposed) show(next ?? session.value);
     return next;
   }
 
@@ -868,6 +871,7 @@ export function useChat(svc: ChatServices) {
         if (entry.consent) entry.consent = noCodeUnlessPending({ ...entry.consent, state: "Denied" });
         entry.note = "";
         svc.onCancelled?.(previewId);
+        if (isPartial(entry.preview)) svc.onEvent?.({ type: "preview_card", preview: entry.preview });
       } else {
         entry.note = t("chat.previewCancelFailed");
         if (!disposed && isWaitingForPhone(entry)) followConsent(previewId);
@@ -1407,7 +1411,7 @@ export function useChat(svc: ChatServices) {
     /**
      * The flow is reported as failed or ran out of time, but it may have completed all the same. The session is read once, so
      * that another user who did sign in never sees the previous one's chat. A new session id tells a
-     * completed sign-in from a failed one of a user who was, and still is, signed in.
+     * completed sign-in from a failed one of a user who was, and still is, signed in; without a known old one nothing can.
      */
     const finishFailed = async (): Promise<boolean> => {
       try {
@@ -1418,7 +1422,7 @@ export function useChat(svc: ChatServices) {
       if (disposed) return false;
       const now = await rereadSession();
       if (disposed) return false;
-      if (!opts.scope && now?.tier === "Authenticated" && now.sessionId !== before) {
+      if (!opts.scope && now?.tier === "Authenticated" && before && now.sessionId !== before) {
         unsettled = false;
         phase.value = "idle";
         announceSignedIn();
@@ -1430,7 +1434,7 @@ export function useChat(svc: ChatServices) {
     if (!opts.scope) {
       cookieOk = await svc.transport.retryOnSignIn();
       // The transport just switched to the cookie transport: the header and session were stale until now.
-      if (cookieOk) await refreshSession();
+      if (cookieOk) await rereadSession();
     }
     const started = opts.scope ? await svc.auth.startElevate(opts.scope) : await svc.auth.startLogin();
     // A flow that could not start is reported as such (for example blocked cookies), whether or not Cancel was pressed.

@@ -4,7 +4,7 @@ import { nextTick } from "vue";
 import type { ActionPreview, AgentMode, ChatEvent, SessionState } from "@biatec/chat-protocol";
 import BiatecChatRoot from "../src/components/BiatecChatRoot.vue";
 import { resolveOptions } from "../src/options";
-import type { WidgetServices } from "../src/api/core";
+import { sharedCore, type WidgetServices } from "../src/api/core";
 import { resetHostApi } from "../src/api";
 import { AgentApiError, AgentClient, refusalCode, type AgentChange } from "../src/components/agent/api";
 import { groupByDay, useActivity } from "../src/components/activity/model";
@@ -244,6 +244,62 @@ describe("permissions dialog: lowering is instant, raising needs the confirm ste
       await raise(w);
       expect(w.get("[data-testid=permissions-dialog] [role=alert]").text()).toBe(t("agent.saveFailed"));
       expect(w.find("[data-testid=sign-out]").exists()).toBe(true);
+      w.unmount();
+    });
+  });
+
+  describe("a backend that wants both fields (400), as during a rollout", () => {
+    /** Another tab may have changed the state: `stored` is what the backend has. */
+    function older(shown: SessionState, stored: SessionState | null) {
+      const b = backend(shown);
+      const put = vi.fn(async (change: AgentChange) => {
+        if (change.mode === undefined || change.paused === undefined) throw new AgentApiError(400, null);
+        return { agentMode: change.mode, paused: change.paused };
+      });
+      b.svc.agent!.setAgent = put;
+      return { ...b, put, change: () => (b.svc.auth.session = vi.fn(async () => stored)) };
+    }
+
+    it.each([
+      ["pause", authed("prepare"), authed("prepare"), { mode: "prepare", paused: true }],
+      ["pause", authed("prepare"), authed("analyze"), { mode: "analyze", paused: true }], // lowered in another tab: not raised again
+      ["lower", authed("prepare"), authed("prepare"), { mode: "analyze", paused: false }],
+      ["lower", authed("prepare"), authed("prepare", true), { mode: "analyze", paused: true }], // paused in another tab: still paused
+    ] as const)("%s still works, with the other field as the backend has it (%#)", async (what, shown, stored, sent) => {
+      const b = older(shown, stored);
+      const w = await openPanel(b.svc);
+      b.change();
+      expect(await sharedCore()!.agent[what]()).toBe(true);
+      expect(b.put.mock.calls.at(-1)![0]).toEqual(sent);
+      expect(b.put).toHaveBeenCalledTimes(2);
+      w.unmount();
+    });
+
+    it.each([
+      ["resume", authed("prepare", true)],
+      ["prepare", authed("analyze")],
+    ] as const)("never for a change that allows more: %s", async (raise, state) => {
+      const b = older(state, state);
+      const w = await openPanel(b.svc);
+      const agent = sharedCore()!.agent;
+      agent.open(raise);
+      agent.dialog.ack = true;
+      expect(await agent.confirmRaise()).toBe(false);
+      expect(b.put).toHaveBeenCalledTimes(1);
+      expect(agent.error.value).toBe("agent.saveFailed");
+      w.unmount();
+    });
+
+    it.each([
+      ["cannot be read", null],
+      ["is another user's", { ...authed("prepare"), userKey: "bob" }],
+      ["is a guest's", anon],
+    ])("not when the session %s", async (_name, stored) => {
+      const b = older(authed("prepare"), stored);
+      const w = await openPanel(b.svc);
+      b.change();
+      expect(await sharedCore()!.agent.pause()).toBe(false);
+      expect(b.put).toHaveBeenCalledTimes(1);
       w.unmount();
     });
   });

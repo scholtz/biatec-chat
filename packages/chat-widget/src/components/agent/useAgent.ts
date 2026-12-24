@@ -1,5 +1,5 @@
 import { computed, reactive, ref, type Ref } from "vue";
-import type { AgentMode, SessionState } from "@biatec/chat-protocol";
+import type { AgentMode, AgentSettings, SessionState } from "@biatec/chat-protocol";
 import type { ToastMessage } from "../../ui/Toast.vue";
 import type { Activity } from "../activity/model";
 import { AgentApiError, refusalCode, type AgentApi, type AgentChange, type RefusalCode } from "./api";
@@ -77,6 +77,23 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
     dialog.ack = false;
   }
 
+  /**
+   * A backend from before T-270 (during a rollout, or rolled back) answers 400 to a change of one field. Pausing and lowering are the user's safety
+   * controls, so they are then sent with both fields, the other one as the backend has it now. Never for a change that allows more: with both
+   * fields it could also undo what another tab restricted.
+   */
+  async function send(change: AgentChange): Promise<AgentSettings> {
+    try {
+      return await api.setAgent(change);
+    } catch (e) {
+      if (!(e instanceof AgentApiError && e.status === 400 && change.paused !== false && change.mode !== "prepare")) throw e;
+      const user = chat.session.value?.userKey;
+      const now = await chat.rereadSession();
+      if (now?.tier !== "Authenticated" || now.userKey !== user) throw e;
+      return api.setAgent({ mode: now.agentMode ?? "analyze", paused: now.paused ?? true, ...change });
+    }
+  }
+
   /** Sends the change; on success the session (and so the status pill) shows what the server enforces. */
   async function apply(change: AgentChange): Promise<boolean> {
     if (saving.value || !signedIn.value) return false;
@@ -90,13 +107,13 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
         return false;
       }
       if (!mine || !signedIn.value) throw new Error("not signed in");
-      const r = await api.setAgent(change);
+      const r = await send(change);
       const s = chat.session.value;
       if (s) chat.session.value = { ...s, agentMode: r.agentMode, paused: r.paused };
       // Only what was changed here is the user's entry; the answer may also bring what another tab changed.
-      if ("mode" in change && r.agentMode !== before.mode)
+      if (change.mode && r.agentMode !== before.mode)
         activity.log({ kind: "permission", title: r.agentMode === "analyze" ? "modeLowered" : "modeRaised", by: "you" });
-      if ("paused" in change && r.paused !== before.paused) activity.log({ kind: "permission", title: r.paused ? "paused" : "resumed", by: "you" });
+      if (change.paused !== undefined && r.paused !== before.paused) activity.log({ kind: "permission", title: r.paused ? "paused" : "resumed", by: "you" });
       if (!r.paused && refusal.value === "agent_paused") refusal.value = null;
       if (r.agentMode === "prepare" && refusal.value === "agent_analyze_only") refusal.value = null;
       return true;

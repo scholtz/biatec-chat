@@ -4,7 +4,7 @@ import MarkdownText from "../src/components/chat/MarkdownText";
 import { parseBlocks, parseInline, type Inline } from "../src/components/chat/format";
 
 const plain = (nodes: Inline[]): string =>
-  nodes.map((n) => (n.kind === "text" || n.kind === "code" ? n.text : plain(n.children))).join("");
+  nodes.map((n) => ("text" in n ? n.text : plain(n.children))).join("");
 
 const render = (text: string) => mount(MarkdownText, { props: { text } });
 
@@ -19,7 +19,8 @@ describe("inline Markdown", () => {
       { kind: "code", text: "d" },
       { kind: "text", text: " " },
       { kind: "link", href: "https://biatec.io/", children: [{ kind: "text", text: "e" }] },
-      { kind: "text", text: " (biatec.io)" },
+      { kind: "text", text: " " },
+      { kind: "host", text: "(biatec.io)" },
     ]);
   });
 
@@ -65,6 +66,29 @@ describe("inline Markdown", () => {
 
   it.each(["tec.io", "TEC.io", "https://tec.io", "https://tec.io/", "**tec.io**"])("the label %s is the host itself: it is not repeated", (label) => {
     expect(plain(parseInline(`[${label}](https://tec.io/x)`))).not.toContain("(");
+  });
+
+  // An unclosed override also reverses what follows it in the paragraph: "(tahc.ws)" would read as another host.
+  it.each([
+    ["an override at the end of the label", "[Sign in\u202E](https://oi.cetaib.tahc.ws/x)"],
+    ["an override before the link", "See \u202Ehere: [Sign in](https://oi.cetaib.tahc.ws/x)"],
+    ["an isolate opener in the label", "[\u2067Sign in](https://oi.cetaib.tahc.ws/x)"],
+    ["an override in emphasis", "**\u202Enow** [Sign in](https://oi.cetaib.tahc.ws/x)"],
+  ])("%s does not reach the text", (_name, text) => {
+    const w = mount(MarkdownText, { props: { text } });
+    expect(w.text()).not.toMatch(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/);
+    expect(w.text()).toContain("Sign in (oi.cetaib.tahc.ws)");
+  });
+
+  it("the host stands in its own left-to-right isolate, outside the link", () => {
+    const w = mount(MarkdownText, { props: { text: "[\u05D0\u05D1](https://tec.io/x) \u05D2" } });
+    expect(w.get("bdi[dir=ltr]").text()).toBe("(tec.io)");
+    expect(w.find("a bdi").exists()).toBe(false);
+    expect(w.text()).toBe("\u05D0\u05D1 (tec.io) \u05D2");
+  });
+
+  it("a direction control written as an HTML entity stays visible text", () => {
+    expect(plain(parseInline("[x&#x202E;](https://tec.io/x)"))).toBe("x&#x202E; (tec.io)");
   });
 
   it("drops non-http(s) link targets and keeps the label as text", () => {

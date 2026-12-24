@@ -184,7 +184,7 @@ export function createCore(options: ResolvedOptions, services?: WidgetServices) 
   async function resetConversation(): Promise<void> {
     chat.resetConversation();
     ui.notice = "";
-    await chat.refreshSession().catch(() => {});
+    await chat.rereadSession().catch(() => {});
   }
 
   let asking = false;
