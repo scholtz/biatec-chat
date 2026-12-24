@@ -1,7 +1,7 @@
 ---
 id: T-287
 title: "Evidence: the final outcome of every submitted action is recorded"
-status: blocked
+status: backlog
 priority: P2
 epic: "Security"
 blocked_by: [T-268, T-269]
@@ -14,7 +14,7 @@ owner: ""
 taken_by: ""
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-287 · Evidence: the final outcome of every submitted action is recorded
@@ -55,3 +55,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 23:40 · coordinator · (new) → backlog · found in the reviews of PR #482, #499 and #504
 - 2026-12-23 23:20 · kanban-board · backlog → blocked · waiting on: T-268, T-269
+- 2026-12-24 01:08 · kanban-board · blocked → backlog · blockers done: T-268, T-269

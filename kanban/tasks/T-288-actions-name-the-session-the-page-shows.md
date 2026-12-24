@@ -1,7 +1,7 @@
 ---
 id: T-288
 title: "Erase and mode change are refused when the page shows another session"
-status: blocked
+status: backlog
 priority: P2
 epic: "Security"
 blocked_by: [T-268]
@@ -56,3 +56,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-24 00:20 · coordinator · (new) → backlog · found in the review of PR #504
 - 2026-12-24 00:20 · kanban-board · backlog → blocked · waiting on: T-268
+- 2026-12-24 01:08 · kanban-board · blocked → backlog · blockers done: T-268

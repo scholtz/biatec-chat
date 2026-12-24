@@ -1,7 +1,7 @@
 ---
 id: T-270
 title: "Widget: honest sign-out result and link host disclosure (BCHAT-073, BCHAT-074)"
-status: blocked
+status: backlog
 priority: P2
 epic: "Security"
 blocked_by: [T-268]
@@ -69,3 +69,4 @@ Filled in by the agent when it moves the task to `review`.
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-24 00:37 · coordinator · note · scope: status of a card with several steps; waits for T-268, which changes the same files
 - 2026-12-24 00:37 · kanban-board · backlog → blocked · waiting on: T-268
+- 2026-12-24 01:08 · kanban-board · blocked → backlog · blockers done: T-268

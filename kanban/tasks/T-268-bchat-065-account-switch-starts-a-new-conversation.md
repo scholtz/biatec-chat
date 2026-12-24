@@ -1,7 +1,7 @@
 ---
 id: T-268
 title: "Account switch starts a new conversation (BCHAT-065)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: []
@@ -14,7 +14,7 @@ owner: "worker-T-268"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-268 · Account switch starts a new conversation (BCHAT-065)
@@ -62,8 +62,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-24 01:08 · approve · PR #504 merged into main @ 0f75bca (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 17:59 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-23 23:07 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-24 01:08 · user · review → done · PR #504 merged into main @ 0f75bca (synced by kanban-sync)
