@@ -1,7 +1,7 @@
 ---
 id: T-251
 title: "Authenticator: every text in the user's language (English and Slovak), no mixed screens"
-status: in-progress
+status: review
 priority: P2
 epic: "Consent & authenticator"
 blocked_by: []
@@ -9,12 +9,12 @@ area: ["apps/biatec_authenticator/lib/**", "apps/biatec_authenticator/test/**", 
 parallel: no
 conflicts_with: [T-249, T-250, T-253, T-284]
 issue: "#424"
-branch: task/T-251
-owner: session-20261117-1830
+branch: "task/T-251"
+owner: "worker-T-251"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#authenticator-app-flutter"
 created: 2026-11-16
-updated: 2026-11-17
+updated: 2026-12-24
 ---
 
 # T-251 · Authenticator: every text in the user's language
@@ -102,3 +102,4 @@ Then run the Windows build on a system set to Slovak and to English and walk the
 - 2026-11-17 18:30 · scholtz · taken · status stays backlog
 - 2026-11-17 18:30 · scholtz · backlog → in-progress · claimed; branch task/T-251 (T-250 and T-253 are merged)
 - 2026-12-24 15:20 · coordinator · status stays in-progress · the owner approved the Slovak corrections from the emulator run, the code review and the merge of PR #430
+- 2026-12-24 17:45 · coordinator · in-progress → review · PR open, in code review
