@@ -347,6 +347,14 @@ jobs:
         working-directory: apps/biatec_authenticator
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner's Git has no unzip any more, and the Flutter action below needs one until its version 2.24.0: the tar of Windows reads zip files. Remove this
+      # step with that update.
+      - name: Stand-in for unzip
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzip"
+          printf '%s\n' '#!/bin/sh' '# unzip -q -o <archive> -d <folder>' 'exec /c/Windows/System32/tar.exe -xf "$3" -C "$5"' > "$RUNNER_TEMP/unzip/unzip"
+          cygpath -w "$RUNNER_TEMP/unzip" >> "$GITHUB_PATH"
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
@@ -355,17 +363,18 @@ jobs:
       - name: Release build
         run: flutter build windows --release --dart-define=OIDC_BASE_URL=https://oidc.example
       - name: Build the native tests
+        id: native
         run: cmake --build build/windows/x64 --config Release --target native_tests keystore_soft_test
       - name: Error texts of the key store
         run: build/windows/x64/test/Release/key_error_test.exe
       - name: Protection from screen capture
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
         run: build/windows/x64/test/Release/capture_guard_test.exe --pixels
       - name: The window of the built app is protected
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
         run: build/windows/x64/test/Release/capture_guard_test.exe --app build/windows/x64/runner/Release/biatec_authenticator.exe
       - name: Key store without a TPM
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
         run: build/windows/x64/test/Release/keystore_soft_test.exe
 
   images:
