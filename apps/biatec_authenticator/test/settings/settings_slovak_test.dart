@@ -26,8 +26,8 @@ Future<void> _openInSlovak(WidgetTester tester, Widget screen,
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  tester.platformDispatcher.localeTestValue = const Locale('sk');
-  addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+  tester.platformDispatcher.localesTestValue = const [Locale('sk')];
+  addTearDown(tester.platformDispatcher.clearLocalesTestValue);
   await tester.pumpWidget(MaterialApp(
       locale: const Locale('sk'),
       supportedLocales: appLocales,
