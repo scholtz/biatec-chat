@@ -1,7 +1,7 @@
 ---
 id: T-279
 title: "Authenticator: proof of possession in enrollment, keys removed only on an explicit signal (BCHAT-076, BCHAT-078, BCHAT-030)"
-status: blocked
+status: backlog
 priority: P2
 epic: "Security"
 blocked_by: [T-251, T-277]
@@ -14,7 +14,7 @@ owner: ""
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-279 · Authenticator: proof of possession in enrollment, keys removed only on an explicit signal (BCHAT-076, BCHAT-078, BCHAT-030)
@@ -65,3 +65,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
 - 2026-12-23 23:58 · coordinator · note · added the CI switch of T-277 to the acceptance criteria; also blocked by T-277
+- 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251, T-277

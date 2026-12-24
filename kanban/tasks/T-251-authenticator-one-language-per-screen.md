@@ -1,7 +1,7 @@
 ---
 id: T-251
 title: "Authenticator: every text in the user's language (English and Slovak), no mixed screens"
-status: review
+status: done
 priority: P2
 epic: "Consent & authenticator"
 blocked_by: []
@@ -96,6 +96,8 @@ Then run the Windows build on a system set to Slovak and to English and walk the
 
 ## Review
 
+- 2026-12-24 19:37 · approve · PR #430 merged into main @ fafddfe (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-11-16 14:30 · session-20261116-0900 · (new) → backlog · created at the user's request (plan only); conflicts with T-249 and T-250 by file overlap, no ordering need
@@ -103,3 +105,4 @@ Then run the Windows build on a system set to Slovak and to English and walk the
 - 2026-11-17 18:30 · scholtz · backlog → in-progress · claimed; branch task/T-251 (T-250 and T-253 are merged)
 - 2026-12-24 15:20 · coordinator · status stays in-progress · the owner approved the Slovak corrections from the emulator run, the code review and the merge of PR #430
 - 2026-12-24 17:45 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-24 19:37 · user · review → done · PR #430 merged into main @ fafddfe (synced by kanban-sync)

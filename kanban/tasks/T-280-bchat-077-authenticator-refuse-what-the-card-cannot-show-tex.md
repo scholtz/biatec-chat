@@ -1,7 +1,7 @@
 ---
 id: T-280
 title: "Authenticator: refuse what the card cannot show, text rules for the binding message (BCHAT-077, BCHAT-079)"
-status: blocked
+status: backlog
 priority: P2
 epic: "Security"
 blocked_by: [T-251]
@@ -14,7 +14,7 @@ owner: ""
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-280 · Authenticator: refuse what the card cannot show, text rules for the binding message (BCHAT-077, BCHAT-079)
@@ -60,3 +60,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
+- 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
