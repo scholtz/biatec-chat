@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Biatec.Chat.Api.Auth;
 using Biatec.Chat.Api.Hosting;
 using Biatec.Chat.Api.Tenancy;
+using Biatec.Chat.Api.Vault;
 using Biatec.Chat.Core.Data;
 using Biatec.Chat.Core.Evidence;
 using Microsoft.Extensions.Options;
@@ -13,8 +14,8 @@ namespace Biatec.Chat.Api.Admin.Dashboard;
 /// Admin sign-in through Biatec OIDC (docs/admin-dashboard.md). <c>/admin/auth/login</c> starts an authorization code flow
 /// with PKCE for the host's tenant (its registered client and redirect URI); the shared <c>/auth/callback</c> hands a state of
 /// purpose <see cref="AdminAuth.Purpose"/> to <see cref="CompleteAsync"/>. The scope is <c>openid profile email</c>: no
-/// <c>sign</c>, no <c>offline_access</c>. The tokens are used once to learn the verified email and then dropped, so
-/// no token is stored for an admin and none ever reaches the browser.
+/// <c>sign</c>, no <c>offline_access</c>. The tokens are used once to learn the verified email; a refresh token
+/// that comes along is revoked or parked at once. No token is stored for an admin session and none ever reaches the browser.
 /// </summary>
 public static class AdminLogin
 {
@@ -104,10 +105,16 @@ public static class AdminLogin
         IdTokenIdentity identity;
         try
         {
-            var tokens = await sp.GetRequiredService<IOidcClient>().ExchangeCodeAsync(tenant, code, pending.Verifier, ct);
+            var tokens = await sp.GetRequiredService<IOidcClient>().ExchangeCodeAsync(tenant, code, pending.Verifier, CancellationToken.None); // finished once started: the exchange may issue tokens
+            if (!string.IsNullOrEmpty(tokens.RefreshToken))
+            {
+                // Not requested and never used: retired before anything else, so that every outcome below leaves no live token behind.
+                try { await sp.GetRequiredService<IRefreshTokenRetirement>().RetireAsync(tenant, tokens.RefreshToken); }
+                catch (Exception ex) { log.LogError("The refresh token of an admin sign-in could be neither revoked nor parked: {ErrorType}", ex.GetType().Name); }
+            }
             if (string.IsNullOrEmpty(tokens.IdToken)) return Failed(ctx, Errors.LoginFailed);
             identity = await sp.GetRequiredService<IIdTokenValidator>().ValidateAsync(tokens.IdToken, tenant.OidcClientId, pending.Nonce, ct);
-            // `tokens` goes out of scope here: nothing of it is stored.
+            // `tokens` goes out of scope here: nothing of it is kept for the admin session.
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -27,6 +27,11 @@ public sealed record SessionState
     public required SessionTier Tier { get; init; }
     /// <summary>Signed-in email, null for guests.</summary>
     public string? Email { get; init; }
+    /// <summary>
+    /// Opaque and stable per user and tenant, null for guests. It only lets the widget notice that another user is signed in now, so that
+    /// nothing of the previous one stays on the screen; it grants nothing and is not the OIDC subject.
+    /// </summary>
+    public string? UserKey { get; init; }
     /// <summary>Active primary address, null for guests.</summary>
     public string? PrimaryAddress { get; init; }
     /// <summary>OIDC scopes the session currently holds (names only, never token material).</summary>

@@ -788,6 +788,7 @@ export interface components {
             sessionId: string;
             tier: components["schemas"]["SessionTier"];
             email?: null | string;
+            userKey?: null | string;
             primaryAddress?: null | string;
             scopes: string[];
             authRequestId?: null | string;

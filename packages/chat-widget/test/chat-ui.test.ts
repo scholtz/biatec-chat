@@ -355,7 +355,9 @@ describe("AuthClient", () => {
   it("maps status codes", async () => {
     const mk = (r: () => Response) => new AuthClient(cfg((async () => r()) as unknown as typeof fetch));
     expect(await mk(() => new Response('{"status":"Complete"}')).status("x")).toBe("Complete");
-    expect(await mk(() => new Response("", { status: 404 })).status("x")).toBe("Failed");
+    expect(await mk(() => new Response("", { status: 404 })).status("x")).toBe("Unknown");
+    expect(await mk(() => new Response("", { status: 401 })).status("x")).toBe("Unknown");
+    expect(await mk(() => new Response('{"status":"Failed"}')).status("x")).toBe("Failed");
     expect(await mk(() => new Response("", { status: 500 })).status("x")).toBeNull();
   });
 });

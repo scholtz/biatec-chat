@@ -101,7 +101,40 @@ public static class SessionLiveness
 }
 
 /// <summary>A resolved, live session. <see cref="NewToken"/> is set only when the caller must (re)issue the cookie.</summary>
-public sealed record SessionHandle(ChatSession Session, string? NewToken, bool Created);
+public sealed record SessionHandle(ChatSession Session, string? NewToken, bool Created)
+{
+    /// <summary>
+    /// Set only when a rotation found that another user is signing in: the retired session of the previous user. Their conversation stays
+    /// theirs, and <see cref="Session"/> is on a new one (BCHAT-065).
+    /// </summary>
+    public ChatSession? Replaced { get; init; }
+}
+
+/// <summary>
+/// One limit for all evidence entries of a sign-in, so that a key service that hangs does not hold the callback: from the rotation until the
+/// callback answers, the browser has neither the old session nor the cookie of the new one. The time starts with the first entry. An entry
+/// that is not written in time is given up and logged, like one that fails; the sign-in goes on.
+/// The widget waits for the cookie longer than this: keep <see cref="Total"/> well below SIGN_IN_SETTLE_MS in the widget's useChat.ts.
+/// </summary>
+public sealed class SignInEvidenceLimit(ILogger? log) : IDisposable
+{
+    public static readonly TimeSpan Total = TimeSpan.FromSeconds(5);
+    private readonly CancellationTokenSource _cts = new();
+    private bool _started;
+
+    public async Task RecordAsync(Func<CancellationToken, Task> record, string kind)
+    {
+        if (!_started) _cts.CancelAfter(Total);
+        _started = true;
+        try { await record(_cts.Token); }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested)
+        {
+            log?.LogError("Could not record evidence {Kind} of a sign-in in time.", kind);
+        }
+    }
+
+    public void Dispose() => _cts.Dispose();
+}
 
 /// <summary>
 /// Server-side sessions. The cookie carries a random 256-bit secret; the database stores only a SHA-256 prefix of it
@@ -124,14 +157,20 @@ public interface ISessionService
     /// calls this on login and elevation). Absolute expiry is kept. Null when the old token is not live. The caller
     /// must write the new cookie and move any vault entry keyed by the old id to the new id.
     /// </summary>
-    Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct);
+    /// <param name="signingIn">
+    /// The OIDC subject that is signing in. When the session or its conversation belongs to another subject, that conversation ends and stays
+    /// with its owner, and the new session starts anonymous on a new conversation (<see cref="SessionHandle.Replaced"/>). The subject alone
+    /// identifies the user here: there is one configured issuer, the validator accepts no other, and a session belongs to one tenant.
+    /// </param>
+    /// <param name="evidenceLimit">Shared with the other evidence entries of the same sign-in.</param>
+    Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct, string? signingIn = null, SignInEvidenceLimit? evidenceLimit = null);
 
     /// <summary>Deletes the session (logout, T-009). Idempotent.</summary>
     Task EndAsync(Tenant tenant, string? cookieToken, CancellationToken ct);
 }
 
 public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEvidenceRecorder? evidence = null,
-    SessionCreationLimiter? creationLimiter = null, IHttpContextAccessor? http = null) : ISessionService
+    SessionCreationLimiter? creationLimiter = null, IHttpContextAccessor? http = null, ILogger<SessionService>? log = null) : ISessionService
 {
     public static string NewToken() => Base64Url(RandomNumberGenerator.GetBytes(SessionPolicy.TokenBytes));
 
@@ -185,20 +224,22 @@ public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEviden
         db.Conversations.Add(conversation);
         db.ChatSessions.Add(session);
         await db.SaveChangesAsync(ct);
-        // Session metadata only: tier, tenant and times. No IP address, user agent or geolocation is recorded.
-        if (evidence is not null)
-            await evidence.RecordAsync(conversation.Id, EvidenceKinds.SessionStarted, new JsonObject
-            {
-                ["tenantId"] = tenant.Id, ["tier"] = session.Tier.ToString(), ["startedAt"] = now.ToString("O"),
-                ["absoluteExpiresAt"] = session.AbsoluteExpiresAt.ToString("O"),
-            }, ct);
+        await RecordStartedAsync(session, now, ct);
         return new SessionHandle(session, token, true);
     }
+
+    /// <summary>Session metadata only: tier, tenant and times. No IP address, user agent or geolocation is recorded.</summary>
+    private Task RecordStartedAsync(ChatSession session, DateTimeOffset now, CancellationToken ct) =>
+        evidence is null ? Task.CompletedTask : evidence.RecordAsync(session.ConversationId, EvidenceKinds.SessionStarted, new JsonObject
+        {
+            ["tenantId"] = session.TenantId, ["tier"] = session.Tier.ToString(), ["startedAt"] = now.ToString("O"),
+            ["absoluteExpiresAt"] = session.AbsoluteExpiresAt.ToString("O"),
+        }, ct);
 
     public Task<bool> KeepAliveAsync(Tenant tenant, string? cookieToken, CancellationToken ct) =>
         TouchAsync(tenant, cookieToken, clock.GetUtcNow(), ct);
 
-    public async Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct)
+    public async Task<SessionHandle?> RotateAsync(Tenant tenant, string? cookieToken, CancellationToken ct, string? signingIn = null, SignInEvidenceLimit? evidenceLimit = null)
     {
         var now = clock.GetUtcNow();
         if (!WellFormed(cookieToken)) return null;
@@ -209,6 +250,11 @@ public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEviden
             .Where(SessionLiveness.IsLive(db, now))
             .FirstOrDefaultAsync(x => x.Id == oldId && x.TenantId == tenant.Id, ct);
         if (old is null) return null;
+        // Decided on the row this transaction retires, not on what the caller read earlier.
+        var owner = old.Tier == Core.Data.SessionTier.Anonymous
+            ? await db.Conversations.Where(c => c.Id == old.ConversationId).Select(c => c.OidcSub).FirstOrDefaultAsync(ct)
+            : old.OidcSub ?? "";
+        var otherUser = signingIn is not null && owner is not null && !string.Equals(owner, signingIn, StringComparison.Ordinal);
         var next = new ChatSession
         {
             Id = IdFromToken(token),
@@ -222,12 +268,27 @@ public sealed class SessionService(ChatDbContext db, TimeProvider clock, IEviden
             LastActivityAt = now,
             AbsoluteExpiresAt = old.AbsoluteExpiresAt,
         };
+        if (otherUser)
+        {
+            // Nothing of the previous user goes along, not even for the moment until the sign-in is complete.
+            (next.Tier, next.OidcSub, next.AgentMode, next.Paused, next.CreatedAt) = (Core.Data.SessionTier.Anonymous, null, AgentMode.Prepare, false, now);
+            next.ConversationId = Guid.NewGuid();
+            db.Conversations.Add(new Conversation { Id = next.ConversationId, TenantId = tenant.Id, CreatedAt = now, LastMessageAt = now });
+        }
         var removed = await db.ChatSessions.Where(x => x.Id == oldId).ExecuteDeleteAsync(ct);
         if (removed != 1) return null; // lost a race with a concurrent rotation or logout
         db.ChatSessions.Add(next);
         await db.SaveChangesAsync(ct);
+        if (otherUser)
+            await db.Conversations.Where(c => c.Id == old.ConversationId && c.EndedAt == null && !db.ChatSessions.Any(s => s.ConversationId == c.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.EndedAt, now), ct);
         await tx.CommitAsync(ct);
-        return new SessionHandle(next, token, false);
+        if (otherUser)
+        {
+            using var own = evidenceLimit is null ? new SignInEvidenceLimit(log) : null;
+            await (evidenceLimit ?? own!).RecordAsync(limit => RecordStartedAsync(next, now, limit), EvidenceKinds.SessionStarted);
+        }
+        return new SessionHandle(next, token, false) { Replaced = otherUser ? old : null };
     }
 
     public async Task EndAsync(Tenant tenant, string? cookieToken, CancellationToken ct)

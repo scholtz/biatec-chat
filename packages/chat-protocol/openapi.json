@@ -1937,6 +1937,12 @@
               "string"
             ]
           },
+          "userKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "primaryAddress": {
             "type": [
               "null",

@@ -42,16 +42,18 @@ const props = withDefaults(
     busy: boolean;
     phase: SignInPhase;
     announcement: string;
+    /** Changes when the conversation was reset: the unsent draft belonged to it. */
+    resets?: number;
     /** The session's absolute expiry; the preview cards warn when it is close. */
     sessionExpiresAt?: string | null;
     agentMode?: AgentModeDisplay;
     /** The host page context, when the host set one. The chip only exists while this is set. */
     contextLabel?: string | null;
   }>(),
-  { agentMode: "analyze", contextLabel: null, sessionExpiresAt: null, tenantSuggestions: null },
+  { agentMode: "analyze", contextLabel: null, sessionExpiresAt: null, tenantSuggestions: null, resets: 0 },
 );
 const emit = defineEmits<{
-  send: [text: string, opts?: { includeContext?: boolean }];
+  send: [text: string, opts?: { includeContext?: boolean; retry?: boolean }];
   signIn: [scope: string | null];
   confirmPreview: [previewId: string];
   cancelPreview: [previewId: string];
@@ -118,13 +120,21 @@ function retry(index: number) {
   for (let i = index - 1; i >= 0; i--) {
     const prev = props.messages[i]!;
     if (prev.role === "user") {
-      if (!props.busy) emit("send", prev.text);
+      if (!props.busy) emit("send", prev.text, { retry: !prev.unsent });
       return;
     }
   }
 }
 onBeforeUnmount(() => clearTimeout(copiedTimer));
 
+watch(
+  () => props.resets,
+  () => {
+    draft.value = "";
+    includeContext.value = true;
+    growInput();
+  },
+);
 // Keep the newest text in view while it streams.
 watch(
   () => props.messages.map((m) => m.text.length + m.tools.length + (m.safeCards?.length ?? 0) + (m.dataCards?.length ?? 0) + (m.previews?.length ?? 0)).join(","),

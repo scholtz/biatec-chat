@@ -5,7 +5,9 @@ import BiatecChatRoot from "../src/components/BiatecChatRoot.vue";
 import { sharedCore, type WidgetServices } from "../src/api/core";
 import type { ConsentApi, ConsentStreamEvent } from "../src/components/chat/consent";
 import { PreviewClient, type ConfirmResult, type PreviewApi } from "../src/components/chat/previews";
+import { AuthClient } from "../src/components/chat/auth";
 import { resolveOptions } from "../src/options";
+import { SESSION_EXPIRED, TransportError } from "../src/transport";
 
 const base = { backendUrl: "https://chat.biatec.io", clientKey: "k" };
 const authed: SessionState = {
@@ -599,5 +601,289 @@ describe("PreviewClient", () => {
     expect((await mk(null, 403).confirm("p", "h")).status).toBe("refused"); // turned away before anything was done
     expect((await mk({ status: "Service Unavailable" }, 503).confirm("p", "h")).status).toBe("unknown");
     expect((await mk({ status: "sign_in_unavailable" }, 503).confirm("p", "h")).status).toBe("sign_in_unavailable");
+  });
+});
+
+describe("another user signs in (BCHAT-065)", () => {
+  const user = (userKey: string, email: string): SessionState => ({ ...authed, userKey, email });
+  const alice = user("key-a", "alice@example.com");
+
+  /** Alice has a card whose confirm asks for a new sign-in, an open Activity sheet and an unsent draft; then `next` is what the session says. */
+  async function signInAgain(next: SessionState | null, status?: WidgetServices["auth"]["status"], over: Partial<WidgetServices> = {}) {
+    const confirms = [result("sign_in_required")];
+    let now: SessionState | null = alice;
+    const list = vi.fn(async () => [
+      { conversationId: `conversation-of-${now?.userKey}`, createdAt: "2026-10-19T10:00:00Z", lastMessageAt: "2026-10-19T10:00:00Z", current: true, evidenceEntries: 1 },
+    ]);
+    const { svc, keepalive } = setup([{ type: "text_delta", text: "Balance of ALICEADDRESS" }, card(preview())], confirms, {
+      retention: { list, evidence: vi.fn(), erase: vi.fn() } as unknown as WidgetServices["retention"],
+      ...over,
+    });
+    svc.auth.session = vi.fn(async () => now);
+    svc.auth.startLogin = vi.fn(async () => {
+      now = next;
+      return { authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" };
+    });
+    // The first answer comes while the old session is gone and the new cookie is not here yet: not a failure.
+    svc.auth.status = status ?? vi.fn(async () => "Complete" as const).mockResolvedValueOnce("Unknown" as never);
+    const w = await chat(svc);
+    await w.get("[data-testid=activity-toggle]").trigger("click");
+    await confirmClick(w);
+    await w.get("textarea").setValue("alice's draft");
+    list.mockClear();
+    await w.get(".bc-preview-note button").trigger("click");
+    await vi.waitFor(() => expect(w.find("[data-testid=cancel-sign-in]").exists()).toBe(false));
+    await flushPromises();
+    return { w, svc, list, keepalive, cookieArrives: (s: SessionState | null) => (now = s) };
+  }
+
+  it("shows nothing of the previous user: messages, cards, Activity, conversations, draft", async () => {
+    const { w, list, keepalive } = await signInAgain(user("key-b", "bob@example.com"));
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
+    expect(w.findAll("article.bc-card")).toHaveLength(0);
+    expect(w.findAll("[data-testid=activity-entry]")).toHaveLength(0);
+    expect(w.get<HTMLTextAreaElement>("textarea").element.value).toBe("");
+    expect(w.html()).not.toContain("ALICEADDRESS");
+    expect(w.html()).not.toContain("alice@example.com");
+    expect(w.html()).toContain("bob@example.com");
+    expect(list).toHaveBeenCalled(); // read again for the new user
+    expect(keepalive.release.mock.calls.length).toBeGreaterThanOrEqual(keepalive.hold.mock.calls.length);
+  });
+
+  it.each([
+    ["the backend says it failed", "Failed" as const],
+    ["the time to wait ran out", "Pending" as const],
+  ])("also when the new cookie arrives late: %s", async (_name, answer) => {
+    const { w } = await signInAgain({ ...user("key-b", "bob@example.com"), sessionId: "s-bob" }, async () => answer);
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
+    expect(w.html()).not.toContain("ALICEADDRESS");
+    expect(w.get("[data-testid=announcer]").text()).toContain("bob@example.com");
+    expect(w.find(".bc-signin-status").exists()).toBe(false);
+  });
+
+  const bob = { ...user("key-b", "bob@example.com"), sessionId: "s-bob" };
+  const guest: SessionState = { sessionId: "s-guest", tier: "Anonymous", scopes: [], expiresAt: alice.expiresAt };
+  /** What the browser gets from the time the old session is retired until the new cookie arrives. */
+  const unauthorized = new AuthClient({ ...base, fetch: (async () => new Response("", { status: 401 })) as unknown as typeof fetch });
+
+  it("waits for a slow callback, also past the overall time: the popup stays open and no guest session is started", async () => {
+    const popup = { location: { href: "" }, closed: false, close: vi.fn() };
+    let polls = 0;
+    let closedEarly = false;
+    const { w, svc } = await signInAgain(
+      bob,
+      async (id) => {
+        closedEarly ||= popup.close.mock.calls.length > 0;
+        return ++polls < 15 ? unauthorized.status(id) : "Complete";
+      },
+      { openPopup: () => popup as unknown as Window, timeoutMs: 5, settleMs: 5000 },
+    );
+    expect(polls).toBe(15);
+    expect(closedEarly).toBe(false);
+    expect(w.html()).not.toContain("ALICEADDRESS");
+    expect(w.get("[data-testid=announcer]").text()).toContain("bob@example.com");
+    // On opening, before the popup and after the end; none in between.
+    expect(vi.mocked(svc.auth.session)).toHaveBeenCalledTimes(3);
+  });
+
+  it("the cookie arrives after the widget gave up: the next message starts without the previous user's transcript", async () => {
+    const { w, svc, cookieArrives } = await signInAgain(guest, (id) => unauthorized.status(id), { settleMs: 5 });
+    expect(w.get(".bc-signin-status").text()).toContain("did not complete");
+    expect(w.html()).toContain("ALICEADDRESS");
+
+    cookieArrives(bob);
+    let shownWhenSent = "";
+    svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      await flushPromises();
+      shownWhenSent = w.html();
+      yield { type: "text_delta", text: "Hello Bob" };
+    });
+    await w.get("textarea").setValue("what do I own?");
+    await w.get("[data-testid=send]").trigger("click");
+    await vi.waitFor(() => expect(w.html()).toContain("Hello Bob"));
+    expect(shownWhenSent).toContain("what do I own?");
+    expect(shownWhenSent).not.toContain("ALICEADDRESS");
+    expect(w.findAll(".bc-msg")).toHaveLength(2);
+    expect(w.findAll("article.bc-card")).toHaveLength(0);
+  });
+
+  it("polls without an answer after a 401 do not keep the wait open for ever", async () => {
+    let polls = 0;
+    const { w } = await signInAgain(guest, async (id) => (++polls === 1 ? unauthorized.status(id) : null), { timeoutMs: 5, settleMs: 30 });
+    expect(w.get(".bc-signin-status").text()).toContain("did not complete");
+    expect(polls).toBeGreaterThan(1);
+  });
+
+  it("does not send while it cannot be read who is signed in, and Retry sends the kept text", async () => {
+    const { w, svc, cookieArrives } = await signInAgain(guest, (id) => unauthorized.status(id), { settleMs: 5 });
+    const send = (svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "Hello Bob" };
+    }));
+    cookieArrives(null);
+    await w.get("textarea").setValue("what do I own?");
+    await w.get("[data-testid=send]").trigger("click");
+    await flushPromises();
+    expect(send).not.toHaveBeenCalled();
+    expect(w.html()).toContain("ALICEADDRESS"); // nothing is lost when it was only the network
+    expect(w.html()).toContain("what do I own?");
+    expect(w.html()).toContain("Something went wrong");
+
+    cookieArrives(bob); // still not settled: the next attempt asks again
+    await w.findAll("[data-testid=retry]").at(-1)!.trigger("click");
+    await vi.waitFor(() => expect(w.html()).toContain("Hello Bob"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(w.html()).toContain("what do I own?");
+    expect(w.html()).not.toContain("ALICEADDRESS");
+  });
+
+  describe("after a sign-in whose success was not seen, while the first user still looks signed in", () => {
+    /** The sign-in ended with Alice still shown; `next` is what the session says from then on. */
+    async function cancelled(next: SessionState | null) {
+      const erase = vi.fn(async () => ({ status: "erased", conversationId: "c2" }));
+      const list = vi.fn(async () => []);
+      const setAgent = vi.fn(async (agentMode: string, paused: boolean) => ({ agentMode, paused }));
+      const r = await signInAgain(alice, async () => "Failed" as const, {
+        retention: { list, evidence: vi.fn(), erase } as unknown as WidgetServices["retention"],
+        agent: { setAgent, cancelPreview: vi.fn() } as unknown as WidgetServices["agent"],
+      });
+      expect(r.w.html()).toContain("alice@example.com");
+      list.mockClear();
+      r.cookieArrives(next);
+      return { ...r, erase, list, setAgent, core: sharedCore()! };
+    }
+    async function eraseClick(w: VueWrapper) {
+      await w.get("[data-testid=export-erase]").trigger("click");
+      await flushPromises();
+      document.body.querySelector<HTMLButtonElement>("[data-testid=erase-confirm-button]")!.click();
+      await flushPromises();
+    }
+
+    it("Retry does not send the previous user's message for another user", async () => {
+      const { w, svc } = await cancelled(bob);
+      const send = (svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {}));
+      await w.get("[data-testid=retry]").trigger("click");
+      await flushPromises();
+      expect(send).not.toHaveBeenCalled();
+      expect(w.findAll(".bc-msg")).toHaveLength(0);
+      expect(w.html()).toContain("bob@example.com");
+    });
+
+    it("a session read that was overtaken by a completed sign-in does not bring the previous user back", async () => {
+      const { w, svc, core, setAgent } = await cancelled(bob);
+      let answer!: (s: SessionState) => void;
+      vi.mocked(svc.auth.session).mockImplementationOnce(() => new Promise((r) => (answer = r)));
+      const pause = core.agent.pause(); // its read is slow
+      await core.chat.refreshSession(); // meanwhile the widget learns of Bob
+      answer(alice);
+      expect(await pause).toBe(false);
+      await flushPromises();
+      expect(setAgent).not.toHaveBeenCalled();
+      expect(w.html()).toContain("bob@example.com");
+      expect(w.html()).not.toContain("alice@example.com");
+    });
+
+    it("a session that expired meanwhile is explained, and the message does not run as a guest", async () => {
+      const { w, svc } = await cancelled(guest);
+      const send = (svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {}));
+      await w.get("textarea").setValue("and now?");
+      await w.get("[data-testid=send]").trigger("click");
+      await flushPromises();
+      expect(send).not.toHaveBeenCalled();
+      expect(w.find(".bc-signin-card").exists()).toBe(true);
+      expect(w.html()).toContain("and now?");
+    });
+
+    it("erase never reaches another user's data", async () => {
+      const { w, erase } = await cancelled(bob);
+      await eraseClick(w);
+      expect(erase).not.toHaveBeenCalled();
+      expect(document.body.querySelector("[data-testid=erase-confirm]")).toBeNull();
+      expect(w.html()).not.toContain("ALICEADDRESS");
+      expect(w.html()).toContain("bob@example.com");
+    });
+
+    it.each([
+      ["a guest session", guest],
+      ["no answer", null],
+    ])("erase does not run on %s", async (_name, next) => {
+      const { w, erase } = await cancelled(next);
+      await eraseClick(w);
+      expect(erase).not.toHaveBeenCalled();
+      expect(w.html()).toContain("ALICEADDRESS");
+      if (!next) expect(document.body.querySelector("[data-testid=erase-error]")).not.toBeNull();
+    });
+
+    it("erase runs when it is still the same user", async () => {
+      const { w, erase } = await cancelled(alice);
+      await eraseClick(w);
+      expect(erase).toHaveBeenCalledTimes(1);
+    });
+
+    it("a mode change is not made for another user, nor when that is not known", async () => {
+      const other = await cancelled(bob);
+      expect(await other.core.agent.pause()).toBe(false);
+      expect(other.setAgent).not.toHaveBeenCalled();
+      expect(other.w.html()).not.toContain("ALICEADDRESS");
+      other.w.unmount();
+
+      const unread = await cancelled(null);
+      expect(await unread.core.agent.pause()).toBe(false);
+      expect(unread.setAgent).not.toHaveBeenCalled();
+      expect(unread.core.agent.error.value).toBe("agent.saveFailed");
+      unread.cookieArrives(alice);
+      expect(await unread.core.agent.pause()).toBe(true);
+    });
+
+    it("the conversation list is not loaded under the previous user's transcript", async () => {
+      const { w, core, list } = await cancelled(bob);
+      list.mockImplementation(async () => {
+        expect(w.html()).not.toContain("alice@example.com");
+        return [];
+      });
+      await core.retention!.list().catch(() => {});
+      await flushPromises();
+      expect(list).toHaveBeenCalledTimes(1); // by the view of the new user only
+      expect(w.html()).not.toContain("ALICEADDRESS");
+    });
+  });
+
+  it("a sign-in that really failed is reported as failed and leaves the signed-in user's chat", async () => {
+    const { w } = await signInAgain(alice, async () => "Failed" as const);
+    expect(w.get(".bc-signin-status").text()).toContain("did not complete");
+    expect(w.html()).toContain("ALICEADDRESS");
+  });
+
+  it("the same user keeps the conversation, the card and the draft", async () => {
+    const { w } = await signInAgain({ ...alice, sessionId: "s-new", email: "alice.new@example.com" });
+    expect(w.findAll(".bc-msg")).toHaveLength(2);
+    expect(w.findAll("article.bc-card")).toHaveLength(1);
+    expect(w.get<HTMLTextAreaElement>("textarea").element.value).toBe("alice's draft");
+  });
+
+  it("clears the conversation when it cannot be read who signed in", async () => {
+    const { w } = await signInAgain(null);
+    expect(w.findAll(".bc-msg")).toHaveLength(0);
+  });
+
+  it("remembers whose transcript is on the screen after that user's session expired", async () => {
+    const { svc } = setup([{ type: "text_delta", text: "Balance of ALICEADDRESS" }], []);
+    let now: SessionState = alice;
+    svc.auth.session = vi.fn(async () => now);
+    const w = await chat(svc);
+    svc.transport.send = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      now = { sessionId: "s3", tier: "Anonymous", scopes: [], expiresAt: alice.expiresAt };
+      throw new TransportError("chat failed: 401", 401, SESSION_EXPIRED);
+    });
+    await w.get("textarea").setValue("next");
+    await w.get("[data-testid=send]").trigger("click");
+    await flushPromises();
+    expect(w.html()).toContain("ALICEADDRESS"); // the same person usually signs in again
+    svc.auth.startLogin = vi.fn(async () => {
+      now = user("key-b", "bob@example.com");
+      return { authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" };
+    });
+    await w.get(".bc-signin-card button").trigger("click");
+    await vi.waitFor(() => expect(w.html()).toContain("bob@example.com"));
+    expect(w.html()).not.toContain("ALICEADDRESS");
   });
 });

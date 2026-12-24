@@ -33,7 +33,15 @@ public sealed class TenantMiddleware(RequestDelegate next, ITenantStore store, I
         }
 
         var host = TenantHost.Normalize(ctx.Request.Host);
-        var tenant = host is null ? null : await store.FindByHostAsync(host, ctx.RequestAborted);
+        Tenant? tenant;
+        try { tenant = host is null ? null : await store.FindByHostAsync(host, ctx.RequestAborted); }
+        catch (Exception ex) when (Auth.Logout.LogoutEndpoints.IsLogout(ctx))
+        {
+            // Logout needs no tenant to make the browser forget its cookie. Every other request fails: a stale row must not decide a policy gate.
+            log.LogError("Logout without the tenant, which could not be read; the sweeper ends the session: {ErrorType}", ex.GetType().Name);
+            await Auth.Logout.LogoutEndpoints.WithoutTenant(ctx).ExecuteAsync(ctx);
+            return;
+        }
         if (tenant is null)
         {
             ctx.Response.StatusCode = StatusCodes.Status404NotFound;

@@ -20,6 +20,16 @@ revoked nor parked, the session is left for the next run so a token is never dro
 briefly down. Logout does not wait for that: when the token can be neither revoked nor parked, the entry is destroyed, the failure is
 logged and the token ages out. A new sign-in in that situation fails and leaves the old session as it was.
 
+A logout that has started is finished even when the browser aborts the request. When the database or the vault cannot be reached, the
+browser still loses its cookie (204, no redirect), and the session and its vault entry stay for the sweeper. This also holds when the
+tenant itself cannot be read any more (its row is cached for 10 seconds only).
+
+In such an outage only the browser is signed out. The session and its tokens on the server end when the sweeper finds the session due:
+after 15 minutes without activity (later while an action is in flight), and in any case at its absolute lifetime of 8 hours. A cookie that was copied before
+works until then once the database is back, and using it restarts the 15 minutes.
+
+A refresh token that an administrator's sign-in brings along is revoked or parked right after the code exchange; it is never stored in a vault entry.
+
 ## A session that ends during a token refresh
 
 A refresh can be in flight on any replica when a session ends, and it may already have rotated the refresh token (BCHAT-063).

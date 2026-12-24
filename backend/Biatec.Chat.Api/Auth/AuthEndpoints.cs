@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Biatec.Chat.Api.Auth.Logout;
+using Biatec.Chat.Api.Chat.Cancel;
 using Biatec.Chat.Api.Config;
 using Biatec.Chat.Api.Contracts;
 using Biatec.Chat.Api.Hosting;
@@ -202,6 +203,8 @@ public static class AuthEndpoints
             string? newSessionToken = null;
             string? newSessionId = null;
             string? issuedRefreshToken = null;
+            var popupConversation = session.ConversationId;
+            using var evidenceLimit = new SignInEvidenceLimit(log);
             var ct = CancellationToken.None; // once the code is redeemed the sign-in is finished or undone, also when the popup is closed: tokens now exist
             try
             {
@@ -223,10 +226,20 @@ public static class AuthEndpoints
                 }
 
                 // Session fixation defence: a new id and cookie, the old id retired in the same transaction.
-                var rotated = await sessions.RotateAsync(tenant, cookie, ct)
+                // Another user than the session's gets a new conversation; the old one stays with its owner (BCHAT-065).
+                var rotated = await sessions.RotateAsync(tenant, cookie, ct, identity.Subject, evidenceLimit)
                     ?? throw new OidcException("The session ended during sign-in.");
                 newSessionToken = rotated.NewToken;
                 newSessionId = rotated.Session.Id.ToString("N");
+                if (rotated.Replaced is { } replaced)
+                {
+                    // The popup request goes along: the widget polls it with the new cookie.
+                    await db.PopupAuthRequests.Where(p => p.Id == pending.PopupId && p.ConversationId == replaced.ConversationId)
+                        .ExecuteUpdateAsync(u => u.SetProperty(p => p.ConversationId, rotated.Session.ConversationId), ct);
+                    popupConversation = rotated.Session.ConversationId;
+                    _ = await ctx.RequestServices.GetRequiredService<CancelService>().CancelOpenAsync(replaced, "account_switched",
+                        ctx.RequestServices.GetRequiredService<IServiceScopeFactory>(), ct); // the evidence of it follows; the cookie does not wait for that
+                }
 
                 if (tokens.Scopes is null) log.LogWarning("The token response has no scope; the session is limited to openid. The OIDC server should return the granted scope.");
                 await vault.PutAsync(newSessionId, new TokenVaultEntry
@@ -243,14 +256,16 @@ public static class AuthEndpoints
                 await db.ChatSessions.Where(s => s.Id == rotated.Session.Id)
                     .ExecuteUpdateAsync(u => u.SetProperty(s => s.Tier, Core.Data.SessionTier.Authenticated).SetProperty(s => s.OidcSub, identity.Subject)
                         .SetProperty(s => s.AgentMode, AgentMode.Prepare).SetProperty(s => s.Paused, false), ct);
-                await db.Conversations.Where(c => c.Id == rotated.Session.ConversationId)
-                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.OidcSub, identity.Subject), ct);
+                // A conversation never changes its owner.
+                if (await db.Conversations.Where(c => c.Id == rotated.Session.ConversationId && (c.OidcSub == null || c.OidcSub == identity.Subject))
+                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.OidcSub, identity.Subject), ct) != 1)
+                    throw new InvalidOperationException("The conversation belongs to another user.");
                 if (ctx.RequestServices.GetService<Biatec.Chat.Core.Evidence.IEvidenceRecorder>() is { } recorder)
-                    await recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
+                    await evidenceLimit.RecordAsync(limit => recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
                     {
-                        ["from"] = session.Tier.ToString(), ["to"] = nameof(Core.Data.SessionTier.Authenticated), ["reason"] = "sign_in",
+                        ["from"] = rotated.Session.Tier.ToString(), ["to"] = nameof(Core.Data.SessionTier.Authenticated), ["reason"] = "sign_in",
                         ["tenantId"] = tenant.Id, ["at"] = now.ToString("O"),
-                    }, ct);
+                    }, limit), Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged);
 
                 SessionEndpoints.WriteCookie(ctx.Response, rotated.NewToken!, rotated.Session.AbsoluteExpiresAt, now);
                 await SetStatusAsync(db, pending.PopupId, rotated.Session.ConversationId, PopupAuthStatus.Completed, ct);
@@ -274,7 +289,7 @@ public static class AuthEndpoints
                     await vault.DeleteAsync(newSessionId, CancellationToken.None);
                     await sessions.EndAsync(tenant, newSessionToken, CancellationToken.None);
                 }
-                await SetStatusAsync(db, pending.PopupId, session.ConversationId, PopupAuthStatus.Failed, CancellationToken.None);
+                await SetStatusAsync(db, pending.PopupId, popupConversation, PopupAuthStatus.Failed, CancellationToken.None);
                 return ClosePage(ctx, 400);
             }
         }).WithName("AuthCallback");

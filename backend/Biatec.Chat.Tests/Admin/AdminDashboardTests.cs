@@ -298,6 +298,7 @@ public sealed class AdminDashboardTests : IAsyncLifetime
 
         // The sign-in is in the signed admin evidence chain.
         await using var db = NewContext();
+        Assert.Single(await db.PendingRevocations.ToListAsync()); // the refresh token nobody asked for is not dropped: no revocation URL, so parked
         var entry = await db.EvidenceEntries.AsNoTracking().SingleAsync(e => e.ConversationId == AdminEvidence.ChainId);
         var payload = JsonNode.Parse(entry.Payload!)!;
         Assert.Equal(AdminEvidence.DashboardSignIn, payload["action"]!.GetValue<string>());

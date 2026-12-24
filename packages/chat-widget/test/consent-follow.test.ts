@@ -1301,6 +1301,82 @@ describe("the follower stops", () => {
     await quiet(consent);
   });
 
+  describe("when another user signs in while something of the previous one is still being asked", () => {
+    const lostConfirm = vi.fn(async () => Promise.reject(new Error("offline")));
+    const landed = result("landed", { txIds: ["TX-A"] });
+    /** Starts one request for the first user's card, switches the user, shows the second one a card, and only then lets the request answer. */
+    async function switchDuring(start: (m: Awaited<ReturnType<typeof mountChat>>) => Promise<unknown> | void, late: (gate: Promise<void>, seen: AbortSignal[]) => { consent?: Fake; extra?: Partial<ChatServices> }) {
+      let release!: () => void;
+      const seen: AbortSignal[] = [];
+      const { consent, extra } = late(new Promise<void>((r) => (release = r)), seen);
+      const onCancelled = vi.fn();
+      const onConfirmResponse = vi.fn();
+      let userKey = "key-a";
+      const auth = { session: vi.fn(async () => ({ sessionId: userKey, tier: "Authenticated", scopes: [], userKey })), logoutUrl: () => "" } as unknown as ChatServices["auth"];
+      const m = await mountChat(consent, [{ type: "preview_card", preview: preview() }], { auth, onCancelled, onConfirmResponse, ...extra });
+      wrapper = m.wrapper;
+      await m.chat.refreshSession();
+      void start(m);
+      await advance(5_000);
+      userKey = "key-b";
+      await m.chat.refreshSession();
+      expect(m.chat.messages).toHaveLength(0);
+      await m.chat.send("swap"); // the hardest case: the second user's card has the same id
+      await settle();
+      for (const f of [m.onEvent, m.onConfirmed, onCancelled, onConfirmResponse]) f.mockClear();
+      const spoken = m.chat.announcement.value;
+      const before = JSON.stringify(m.chat.messages);
+      release();
+      await advance(600_000);
+      expect(JSON.stringify(m.chat.messages)).toBe(before);
+      expect(m.chat.announcement.value).toBe(spoken);
+      for (const f of [m.onEvent, m.onConfirmed, onCancelled, onConfirmResponse]) expect(f).not.toHaveBeenCalled();
+      expect(seen.every((s) => s.aborted)).toBe(true);
+      return m;
+    }
+
+    it("the outcome of a confirm whose answer was lost", async () => {
+      const reconcile = vi.fn();
+      await switchDuring((m) => m.chat.confirmPreview("p1"), (gate, seen) => {
+        reconcile.mockImplementation(async (_id: string, _hash: string, signal: AbortSignal) => {
+          seen.push(signal);
+          await gate;
+          return landed;
+        });
+        return { extra: { previews: { confirm: lostConfirm, reconcile } } };
+      });
+      expect(reconcile).toHaveBeenCalledTimes(1); // and it is not asked again
+    });
+
+    it("a poll of the phone approval", async () => {
+      const consent = fakeConsent();
+      await switchDuring((m) => m.chat.confirmPreview("p1"), (gate, seen) => {
+        consent.stream.mockImplementation(async function* () {
+          throw new TransportError("down", 503);
+        });
+        consent.poll.mockImplementation(async (_id, signal) => {
+          seen.push(signal!);
+          await gate;
+          return { ok: true, consent: ended("Approved"), result: landed };
+        });
+        return { consent };
+      });
+      expect(consent.poll).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["landed", "consent_pending", "unknown", "failed"])("the confirm itself: %s", async (answer) => {
+      const reconcile = vi.fn(async () => landed);
+      await switchDuring((m) => m.chat.confirmPreview("p1"), (gate) => ({
+        extra: { previews: { confirm: vi.fn(async () => (await gate, result(answer, { consent: answer === "consent_pending" ? pending() : null }))), reconcile } },
+      }));
+      expect(reconcile).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])("a cancel answered with %s", async (ok) => {
+      await switchDuring((m) => m.chat.cancelPreview("p1"), (gate) => ({ extra: { cancelPreview: vi.fn(async () => (await gate, ok)) } }));
+    });
+  });
+
   it("when the card's Cancel is pressed, and the open stream is aborted", async () => {
     let aborted = false;
     const consent = fakeConsent({
