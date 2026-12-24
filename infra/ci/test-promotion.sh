@@ -193,7 +193,19 @@ for OPTS in "-e" "-eo pipefail"; do
   REQUIRED=true verify "" "$T-beta"
   check "stage: and stops when it is" 'error "not from"'
   registry "$A"; verify "" "$T-beta" FAKE_UNSIGNED=1
-  check "stage: an unsigned image still only warns while signing is not enforced" '[ $rc -eq 0 ] && [ "$(wc -l < "$WRITES")" -eq 2 ]'
+  check "stage: an unsigned image still only warns while signing is not enforced" '[ $rc -eq 0 ] && [ "$(wc -l < "$WRITES")" -eq 2 ] && ! grep -q "^::notice::All images are signed" "$TMP/out"'
+  REQUIRED=true verify "" "$T-beta" FAKE_UNSIGNED=1
+  check "stage: an unsigned image stops the deploy when signing is enforced" 'error "no valid signature" && [ ! -s "$WRITES" ]'
+  verify "" "$T-beta"
+  check "stage: signed images without enforcement ask for the variable" '[ $rc -eq 0 ] && grep -q "^::notice::All images are signed" "$TMP/out"'
+  REQUIRED=true verify "" "$T-beta"
+  check "stage: signed images with enforcement are pinned, without that notice" '[ $rc -eq 0 ] && [ "$(wc -l < "$WRITES")" -eq 2 ] && ! grep -q "^::notice::" "$TMP/out"'
+  REQUIRED=false verify "" "$T-beta"
+  check "stage: false is the same as not set" '[ $rc -eq 0 ] && [ "$(wc -l < "$WRITES")" -eq 2 ]'
+  for bad in True 1 "true "; do
+    REQUIRED="$bad" verify "" "$T-beta"
+    check "stage: the value '$bad' stops the deploy instead of not enforcing" 'error "must be exactly true or false" && [ ! -s "$WRITES" ]'
+  done
 
   database "$B" 20260101000000_First
   check "a newer version than the database goes on" '[ $rc -eq 0 ]'

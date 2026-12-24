@@ -1,0 +1,8 @@
+# OFF: no overlay uses it yet. Only the ingress controller may connect to the backend and the demo site (BCHAT-005, BCHAT-016), so that no
+# other pod of the cluster can call the backend directly and choose its X-Forwarded-For. It is not on by default because this repository
+# does not know where the controller runs, and a wrong peer takes the site down at once. How to look it up and switch it on:
+# k8s/README.md, "Only the ingress controller reaches the backend".
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - networkpolicy.yaml

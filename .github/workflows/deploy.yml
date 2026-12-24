@@ -80,8 +80,15 @@ jobs:
           tag_sha=''
           [[ "$TAG" =~ ^1\.[0-9]{4}\.[0-9]{2}\.[0-9]{2}-([0-9a-f]{7})-(beta|main)$ ]] && tag_sha="${BASH_REMATCH[1]}"
           # While enforcement is off, a problem with the registry or the signature is a warning and the image deploys by tag, as before.
+          # Any other value than true, false or nothing (a "1", a "True") stops the deploy: it was meant to enforce and would not.
+          case "$IMAGE_SIGNING_REQUIRED" in
+            true|false|"") ;;
+            *) echo "::error::The variable IMAGE_SIGNING_REQUIRED is '$IMAGE_SIGNING_REQUIRED'; it must be exactly true or false (docs/cicd.md, \"Image signing\")."; exit 1 ;;
+          esac
+          problems=0
           problem() {
             if [ "$IMAGE_SIGNING_REQUIRED" = true ]; then echo "::error::$1"; exit 1; fi
+            problems=1
             echo "::warning::$1 (not enforced: IMAGE_SIGNING_REQUIRED is not true)"
           }
           # A promotion deploys the files of PROMOTED_COMMIT, so an image that is not known to be built from it always stops the deploy.
@@ -112,6 +119,9 @@ jobs:
             NAME="$name" DIGEST="$digest" yq -i '(.images[] | select(.name == strenv(NAME))).digest = strenv(DIGEST)' "$OVERLAY/kustomization.yaml"
           done
           yq -r '.images[] | .name + " -> " + (.digest // "by tag")' "$OVERLAY/kustomization.yaml"
+          if [ "$IMAGE_SIGNING_REQUIRED" != true ] && [ "$problems" = 0 ]; then
+            echo "::notice::All images are signed, but an unsigned one would be deployed too: set the repository variable IMAGE_SIGNING_REQUIRED to true (docs/cicd.md, \"Image signing\")."
+          fi
 
       # Promoting an older version: the migration step only adds migrations, it never takes one back, so the older backend would run on a
       # schema it was never tested with. Refuse that before anything is written to the cluster (docs/cicd.md, "Promoting an older version").

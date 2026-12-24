@@ -1,0 +1,22 @@
+# The peer below is where the upstream manifests of ingress-nginx put the controller. CHECK it against the cluster before this is used.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: biatec-chat-from-ingress-controller
+  labels: {app.kubernetes.io/name: biatec-chat-backend, app.kubernetes.io/part-of: biatec-chat, biatec.io/network-policy: ingress-controller}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [biatec-chat-backend, biatec-chat-demo]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: ingress-nginx, app.kubernetes.io/component: controller}
+        # A controller with hostNetwork: true connects from the address of its node, which no selector matches. Use this instead of the
+        # selectors above then, one entry per node that runs a controller (Cilium matches node addresses only when configured to):
+        # - ipBlock: {cidr: <node address>/32}
+      ports:
+        - {protocol: TCP, port: 8080}
