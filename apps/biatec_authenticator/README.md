@@ -436,7 +436,7 @@ navigator, so back goes up inside a tab first, then to Codes, and only then leav
   back to the same person and erases it for anybody else. The full recovery flow of T-282 belongs in these two places.
 - A phone with only a weak biometric (Android Class 1 or 2) or none shows `NoBiometricScreen`; nothing opens and nothing is moved or deleted.
 - `VaultKeyInstrumentedTest` and `ApprovalKeyInstrumentedTest` run on a phone or emulator with an enrolled fingerprint
-  (`./gradlew :app:connectedDebugAndroidTest`). The emulators with Android 10 keep device keys in software, so the approval test fails there. The Swift
+  (`./gradlew :app:connectedDebugAndroidTest`). An emulator that keeps its keys in software fails the approval test (the app refuses such keys). The Swift
   code was not compiled or run here.
 
 ## Codes tab (T-224)
