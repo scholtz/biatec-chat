@@ -1,7 +1,7 @@
 ---
 id: T-281
 title: "Authenticator: vault key and app lock hold on every path (BCHAT-055, BCHAT-080, BCHAT-081, BCHAT-082)"
-status: backlog
+status: in-progress
 priority: P1
 epic: "Security"
 blocked_by: [T-251]
@@ -9,8 +9,8 @@ area: ["apps/biatec_authenticator/android/**", "apps/biatec_authenticator/lib/lo
 parallel: no
 conflicts_with: [T-249, T-279, T-280, T-282, T-284, T-289, T-290, T-292]
 issue: "#443"
-branch: ""
-owner: ""
+branch: "task/T-281"
+owner: "worker-T-281"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -65,3 +65,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
+- 2026-12-24 21:07 · coordinator · backlog → in-progress · dispatched to worker
