@@ -34,6 +34,8 @@ An erasure or a mode change made on a page that shows one user never reaches ano
 - In: `POST /session/erase` and agent mode changes carry the public `sessionId` the page is showing; the backend refuses another one with an error code.
 - In: the widget sends it, and on that refusal clears the transcript and says that another account is signed in. Consider the same for sending a message.
 - In: a widget that does not send it yet keeps working for a documented time (rolling update).
+- In: with a backend older than #509 the widget's fallback for pausing or lowering the agent reads the state and then writes it, so a change from another tab in
+  between is overwritten. Remove the fallback once no such backend is deployed.
 - Out: synchronising tabs.
 
 ## Acceptance criteria

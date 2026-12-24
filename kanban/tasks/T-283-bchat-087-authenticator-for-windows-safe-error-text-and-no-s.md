@@ -1,20 +1,20 @@
 ---
 id: T-283
 title: "Authenticator for Windows: safe error text and no screen capture (BCHAT-087, BCHAT-091)"
-status: blocked
+status: in-progress
 priority: P2
 epic: "Security"
-blocked_by: [T-251]
+blocked_by: []
 area: ["apps/biatec_authenticator/windows/**", ".github/workflows/ci.yml"]
 parallel: no
 conflicts_with: [T-275, T-277]
 issue: "#475"
-branch: ""
-owner: ""
+branch: "task/T-283"
+owner: "worker-T-283"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-283 · Authenticator for Windows: safe error text and no screen capture (BCHAT-087, BCHAT-091)
@@ -60,3 +60,5 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
+- 2026-12-24 03:14 · coordinator · blocked → backlog · PR #430 (T-251) changes none of the Windows files, so there is nothing to wait for
+- 2026-12-24 03:14 · coordinator · backlog → in-progress · dispatched to worker

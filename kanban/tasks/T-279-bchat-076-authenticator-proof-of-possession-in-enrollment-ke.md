@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: [T-251, T-277]
 area: ["apps/biatec_authenticator/lib/enrollment/**", "apps/biatec_authenticator/test/enrollment/**", ".github/workflows/ci.yml"]
 parallel: no
-conflicts_with: [T-249, T-281, T-282]
+conflicts_with: [T-249, T-281, T-282, T-289]
 issue: "#464"
 branch: ""
 owner: ""

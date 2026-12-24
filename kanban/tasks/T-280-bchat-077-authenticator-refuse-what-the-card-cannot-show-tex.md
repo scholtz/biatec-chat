@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: [T-251]
 area: ["apps/biatec_authenticator/lib/approvals/**", "apps/biatec_authenticator/test/approvals/**"]
 parallel: no
-conflicts_with: [T-281, T-282]
+conflicts_with: [T-281, T-282, T-290]
 issue: "#465"
 branch: ""
 owner: ""

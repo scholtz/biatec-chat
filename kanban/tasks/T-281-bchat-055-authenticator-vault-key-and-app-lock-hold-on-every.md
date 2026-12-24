@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: [T-251]
 area: ["apps/biatec_authenticator/android/**", "apps/biatec_authenticator/lib/lock/**", "apps/biatec_authenticator/lib/shell/**", "apps/biatec_authenticator/lib/codes/**", "apps/biatec_authenticator/test/**"]
 parallel: no
-conflicts_with: [T-249, T-279, T-280, T-282, T-284]
+conflicts_with: [T-249, T-279, T-280, T-282, T-284, T-289, T-290]
 issue: "#443"
 branch: ""
 owner: ""
