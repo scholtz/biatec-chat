@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../security/fake_proof.dart';
 import 'approval_test.dart' show Harness, vectorRequest, vectorRequest10;
 import 'rp_support.dart' show RpRig, copyOf, rpRequest, withDetail;
 import 'support.dart';
@@ -180,7 +181,7 @@ void main() {
       final body = jsonEncode(request)
           .replaceFirst('"receiver":', '"receiver":"HIDDEN","receiver":');
       expect(body, contains('HIDDEN'));
-      final client = ApprovalClient(
+      final client = ApprovalClient(proof: const FakeDeviceProof(), 
           baseUrl: 'http://oidc',
           client: MockClient((_) async => http.Response(body, 200)));
       final r = await client.fetch('t', request['auth_req_id'] as String);

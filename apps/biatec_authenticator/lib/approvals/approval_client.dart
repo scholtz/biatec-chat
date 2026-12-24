@@ -149,6 +149,9 @@ class ApprovalClient {
   Future<http.Response> _send(Future<http.Response> Function() call) async {
     try {
       return await call().timeout(_timeout);
+    } on ApprovalException {
+      // No proof could be made: nothing was sent, and it is not "offline".
+      rethrow;
     } on PinningException catch (e) {
       // Not "offline": retrying will not help, and the user is told to update. The words of PinningException.message (which stays English: the enrollment
       // screen recognises it), in the language of the app.
@@ -285,6 +288,8 @@ class ApprovalClient {
             body: jsonEncode(receipt),
           ));
     } on ApprovalException catch (e) {
+      // Nothing was sent (no proof, or not the server of this app): say that.
+      if (!e.offline) rethrow;
       // The receipt may have arrived even though no answer did, so this is
       // not reported as "offline, nothing happened".
       throw ApprovalException(

@@ -2,6 +2,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:biatec_authenticator/approvals/approval_client.dart';
+import 'package:biatec_authenticator/approvals/approval_texts.dart';
 import 'package:biatec_authenticator/config.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_controller.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
@@ -103,6 +105,32 @@ void main() {
           call(),
           throwsA(isA<EnrollmentException>()
               .having((e) => e.keyUnavailable, 'keyUnavailable', isTrue)));
+    }
+    expect(sent, isEmpty);
+  });
+
+  test('a device key that cannot sign is not "offline" in the approval client either, and a receipt is not said to have perhaps arrived', () async {
+    final c = ApprovalClient(
+        baseUrl: 'https://oidc.example',
+        proof: signer..fails = true,
+        client: MockClient((r) async {
+          sent.add(r);
+          return http.Response('{}', 200);
+        }));
+    final why = ApprovalTexts.of().text('proofFailed', {'why': 'Bad state: no key'});
+    for (final call in <Future<Object?> Function()>[
+      () => c.pending('tok'),
+      () => c.fetch('tok', 'a'),
+      () => c.postReceipt('tok', 'a', const {}),
+      () => c.hubTicket('tok'),
+      () => c.fetchLink('tok', 'l', 's'),
+      () => c.postLinkReceipt('tok', 'l', 's', const {}),
+    ]) {
+      await expectLater(
+          call,
+          throwsA(isA<ApprovalException>()
+              .having((e) => e.offline, 'offline', isFalse)
+              .having((e) => e.message, 'message', why)));
     }
     expect(sent, isEmpty);
   });
