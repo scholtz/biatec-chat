@@ -261,7 +261,7 @@ consent token whose hash differs (`403 consent_hash_mismatch`); the backend reco
 **Adding a member later.** The authenticator approves only details of which it shows every member (specification, section 3.7): a member that is not in the schema, a `null` for an absent one, a number for a decimal string or an
 inconsistent `value_known` makes the request one that can only be denied. Biatec OIDC therefore leaves an absent `fiat_value` out (never `null`), and sends a new member only after the authenticator release that shows it, with
 `X-Biatec-Min-App-Build` (section 24) raised to that release first: builds from before this rule sign a member they do not show. Members of the request object outside `authorization_details` can be added at any time; the app ignores
-those it does not know, and their value must stay the same while the request is open. A `deny` receipt over details the app did not know must be accepted like any other.
+those it does not know, and their value must stay the same while the request is open. A `deny` receipt over a member the app did not know must be accepted like any other. Until the header is sent (it is not today), no member can be added safely.
 
 ## 3. Step-up challenge on sign and `PUT /wallet/limits`, and `requireConsent`
 

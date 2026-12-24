@@ -412,6 +412,16 @@ void main() {
       expect(c.request!.isShowable, isFalse);
     });
 
+    test('a deny the server refuses is told, and nothing is recorded as decided', () async {
+      final request = withDetail(vectorRequest(_transfer), (d) => d['rekey_to'] = 'X');
+      final h = Harness(request);
+      final c = await h.open();
+      h.oidc.status = 'code_failed'; // the scripted server answers a deny with 403
+      await c.deny();
+      expect(c.phase, isNot(ApprovalPhase.denied));
+      expect(await h.history.read(), isEmpty);
+    });
+
     test('a relying party\'s request is denied with a 1.2 receipt and the hash of what came', () async {
       final request = withDetail(rpRequest('payment-approve'), (d) => d['fee'] = '1.00');
       request['bound_hash'] = computeDetailsHash(_detailOf(request));

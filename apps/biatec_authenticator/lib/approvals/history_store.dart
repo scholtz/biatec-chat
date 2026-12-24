@@ -97,8 +97,10 @@ List<HistoryEntry> _prepend(List<HistoryEntry> list, HistoryEntry e) => [
 /// The history in the secure storage, as one value.
 ///
 /// Every change reads the whole list and writes it back, so changes go one after another through [SecureStorageQueue], shared by all stores over the same
-/// storage. Only the app itself keeps a history: the background service (`stayConnectedMain`) runs in an isolate of its own and has none (a test checks it). A value is written whole or not
-/// at all, so an app that is closed during a write keeps the old list or the new one.
+/// storage. Only the app itself keeps a history: the background service (`stayConnectedMain`) runs in an isolate of its own and has none (a test checks it).
+///
+/// One change is one write of the whole list, so an app that is closed between its steps keeps the old list or the new one. Whether a write that is cut off half way
+/// can leave a damaged value is up to the platform's storage; a damaged list reads as empty and the next decision starts a new one.
 class SecureHistoryStore implements HistoryStore {
   SecureHistoryStore([FlutterSecureStorage? storage])
       : _storage = storage ?? deviceBoundStorage;

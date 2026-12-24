@@ -223,6 +223,19 @@ void main() {
     });
   });
 
+  test('the stores and the erase the app is built with share one queue', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final history = SecureHistoryStore();
+    final before = history.erases;
+    final adding = history.add(_entry('a'));
+    final erasing = const DeviceBoundSecureWipe().deleteAll();
+    await Future.wait([adding, erasing]);
+    expect(SecureHistoryStore().erases, before + 1);
+    expect(await SecureHistoryStore().read(), isEmpty);
+    await SecureHistoryStore().add(_entry('b'));
+    expect((await history.read()).single.authReqId, 'b');
+  });
+
   test('only the app itself keeps a history: the queue is for one isolate, and the background service has none', () {
     final users = [
       for (final f in Directory('lib').listSync(recursive: true).whereType<File>())
