@@ -157,7 +157,7 @@ class ApprovalCard extends StatelessWidget {
               Fact(t.text('to'), e.receiver,
                   mono: true, key: Key('transfer-$i-receiver')),
               Text(t.text('assetLine', {
-                'symbol': e.asset.symbol,
+                'symbol': symbolText(e.asset.symbol, locale),
                 'id': e.asset.id,
                 'decimals': e.asset.decimals,
               })),

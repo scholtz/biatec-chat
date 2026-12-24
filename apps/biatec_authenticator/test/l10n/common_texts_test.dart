@@ -1,3 +1,4 @@
+import 'package:biatec_authenticator/approvals/approval_texts.dart';
 import 'package:biatec_authenticator/keys/key_security_level.dart';
 import 'package:biatec_authenticator/keys/key_texts.dart';
 import 'package:biatec_authenticator/l10n/common_texts.dart';
@@ -30,6 +31,15 @@ void main() {
     final levels = KeySecurityLevel.labelTexts;
     expectSameTexts('keyLevel', levels['en']!, levels['sk']!, sameInBoth: {'secureEnclave'});
     expect(levels['en']!.keys.toSet(), KeySecurityLevel.values.map((l) => l.name).toSet());
+  });
+
+  test('a value that looks like a place is never filled in again', () {
+    // The symbol of an asset is chosen by whoever created it.
+    final line = ApprovalTexts.en.text('assetLine', {'symbol': '{id}', 'id': '{decimals}', 'decimals': 6});
+    expect(line, 'Asset {id} (id {decimals}, 6 decimals)');
+    final summary = ApprovalTexts.en.text('summaryTransaction', {'headline': '5 “{value}{network}”', 'value': '1.00 EUR', 'network': 'algorand-mainnet'});
+    expect(summary, contains('5 “{value}{network}”'));
+    expect(ApprovalTexts.en.text('assetLine', {'symbol': 'X'}), contains('{id}'), reason: 'a value that is not given stays visible');
   });
 
   test('the language follows the locale: Slovak for sk, English for anything else', () {

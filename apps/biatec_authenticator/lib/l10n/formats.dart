@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import '../text/text_rules.dart' show unseenMark, visibleText;
 import 'texts.dart';
 
 /// How amounts and dates are written on a screen (T-251). For showing only: a value that is signed, hashed, compared, stored, sent or typed into a
@@ -31,13 +32,30 @@ String amountText(String amount, [Locale? locale]) {
 
 /// [amount] and its [unit] (a currency or the symbol of an asset): `1 500,00 EUR`.
 ///
-/// Whoever creates an asset chooses its symbol. One that does not begin with a letter is put in quotes, so `5` of an asset called `000 USDC` does not read as
-/// five thousand.
-String amountWithUnit(String amount, String unit, [Locale? locale]) {
-  final shown = RegExp(r'^\p{L}', unicode: true).hasMatch(unit)
-      ? unit
-      : quotedText(unit, locale);
-  return '${amountText(amount, locale)} $shown';
+/// Whoever creates an asset chooses its symbol, so it is written by [symbolText]: `5` of an asset called `000 USDC`, `k USDC` or `M` does not read as five
+/// thousand or five million.
+String amountWithUnit(String amount, String unit, [Locale? locale]) =>
+    '${amountText(amount, locale)} ${symbolText(unit, locale)}';
+
+/// The symbols that stand beside a number without quotes: one word of at least three plain Latin letters, then letters and digits (`USDC`, `goBTC`, `EURS2`).
+/// No punctuation: nothing it could add is worth a symbol that reads as a part of the number.
+final _plainSymbol = RegExp(r'^[A-Za-z]{3}[A-Za-z0-9]*$');
+
+/// Words of that form that make a number larger: a numeral in English or Slovak, or a prefix before a known currency (`kEUR`, `MUSDC`).
+final _multiplier = RegExp(
+    r'^(?:hundreds?|thousands?|millions?|billions?|trillions?|lakhs?|crores?|dozens?|sto|tis|tisic[a-z]*|mil|mio|mln|mld|bln|bil|bio|mrd|tsd|tril'
+    r'|mili[oa][a-z]*|bili[oa][a-z]*|trili[oa][a-z]*|kilo|mega|giga|tera|times|krat'
+    r'|(?:k|m|g|b|t|bn|mn|mm|mio|mil|mld|tis)(?:EUR|USD|GBP|CHF|CZK|JPY|BTC|ALGO|ETH|USDC|USDT|EURS|EURC|EURD))$',
+    caseSensitive: false);
+
+/// The symbol of an asset as a screen shows it. Whoever created the asset chose it, so everything but a plain word is put in quotes, and a character that cannot
+/// be seen (a filler, a control or bidirectional character, an odd space) and a quotation mark of its own become a visible mark: `“\uFFFD000 U”`.
+String symbolText(String symbol, [Locale? locale]) {
+  if (_plainSymbol.hasMatch(symbol) && !_multiplier.hasMatch(symbol)) {
+    return symbol;
+  }
+  return quotedText(
+      visibleText(symbol).replaceAll(RegExp('["“”„‟«»]'), unseenMark), locale);
 }
 
 /// [text] in the quotation marks of the language: `„text“` in Slovak, `“text”` in English.

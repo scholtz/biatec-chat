@@ -27,6 +27,18 @@ final RegExp _markAfterComposable = RegExp(
     r'[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]\p{M}',
     unicode: true);
 
+/// What [visibleText] writes for a character that cannot be seen.
+const unseenMark = '\uFFFD';
+
+/// [text] with every character the rules above refuse because it cannot be seen (control, format, bidirectional and filler characters, white space other than
+/// single plain spaces, a mark with no letter under it, half a surrogate pair) replaced by [unseenMark]. For text nothing vouches for and that is shown all the
+/// same, such as the symbol of an asset.
+String visibleText(String text) => String.fromCharCodes(
+        text.runes.map((r) => r >= 0xD800 && r <= 0xDFFF ? 0xFFFD : r))
+    .replaceAll(_notAllowedSpaceOrFormat, unseenMark)
+    .replaceAll(_invisible, unseenMark)
+    .replaceAll(_bareOrStackedMark, unseenMark);
+
 bool _wellFormed(String text) {
   final units = text.codeUnits;
   for (var i = 0; i < units.length; i++) {

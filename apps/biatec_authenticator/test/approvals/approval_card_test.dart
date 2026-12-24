@@ -1,6 +1,9 @@
 import 'package:biatec_authenticator/approvals/approval_card.dart';
+import 'package:biatec_authenticator/approvals/approval_controller.dart' show summarize;
 import 'package:biatec_authenticator/approvals/approval_screen.dart';
 import 'package:biatec_authenticator/approvals/consent_request.dart';
+import 'package:biatec_authenticator/approvals/history_store.dart';
+import 'package:biatec_authenticator/approvals/history_widgets/history_shown.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,6 +131,34 @@ void main() {
       expect(find.text('I am Your Bank'), findsNothing);
       expect(find.byKey(const Key('client-verified')), findsNothing);
     });
+  });
+
+  group('a symbol made to change how the amount reads', () {
+    for (final (symbol, shown) in [
+      ('\u3164000 U', '“\uFFFD000 U”'),
+      ('k USDC', '“k USDC”'),
+      ('M', '“M”'),
+      ('{value}{id}', '“{value}{id}”'),
+    ]) {
+      testWidgets('is quoted in the card, the summary and the history: $shown', (tester) async {
+        final json = vectorRequest('stepup-transaction-approve');
+        final signed = (json['authorization_details'] as List).single as Map;
+        final transfer = (signed['transfers'] as List).first as Map;
+        (transfer['asset'] as Map)['symbol'] = symbol;
+        final amount = transfer['amount'] as String;
+        await _pumpCard(tester, json);
+        expect(tester.widget<Text>(find.byKey(const Key('transfer-0-amount'))).data, '$amount $shown');
+        expect(find.textContaining('Asset $shown (id ${(transfer['asset'] as Map)['id']},'), findsOneWidget);
+        expect(find.textContaining('$amount $symbol'), findsNothing);
+
+        final detail = ConsentRequest.fromJson(json).detail;
+        expect(summarize(detail, const Locale('en')), startsWith('$amount $shown ('));
+        final entry = HistoryEntry(
+            authReqId: 'x', decision: 'approve', summary: 'stored', clientLabel: 'bank.example', decidedAt: DateTime(2026),
+            receipt: {'version': '1', 'signed': {'authorization_details': [signed]}});
+        expect(shownSummary(entry, const Locale('en')), startsWith('$amount $shown ('));
+      });
+    }
   });
 
   group('a protocol 1.0 request', () {

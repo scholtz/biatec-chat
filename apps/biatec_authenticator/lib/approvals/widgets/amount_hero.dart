@@ -35,7 +35,7 @@ class AmountHero extends StatelessWidget {
               style: theme.textTheme.labelLarge
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           const SizedBox(height: AppSpacing.xs),
-          AmountText(amount,
+          AmountText(amount, // l10n-ignore: written by `amountWithUnit`
               textKey: amountKey,
               style: theme.textTheme.headlineMedium
                   ?.copyWith(fontWeight: FontWeight.w700)),

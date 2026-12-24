@@ -57,9 +57,40 @@ void main() {
     expect(amountWithUnit('5', 'USDC', _en), '5 USDC');
     expect(amountWithUnit('5', '000 USDC', _sk), '5 „000 USDC“');
     expect(amountWithUnit('5', '000 USDC', _en), '5 “000 USDC”');
-    for (final symbol in ['.5 X', ',5 X', '${_s}000 X', '-X', '\u0660X', '']) {
+    for (final symbol in ['.5 X', ',5 X', '-X', '\u0660X', '']) {
       expect(amountWithUnit('5', symbol, _sk), '5 „$symbol“');
     }
+    // A word or a letter that reads as a larger number, also in front of a known symbol.
+    for (final symbol in ['k', 'M', 'G', 'k USDC', 'M USDC', 'mil', 'MIL', 'tis', 'mld', 'million', 'thousand', 'milion', 'kEUR', 'MUSDC', 'mioEUR', 'e6', 'x1000', 'E9']) {
+      expect(amountWithUnit('5', symbol, _sk), '5 „$symbol“');
+      expect(amountWithUnit('5', symbol, _en), '5 “$symbol”');
+    }
+    // Letters that only look Latin, and letters of another script, are quoted: no list can tell what they read as.
+    for (final symbol in ['\u041C', 'USD\u0421', 'тыс', '百万', 'ⅯUSD', 'ＵＳＤＣ']) {
+      expect(amountWithUnit('5', symbol, _en), '5 “$symbol”');
+    }
+    for (final symbol in ['ALGO', 'BTC', 'EUR', 'goBTC', 'USDt', 'xUSD', 'EURS2', 'MILK', 'MEGAN']) {
+      expect(amountWithUnit('5', symbol, _sk), '5 $symbol');
+    }
+    // A prefix before a known symbol is quoted also when it is the name of a real token: the quotes cost nothing.
+    expect(amountWithUnit('5', 'gALGO', _en), '5 “gALGO”');
+  });
+
+  test('what cannot be seen in a symbol is shown as a mark', () {
+    const mark = '\uFFFD';
+    for (final hidden in [
+      '\u3164', '\u115F', '\u1160', '\uFFA0', '\u2800', // fillers that count as letters or symbols
+      '\u200B', '\u200D', '\u2060', '\uFEFF', '\u00AD', // zero width
+      '\u202E', '\u2066', '\u200F', // direction
+      '\n', '\t', '\u0000', '\u0085', '\u2028', '\u00A0', '\u202F', '\u3000', // control characters and odd spaces
+      '\uE000', '\uDB40\uDC41', '\uD800', // private use, a tag, half a pair
+      '\u0338', '  ', // a mark under which no letter stands, a run of spaces
+      '”', '“', '"', // its own quotation marks
+    ]) {
+      expect(amountWithUnit('5', '${hidden}000 U', _en), '5 “${mark}000 U”', reason: hidden.runes.map((r) => r.toRadixString(16)).join(' '));
+      expect(symbolText('USD${hidden}C', _en), isNot('USD${hidden}C'));
+    }
+    expect(amountWithUnit('5', '${_s}000 X', _sk), '5 „${mark}000 X“');
   });
 
   test('dates and times', () {

@@ -34,14 +34,17 @@ abstract class Texts {
   /// The texts of this language, by key.
   final Map<String, String> values;
 
+  static final _place = RegExp(r'\{([A-Za-z0-9_]+)\}');
+
   Iterable<String> get keys => values.keys;
 
   /// The text of [key], with each `{name}` replaced by the value of `name` in [args].
   String text(String key, [Map<String, Object?> args = const {}]) {
-    var value = values[key];
+    final value = values[key];
     if (value == null) throw ArgumentError.value(key, 'key', 'no such text');
-    args.forEach((name, arg) => value = value!.replaceAll('{$name}', '$arg'));
-    return value!;
+    // One pass over the template: a value that itself holds `{name}` (the symbol of an asset, a server's words) is never filled in again.
+    return value.replaceAllMapped(_place,
+        (m) => args.containsKey(m[1]) ? '${args[m[1]]}' : m[0]!);
   }
 
   /// A text that counts [n] things: the text of [key] with `One` (1), `Few` (2 to 4) or `Many` after it, which is what Slovak needs (`1 pokus`, `2 pokusy`,

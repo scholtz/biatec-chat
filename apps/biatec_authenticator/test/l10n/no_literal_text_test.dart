@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'source_scan.dart';
+
 /// T-251: a text the user sees is never written into a widget in one language. It comes from a group of texts with an English and a Slovak map
 /// (`lib/l10n/texts.dart`). This test reads every file under `lib/` and fails on a word written straight into a `Text`, or into a label, title, tooltip,
 /// hint, message, content, subtitle, prompt or semantics label, in single or double quotes, also as either side of `condition ? 'a' : 'b'`.
@@ -51,6 +53,10 @@ void main() {
     expect(scan('result.error("no_key", "No such key", null)'), isEmpty, reason: 'an error for the log: Dart shows its own words');
     expect(scan('return result(FlutterError(code: error ?? "keystore_error", message: "The key could not be created"))'), isEmpty);
     expect(scan('// .setTitle("in a comment")'), isEmpty);
+    expect(scan('.setTitle(\n    "Approve this action")').single, startsWith('x.kt:1 '), reason: 'the words on the next line');
+    expect(scan('context.localizedReason =\n    "Unlock"'), hasLength(1));
+    expect(scan('.setTitle(\n    // why\n    title)\nval code = "No such key"'), isEmpty);
+    expect(scan('result.error(\n  "no_key",\n  "No such key", null)'), isEmpty);
     expect(scan('MessageBoxW(nullptr, L"It failed", L"Biatec", MB_OK)'), hasLength(1));
   });
 
@@ -66,6 +72,27 @@ void main() {
     expect(findRawAmounts('x.dart', r"'$thresholdEur EUR'"), hasLength(1));
     expect(findRawAmounts('x.dart', r"t.text('payment', {'amount': d.amount})"), hasLength(1));
     expect(findRawAmounts('x.dart', r"t.text('payment', {'amount': amountWithUnit(d.amount, 'EUR')})"), isEmpty);
+    for (final raw in [
+      'Text(e.amount)',
+      "Text(e.amount + ' USDC')",
+      "Text(big ? d!.amount : '')",
+      "Fact(t.text('amount'), d.amount)",
+      "Fact(\n  t.text('limit'),\n  s.thresholdEur,\n  key: k)",
+      'subtitle: Text(s.thresholdEur)',
+      'AmountText(e.amount, style: x)',
+      "label: e.amount ?? ''",
+    ]) {
+      expect(findRawAmounts('x.dart', raw), hasLength(1), reason: raw);
+    }
+    for (final fine in [
+      'Text(amountWithUnit(e.amount, e.asset.symbol, locale))',
+      "Text(amount == null ? t.text('valueUnknown') : amountText(amount, locale))",
+      "Text(t.text('amount'), key: Key(e.amount))",
+      'Text(amountText(e.amount))',
+      'Text(e.amount) // l10n-ignore: test',
+    ]) {
+      expect(findRawAmounts('x.dart', fine), isEmpty, reason: fine);
+    }
   });
 
   test('the guard sees a literal it must refuse, and lets through what it must', () {
@@ -85,6 +112,20 @@ void main() {
     expect(scan("Text('Biatec Authenticator')"), isEmpty);
     expect(scan("Text(t.text('key'))"), isEmpty);
     expect(scan("Fact('Network', d.network)"), hasLength(1));
+    expect(scan("Text(name ?? 'Unnamed account')"), hasLength(1));
+    expect(scan("Text(a.b(c) ? t.text('x') : d ?? 'Not known')"), hasLength(1), reason: 'the whole condition is read');
+    expect(scan("Text(sentence('Not known'))"), hasLength(1), reason: 'inside another call');
+    expect(scan("Text([a, 'Not known'].join(' '))"), hasLength(1));
+    expect(scan("Text.rich(TextSpan(text: 'Set up this device'))"), hasLength(1));
+    expect(scan("Text.rich(\n  TextSpan(children: [TextSpan(text: a), TextSpan(\n    text: 'Not known')]))").single, startsWith('x.dart:3 '));
+    expect(scan("Text('\${name ?? 'Not known'}')"), hasLength(1), reason: 'inside an interpolation');
+    expect(scan("title: Text(ok ? t.text('ready') : 'Not known'),"), hasLength(1), reason: 'counted once');
+    expect(scan("message: [t.text('a'), if (x) 'Not known'].join()"), hasLength(1));
+    // What stands in the expression and is not shown.
+    expect(scan("Text(t.text(a ? 'ready' : 'waiting', {'why': b}), key: const Key('some-key'), style: s.copyWith(fontFamily: 'monospace'))"), isEmpty);
+    expect(scan("Text(kind == 'payment' ? a : json['title'])"), isEmpty);
+    expect(scan("Text(Texts.of(context).text('key'))"), isEmpty);
+    expect(scan('Text(a) /* Text("in a comment") */'), isEmpty);
   });
 }
 
@@ -92,44 +133,76 @@ void main() {
 const _textFiles = ['_strings.dart', '_texts.dart', 'l10n/texts.dart'];
 
 /// Words that are the same in English and Slovak (brand names, technical words).
-const _allowed = {'Biatec Authenticator', 'Biatec', 'OIDC', 'TOTP', 'HOTP', 'QR', 'PIN', 'TPM', 'ID', 'SHA1', 'SHA256', 'SHA512', 'otpauth'};
+const _allowed = {'EUR', 'Biatec Authenticator', 'Biatec', 'OIDC', 'TOTP', 'HOTP', 'QR', 'PIN', 'TPM', 'ID', 'SHA1', 'SHA256', 'SHA512', 'otpauth'};
 
 const _names =
     'label|labelText|title|tooltip|hintText|helperText|errorText|message|actionLabel|retryLabel|semanticLabel|semanticsLabel|confirmLabel|cancelLabel|content|subtitle|reason|promptTitle|promptSubtitle';
 
-/// A quoted string: group `q` is the quote, the text follows until the same quote.
-const _string = r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")""";
+/// Where a shown text starts: the call of a widget that shows one, or one of the named arguments.
+final _start = RegExp('\\b(?:(?:Text|SelectableText|AmountText|Fact|TextSpan|Text\\.rich)\\(|(?:$_names)\\s*:)');
 
-/// Where a shown text starts: `Text(` or one of the named arguments, possibly through `const Text(` / `Text(`.
-final _start = RegExp('(Text\\(|Fact\\(|(?:$_names):)\\s*(?:const\\s+)?(?:Text\\()?\\s*');
+/// Calls whose own strings are not shown: they look a text up, name a widget, or test and cut a string.
+const _notShown = {
+  'text', 'count', 't', '_t', '_get', 'Key', 'ValueKey', 'RegExp', 'contains', 'startsWith', 'endsWith', 'indexOf', 'split', 'join', 'replaceAll', 'replaceAllMapped',
+  'replaceFirst', 'padLeft', 'padRight', 'hasMatch', 'getProperty', 'Image.asset', 'asset', //
+};
+
+String _lastName(String callee) => callee.replaceAll(RegExp(r'<.*$'), '').split('.').last.replaceAll(RegExp('[?!]'), '');
+
+/// The places in [source] of the expressions that are shown: every positional argument of a widget that shows a text (and `text:` of a `TextSpan`), and every
+/// named argument of [_names]. The whole expression is read, so also a text behind `??`, in a condition or inside another call.
+Iterable<(String, int, Scan)> _shownExpressions(String source, String words) sync* {
+  for (final start in _start.allMatches(words)) {
+    final what = start.group(0)!;
+    if (what.endsWith(':')) {
+      yield (what, start.start, scan(source, from: start.end, stopAtComma: true));
+      continue;
+    }
+    var at = start.end;
+    while (at < source.length) {
+      final part = scan(source, from: at, stopAtComma: true);
+      final named = RegExp(r'^\s*(\w+)\s*:').firstMatch(part.words.substring(at, part.end));
+      if (named == null || named.group(1) == 'text') yield (what, start.start, part);
+      if (part.end >= source.length || source[part.end] != ',') break;
+      at = part.end + 1;
+    }
+  }
+}
 
 /// The sentences shown in [source] (named [path] in the result), as `path:line argument 'text'`.
 List<String> findLiterals(String path, String source) {
-  final lines = source.replaceAll('\r', '').split('\n');
-  final code = lines.map(_withoutComment).join('\n');
-  final found = <String>[];
-  for (final start in _start.allMatches(code)) {
-    // The value: a string, or a condition whose two sides are strings.
-    final rest = code.substring(start.end);
-    final values = <String>[];
-    final plain = RegExp('^$_string').firstMatch(rest);
-    if (plain != null) {
-      values.add(plain.group(1) ?? plain.group(2)!);
-    } else {
-      final condition = RegExp('^[^,;()\\n?]*\\?\\s*$_string\\s*:\\s*$_string').firstMatch(rest);
-      if (condition != null) {
-        values.add(condition.group(1) ?? condition.group(2)!);
-        values.add(condition.group(3) ?? condition.group(4)!);
-      }
-    }
-    final line = '\n'.allMatches(code.substring(0, start.start)).length + 1;
+  final code = source.replaceAll('\r', '');
+  final lines = code.split('\n');
+  final words = scan(code).words;
+  final found = <int, String>{};
+  for (final (what, at, part) in _shownExpressions(code, words)) {
+    final line = _lineOf(code, at);
     // A text that is never shown (an exception's message for the log) is marked on its line with `l10n-ignore` and why.
     if (lines[line - 1].contains('l10n-ignore')) continue;
-    for (final value in values.where(_isWords)) {
-      found.add('$path:$line ${start.group(1)} \'$value\'');
+    for (final l in part.literals) {
+      if (_isWords(l.value) && !_isPlumbing(l, part.words) && !lines[_lineOf(code, l.start) - 1].contains('l10n-ignore')) {
+        found[l.start] = '$path:${_lineOf(code, l.start)} $what \'${l.value.trim()}\'';
+      }
     }
   }
-  return found;
+  return found.values.toList();
+}
+
+int _lineOf(String code, int at) => '\n'.allMatches(code.substring(0, at)).length + 1;
+
+/// True for a string the user does not see although it stands in a shown expression: a key, an index, something compared, an argument with another purpose.
+bool _isPlumbing(Literal l, String words) {
+  final before = words.substring(0, l.start).trimRight();
+  final after = words.substring(l.end).trimLeft();
+  if (RegExp(r'[=!]=$').hasMatch(before) || RegExp('^[=!]=').hasMatch(after)) return true;
+  for (final f in l.frames) {
+    if (f.bracket == '(' && f.label != null && !RegExp('^(?:$_names|text|child|children)\$').hasMatch(f.label!)) return true;
+  }
+  if (l.frames.isEmpty) return false;
+  final f = l.frames.last;
+  if (f.bracket == '{') return after.startsWith(':');
+  if (f.bracket == '[') return f.callee.isNotEmpty;
+  return _notShown.contains(_lastName(f.callee));
 }
 
 /// Where native code hands a text to the system: a setter of a prompt or a notification, a property of `LAContext` or a label, a message box, or the
@@ -148,9 +221,15 @@ List<String> findNativeLiterals(String path, String source) {
   final lines = source.replaceAll('\r', '').split('\n');
   for (var i = 0; i < lines.length; i++) {
     if (lines[i].contains('l10n-ignore')) continue;
-    final code = _withoutComment(lines[i]);
+    final own = _withoutComment(lines[i]).trimRight();
+    // The string may stand on a line below: `setTitle(` or `text =`, then the words.
+    var code = own;
+    for (var next = i + 1; next < lines.length && next <= i + 3 && RegExp(r'(?:[(=,]|\?[:?])$').hasMatch(code); next++) {
+      if (lines[next].contains('l10n-ignore')) break;
+      code = '$code ${_withoutComment(lines[next]).trim()}'.trimRight();
+    }
     final start = _nativeStart.firstMatch(code);
-    if (start == null || _nativeError.hasMatch(code)) continue;
+    if (start == null || start.start >= own.length || _nativeError.hasMatch(code)) continue;
     for (final m in RegExp(r'"((?:[^"\\]|\\.)*)"').allMatches(code.substring(start.start))) {
       final text = m.group(1)!.replaceAll(RegExp(r'\\\([^)]*\)|\$\{[^}]*\}|\$\w+|\\.'), ' ').trim();
       if (_allowed.contains(text) || !RegExp(r'[A-Z][a-z]|[a-z] [a-z]').hasMatch(text)) continue;
@@ -164,10 +243,33 @@ List<String> findNativeLiterals(String path, String source) {
 /// Amounts of money put into a string or a text as they came: `'${t.amount} USDC'`, `'$thresholdEur EUR'`, `{'amount': d.amount}`.
 List<String> findRawAmounts(String path, String source) {
   final raw = RegExp(r'''\$\{[^}(]*(?:[aA]mount|Eur)\}|\$(?:amount|\w*Amount|\w+Eur)\b|'(?:amount|fiat|perTransaction|perDay)':\s*[\w.!]*(?:[aA]mount|Eur)\b(?!\()''');
-  final lines = source.replaceAll('\r', '').split('\n');
-  return [
+  final code = source.replaceAll('\r', '');
+  final lines = code.split('\n');
+  final found = {
     for (var i = 0; i < lines.length; i++)
-      if (!lines[i].contains('l10n-ignore') && raw.hasMatch(_withoutComment(lines[i]))) '$path:${i + 1} ${lines[i].trim()}'
+      if (raw.hasMatch(_withoutComment(lines[i]))) i
+  };
+  // An amount that is itself the shown text, or a part of it: `Text(e.amount)`, `Fact(label, d.amount)`, `Text(e.amount + ' USDC')`. Inside a call it is that
+  // call that writes it.
+  final bare = RegExp(r'(?<![\w.])(?:\w+[?!]?\.)*(?:amount|\w*Amount|\w*Eur)\b(?!\s*(?:\(|[=!]=|\.|\?\.|\?(?!\?)))');
+  for (final (_, _, part) in _shownExpressions(code, scan(code).words)) {
+    var depth = 0;
+    final outer = StringBuffer();
+    for (var i = part.start; i < part.end; i++) {
+      final c = part.words[i];
+      if ('([{'.contains(c)) depth++;
+      outer.write(depth > 0 && c != '\n' ? ' ' : c);
+      if (')]}'.contains(c)) depth--;
+    }
+    // A call leaves its name before the blank: `amountText(...)`. It is no amount itself.
+    for (final m in bare.allMatches(outer.toString())) {
+      if (part.words.substring(part.start + m.end).trimLeft().startsWith('(')) continue;
+      found.add(_lineOf(code, part.start + m.start) - 1);
+    }
+  }
+  return [
+    for (final i in found.toList()..sort())
+      if (!lines[i].contains('l10n-ignore')) '$path:${i + 1} ${lines[i].trim()}'
   ];
 }
 
