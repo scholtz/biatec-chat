@@ -1,7 +1,7 @@
 ---
 id: T-289
 title: "Authenticator on Android: saved codes open after a lock, sign-in returns to the app"
-status: in-progress
+status: review
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -53,3 +53,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-24 03:14 · coordinator · (new) → backlog · found in the emulator run of 2026-12-23
 - 2026-12-24 15:20 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-24 17:07 · coordinator · in-progress → review · PR open, in code review
