@@ -2,6 +2,7 @@
 // files (flutter test runs from the package root); the merged release manifest, which also holds what libraries add, is checked in CI after the release build.
 import 'dart:io';
 
+import 'package:biatec_authenticator/config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Every data domain Android can back up or transfer; the extraction rules must exclude each one.
@@ -78,6 +79,16 @@ String releaseOnly(String swift) {
   return kept.join('\n');
 }
 
+/// The opening tag of the activity whose class name ends in [name].
+String activityTag(String manifest, String name) =>
+    RegExp('<activity\\s[^>]*$name"[^>]*>').firstMatch(manifest)!.group(0)!;
+
+/// The value of every task affinity in [manifest].
+Iterable<String> affinities(String manifest) =>
+    RegExp(r'android:taskAffinity="([^"]*)"')
+        .allMatches(manifest)
+        .map((m) => m.group(1)!);
+
 void main() {
   test('releaseOnly keeps #else branches and follows nested blocks', () {
     const swift = '#if DEBUG\nNSLog(a)\n#if os(iOS)\nx\n#endif\nNSLog(b)\n'
@@ -138,7 +149,7 @@ void main() {
     test(
         'the launcher activity and the login redirect are the only exported components; the one service and the boot receiver are not exported',
         () {
-      // T-242: the browser returns to AppAuth's redirect activity, which therefore must be exported. Its filters are verified https app links only.
+      // T-242: the browser returns to LoginRedirectActivity, which therefore must be exported. Its filters are verified https app links only.
       expect('android:exported="true"'.allMatches(manifest).length, 2);
       expect(manifest, isNot(contains('<provider')),
           reason: 'a provider in the manifest');
@@ -153,7 +164,8 @@ void main() {
           RegExp(r'<receiver[^>]*>').firstMatch(manifest)!.group(0)!;
       expect(receiver, contains('android:name=".BootReceiver"'));
       expect(receiver, contains('android:exported="false"'));
-      expect('<activity'.allMatches(manifest).length, 2);
+      // MainActivity, LoginRedirectActivity and AppAuth's own two (not exported, see the task tests below).
+      expect('<activity'.allMatches(manifest).length, 4);
       expect(manifest, contains('android:name=".MainActivity"'));
       expect(manifest, isNot(contains('android:debuggable')));
     });
@@ -162,12 +174,15 @@ void main() {
         'the login redirect is a verified https app link in the main manifest, and the custom scheme is in the debug manifest only',
         () {
       final redirect = RegExp(
-              r'<activity\s[^>]*RedirectUriReceiverActivity[^>]*>.*?</activity>',
+              r'<activity\s[^>]*"\.LoginRedirectActivity"[^>]*>.*?</activity>',
               dotAll: true)
           .firstMatch(manifest)!
           .group(0)!;
-      expect(redirect, contains('tools:node="replace"'),
+      final receiver = activityTag(manifest, 'RedirectUriReceiverActivity');
+      expect(receiver, contains('tools:node="replace"'),
           reason: 'AppAuth\'s own custom scheme filter is dropped');
+      expect(receiver, endsWith('/>'), reason: 'and no filter is added');
+      expect(receiver, contains('android:exported="false"'));
       final schemes = RegExp(r'android:scheme="([^"]*)"')
           .allMatches(redirect)
           .map((m) => m.group(1))
@@ -177,9 +192,59 @@ void main() {
           '<intent-filter'.allMatches(redirect).length);
       expect(redirect, isNot(contains('android:scheme="io.biatec')));
       // The custom scheme fallback of a debug build.
-      expect(debugManifest, contains('RedirectUriReceiverActivity'));
-      expect(debugManifest, contains('android:scheme="io.biatec.authenticator"'));
+      expect(debugManifest, contains('".LoginRedirectActivity"'));
+      expect(debugManifest, contains('android:scheme="\${loginDebugScheme}"'));
+      expect(profileManifest, isNot(contains('RedirectActivity')));
       expect(profileManifest, isNot(contains('RedirectUriReceiverActivity')));
+    });
+
+    test('#510: no other app can join the app\'s task: every activity has an empty affinity',
+        () {
+      // Android up to version 10 puts another app's activity with the same affinity into the task (StrandHogg), and any name can be read from the APK.
+      final application =
+          RegExp(r'<application[^>]*>').firstMatch(manifest)!.group(0)!;
+      expect(application, contains('android:taskAffinity=""'));
+      for (final m in [manifest, debugManifest, profileManifest]) {
+        expect(affinities(m), everyElement(isEmpty));
+      }
+    });
+
+    test('#510: the filters and the check of the return address have one source, which agrees with the Dart side',
+        () {
+      for (final host in ['loginHost', 'loginStageHost']) {
+        expect(manifest,
+            contains('android:host="\${$host}" android:pathPrefix="\${loginPath}"'));
+      }
+      String value(String name) =>
+          RegExp('val $name = "([^"]*)"').firstMatch(gradle)!.group(1)!;
+      expect({value('loginHost'), value('loginStageHost')}, AppConfig.appLinkHosts);
+      expect(value('loginPath'), AppConfig.appLinkPath);
+      expect(
+          value('loginDebugLink')
+              .replaceFirst(r'$loginDebugScheme', value('loginDebugScheme')),
+          AppConfig.debugRedirectUri);
+      // The activity checks with the values the build puts there, not with its own.
+      final redirect = read(
+          'android/app/src/main/kotlin/io/biatec/authenticator/LoginRedirectActivity.kt');
+      expect(redirect,
+          contains('loginAnswer(it, BuildConfig.LOGIN_REDIRECTS)'));
+      // What was checked is what is passed on: a Uri object of another app can read like a return address and be opaque inside.
+      expect(redirect, contains('val answer = intent.data?.toString()?.let'));
+      expect(redirect, contains('.setData(Uri.parse(answer))'));
+      expect(gradle, contains('javaArray(loginLinks))'));
+      expect(gradle, contains('javaArray(loginLinks + loginDebugLink))'));
+    });
+
+    test('#510: the login finds its way back without an affinity', () {
+      // The browser's intent goes into the app's own task by the task, not by an affinity.
+      final redirect = read(
+          'android/app/src/main/kotlin/io/biatec/authenticator/LoginRedirectActivity.kt');
+      expect(redirect, contains('task.startActivity(this, receiver, null)'));
+      expect(redirect,
+          contains('"net.openid.appauth.RedirectUriReceiverActivity"'));
+      // singleTask looks for a task with the same affinity, finds none and starts a second activity that knows no sign-in.
+      expect(activityTag(manifest, 'AuthorizationManagementActivity'),
+          contains('android:launchMode="singleTop"'));
     });
 
     test(
@@ -278,12 +343,27 @@ void main() {
       for (final tag in tags) {
         if (tag.contains('.MainActivity')) continue;
         // T-242: the login redirect (see the main manifest test above); its filters are checked below.
-        if (tag.contains('net.openid.appauth.RedirectUriReceiverActivity')) {
-          continue;
-        }
+        if (tag.contains('.LoginRedirectActivity')) continue;
         expect(tag, contains('android:permission='),
             reason: 'an exported component without a permission: $tag');
       }
+    },
+        skip: file == null && !requireMergedManifest
+            ? 'no merged release manifest: build the release APK first'
+            : false);
+
+    test('#510: no activity of a library brings an affinity or AppAuth\'s launch mode back',
+        () {
+      expect(file, isNotNull,
+          reason: 'build the release APK first (flutter build apk --release)');
+      final xml = file!.readAsStringSync();
+      expect(RegExp(r'<application[^>]*>').firstMatch(xml)!.group(0)!,
+          contains('android:taskAffinity=""'));
+      expect(affinities(xml), everyElement(isEmpty));
+      expect(activityTag(xml, 'AuthorizationManagementActivity'),
+          contains('android:launchMode="singleTop"'));
+      expect(activityTag(xml, 'RedirectUriReceiverActivity'),
+          contains('android:exported="false"'));
     },
         skip: file == null && !requireMergedManifest
             ? 'no merged release manifest: build the release APK first'
@@ -294,7 +374,7 @@ void main() {
           reason: 'build the release APK first (flutter build apk --release)');
       final xml = file!.readAsStringSync();
       final redirect = RegExp(
-              r'<activity[^>]*net\.openid\.appauth\.RedirectUriReceiverActivity.*?</activity>',
+              r'<activity[^>]*\.LoginRedirectActivity.*?</activity>',
               dotAll: true)
           .firstMatch(xml)!
           .group(0)!;
@@ -302,6 +382,12 @@ void main() {
           .allMatches(redirect)
           .map((m) => m.group(1))
           .toSet();
+      expect(
+          RegExp(r'android:host="([^"]*)"')
+              .allMatches(redirect)
+              .map((m) => m.group(1))
+              .toSet(),
+          AppConfig.appLinkHosts);
       expect(schemes, {'https'},
           reason: 'a release build returns from the browser through an app link only');
     },

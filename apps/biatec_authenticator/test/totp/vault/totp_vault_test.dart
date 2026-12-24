@@ -7,6 +7,7 @@ import 'package:biatec_authenticator/totp/vault/totp_vault.dart';
 import 'package:biatec_authenticator/totp/vault/vault_key_store.dart';
 import 'package:biatec_authenticator/totp/vault/vault_storage.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -353,6 +354,47 @@ void main() {
       expect(r.keys.openedPlain.last.every((b) => b == 0), isTrue,
           reason: 'the buffer the keystore returned is zeroed');
       back.wipe();
+    });
+
+    test('although the reply of a phone cannot be modified (#510)', () async {
+      final fake = FakeVaultKeyStore();
+      final aad = Uint8List.fromList([1]);
+      final sealed = await fake.seal(
+          VaultKeyPurpose.secret, Uint8List.fromList([1, 2, 3]), aad);
+      final raw = await MethodChannel('io.biatec.authenticator/vault',
+              const StandardMethodCodec(), fake.platform)
+          .invokeMethod<Uint8List>(
+              'open', {'purpose': 'secret', 'data': sealed, 'aad': aad, 'title': 'Unlock', 'cancel': 'Cancel'});
+      expect(raw, [1, 2, 3]);
+      expect(() => raw!.fillRange(0, 3, 0), throwsUnsupportedError,
+          reason: 'the stand-in answers as the engine does');
+      final opened = await fake.open(VaultKeyPurpose.secret, sealed, aad);
+      opened.fillRange(0, opened.length, 0);
+      expect(opened, [0, 0, 0]);
+    });
+
+    test('every call gives the words of the prompt, in the language of the app', () async {
+      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+      final fake = FakeVaultKeyStore();
+      final aad = Uint8List.fromList([1]);
+      for (final (language, words) in [
+        ('sk', ('Odomknúť dvojfaktorové účty', 'Zrušiť')),
+        ('en', ('Unlock your two-factor accounts', 'Cancel')),
+      ]) {
+        binding.platformDispatcher.localesTestValue = [Locale(language)];
+        fake.platform.words = null;
+        final sealed = await fake.seal(VaultKeyPurpose.secret, Uint8List(3), aad);
+        expect(fake.platform.words, words);
+        fake.platform.words = null;
+        await fake.open(VaultKeyPurpose.secret, sealed, aad);
+        expect(fake.platform.words, words);
+      }
+      await expectLater(
+          MethodChannel('io.biatec.authenticator/vault', const StandardMethodCodec(), fake.platform)
+              .invokeMethod<Uint8List>('seal', {'purpose': 'secret', 'data': Uint8List(3), 'aad': aad}),
+          throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'bad_args')),
+          reason: 'without the words, as on a phone');
     });
 
     test('a refused account leaves nothing and no secret is in a message',
