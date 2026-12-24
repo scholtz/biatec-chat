@@ -78,7 +78,7 @@ class PlatformVaultKeyStore implements VaultKeyStore {
       if (out == null) {
         throw const VaultCorrupt('The keystore returned nothing.');
       }
-      // The engine hands over a reply as a view that cannot be modified, on every platform, and the caller has to be able to wipe an opened secret: it gets its own copy. What stays behind cannot be wiped from here: the engine's reply buffer, the arrays of the native side and the encoded message of a [seal] live until their memory is reused.
+      // The engine hands over a reply as a view that cannot be modified (seen on Android), and the caller has to be able to wipe an opened secret: it gets its own copy. What stays behind cannot be wiped from here: the engine's reply buffer, the arrays of the native side and the encoded message of a [seal] live until their memory is reused.
       return Uint8List.fromList(out);
     } on PlatformException catch (e) {
       // The platform message is dropped: it can name keys.

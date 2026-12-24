@@ -12,7 +12,7 @@ then hardened; BCHAT-008). The application id and bundle identifier are `io.biat
 `test/platform_hardening_test.dart`:
 
 - **Android:** no backup or device transfer (`allowBackup="false"`, `data_extraction_rules.xml`), no cleartext traffic (the debug manifest alone allows
-  it, for the local mock), `MainActivity` (the launcher) is the only exported component and the only activity; the one service (`StayConnectedService`) and the
+  it, for the local mock), `MainActivity` (the launcher) and `LoginRedirectActivity` (the browser's way back from the login) are the only exported components; the one service (`StayConnectedService`) and the
   boot receiver are not exported (T-244); the window is `FLAG_SECURE`, `KeystorePlugin` is registered in `MainActivity` (and in the service's engine), release builds are
   minified and signed with your own key (below). Libraries add receivers and services when the manifests merge (the notifications plugin's, and the AndroidX profile
   installer, protected by `android.permission.DUMP`); review the merged manifest (`build/app/intermediates/merged_manifests/release/`) on each release.
