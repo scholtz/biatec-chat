@@ -37,6 +37,8 @@ class FakeGate implements BiometricGate {
 
 /// A scripted Biatec OIDC: serves [request] and answers receipts like the
 /// mock (three attempts, code_failed, deny).
+const _jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
+
 class FakeOidc {
   FakeOidc(this.request, {this.code = '483920'});
 
@@ -57,14 +59,17 @@ class FakeOidc {
         }
         final id = request['auth_req_id'];
         if (req.method == 'GET' && req.url.path == '/devices/requests') {
-          return http.Response(
-              jsonEncode({
+          // In UTF-8, as JSON is: a plain Response is Latin-1 and cannot hold every text.
+          return http.Response.bytes(
+              utf8.encode(jsonEncode({
                 'requests': status == 'pending' ? [request] : []
-              }),
-              200);
+              })),
+              200,
+              headers: _jsonHeaders);
         }
         if (req.method == 'GET' && req.url.path == '/consent/requests/$id') {
-          return http.Response(jsonEncode(request), 200);
+          return http.Response.bytes(utf8.encode(jsonEncode(request)), 200,
+              headers: _jsonHeaders);
         }
         if (req.method == 'POST' &&
             req.url.path == '/consent/requests/$id/receipt') {

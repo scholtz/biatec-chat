@@ -7,6 +7,7 @@ import 'package:biatec_authenticator/approvals/approval_client.dart';
 import 'package:biatec_authenticator/approvals/approval_controller.dart';
 import 'package:biatec_authenticator/approvals/approval_screen.dart';
 import 'package:biatec_authenticator/approvals/consent_request.dart';
+import 'package:biatec_authenticator/approvals/history_store.dart';
 import 'package:biatec_authenticator/approvals/jcs.dart';
 import 'package:biatec_authenticator/approvals/models/link_request.dart';
 import 'package:biatec_authenticator/approvals/pending_screen.dart';
@@ -344,7 +345,8 @@ void main() {
     for (final (what, request) in [
       ('expiry', copyOf(vectorRequest(_transfer))..['expiry'] = 9007199254740991),
       ('fingerprint', withClient(vectorRequest(_transfer), (c) => c['fingerprint'] = 'NOT-A-FINGERPRINT')),
-      ('domain', withClient(vectorRequest(proven), (c) => c['domain'] = 'bank.example\nMARKER')),
+      ('look-alike domain', withClient(vectorRequest(proven), (c) => c['domain'] = 'b\u0430nk.example')),
+      ('domain with a second line', withClient(vectorRequest(proven), (c) => c['domain'] = 'bank.example\nMARKER')),
     ]) {
       testWidgets('$what: the list and the screen are drawn, and Deny works', (tester) async {
         tester.view.physicalSize = const Size(400, 2000);
@@ -364,12 +366,36 @@ void main() {
           await tester.pump();
         }
         expect(find.textContaining('MARKER'), findsNothing);
+        expect(find.textContaining('b\u0430nk'), findsNothing);
         expect(tester.widget<FilledButton>(find.byKey(const Key('approve'))).onPressed, isNull);
         await tester.tap(find.byKey(const Key('deny')));
         for (var i = 0; i < 6; i++) {
           await tester.pump();
         }
         expect(h.oidc.status, 'denied');
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    for (final (locale, title, notice) in [
+      (const Locale('en'), 'Denied.', 'could not be saved in the history'),
+      (const Locale('sk'), 'Zamietnuté.', 'nepodarilo uložiť do histórie'),
+    ]) {
+      testWidgets('a history that never answers: the result is on the screen at once, then that it is not saved: $locale', (tester) async {
+        final h = Harness(vectorRequest(_transfer), history: StuckHistory());
+        await tester.pumpWidget(_app(locale,
+            ApprovalScreen(services: h.services, authReqId: h.oidc.request['auth_req_id'] as String)));
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        await tester.tap(find.byKey(const Key('deny')));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(find.text(title), findsOneWidget);
+        expect(find.byKey(const Key('result-notice')), findsNothing);
+        await tester.pump(HistoryRecorder.patience);
+        expect(find.textContaining(notice), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       });
     }
