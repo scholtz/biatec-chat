@@ -81,6 +81,11 @@ void main() {
       'subtitle: Text(s.thresholdEur)',
       'AmountText(e.amount, style: x)',
       "label: e.amount ?? ''",
+      '_Badge(icon: i, text: e.amount)',
+      'Text((e.amount))',
+      "Text((big ? (e.amount) : '') + x)",
+      '_SectionHeader(e.amount)',
+      'Semantics(value: e.amount)',
     ]) {
       expect(findRawAmounts('x.dart', raw), hasLength(1), reason: raw);
     }
@@ -89,6 +94,7 @@ void main() {
       "Text(amount == null ? t.text('valueUnknown') : amountText(amount, locale))",
       "Text(t.text('amount'), key: Key(e.amount))",
       'Text(amountText(e.amount))',
+      'Text((amountText((e.amount))))',
       'Text(e.amount) // l10n-ignore: test',
     ]) {
       expect(findRawAmounts('x.dart', fine), isEmpty, reason: fine);
@@ -112,6 +118,11 @@ void main() {
     expect(scan("Text('Biatec Authenticator')"), isEmpty);
     expect(scan("Text(t.text('key'))"), isEmpty);
     expect(scan("Fact('Network', d.network)"), hasLength(1));
+    expect(scan("_SectionHeader('Security')"), hasLength(1));
+    expect(scan("_Badge(icon: i, text: 'This device', tone: t)"), hasLength(1));
+    expect(scan("InputDecoration(prefixText: 'About')"), hasLength(1));
+    expect(scan("InputDecoration(suffixText: 'per day', counterText: 'left')"), hasLength(2));
+    expect(scan("Semantics(value: 'Half full', hint: 'Opens the code', child: c)"), hasLength(2));
     expect(scan("Text(name ?? 'Unnamed account')"), hasLength(1));
     expect(scan("Text(a.b(c) ? t.text('x') : d ?? 'Not known')"), hasLength(1), reason: 'the whole condition is read');
     expect(scan("Text(sentence('Not known'))"), hasLength(1), reason: 'inside another call');
@@ -136,10 +147,10 @@ const _textFiles = ['_strings.dart', '_texts.dart', 'l10n/texts.dart'];
 const _allowed = {'EUR', 'Biatec Authenticator', 'Biatec', 'OIDC', 'TOTP', 'HOTP', 'QR', 'PIN', 'TPM', 'ID', 'SHA1', 'SHA256', 'SHA512', 'otpauth'};
 
 const _names =
-    'label|labelText|title|tooltip|hintText|helperText|errorText|message|actionLabel|retryLabel|semanticLabel|semanticsLabel|confirmLabel|cancelLabel|content|subtitle|reason|promptTitle|promptSubtitle';
+    'label|labelText|title|tooltip|hint|hintText|helperText|errorText|prefixText|suffixText|counterText|text|value|message|actionLabel|retryLabel|semanticLabel|semanticsLabel|confirmLabel|cancelLabel|content|subtitle|reason|promptTitle|promptSubtitle';
 
 /// Where a shown text starts: the call of a widget that shows one, or one of the named arguments.
-final _start = RegExp('\\b(?:(?:Text|SelectableText|AmountText|Fact|TextSpan|Text\\.rich)\\(|(?:$_names)\\s*:)');
+final _start = RegExp('\\b(?:(?:Text|SelectableText|AmountText|Fact|_SectionHeader|TextSpan|Text\\.rich)\\(|(?:$_names)\\s*:)');
 
 /// Calls whose own strings are not shown: they look a text up, name a widget, or test and cut a string.
 const _notShown = {
@@ -253,13 +264,16 @@ List<String> findRawAmounts(String path, String source) {
   // call that writes it.
   final bare = RegExp(r'(?<![\w.])(?:\w+[?!]?\.)*(?:amount|\w*Amount|\w*Eur)\b(?!\s*(?:\(|[=!]=|\.|\?\.|\?(?!\?)))');
   for (final (_, _, part) in _shownExpressions(code, scan(code).words)) {
-    var depth = 0;
+    // Brackets that only group, `(e.amount)`, are not a call: what stands in them is shown.
+    final open = <bool>[];
     final outer = StringBuffer();
     for (var i = part.start; i < part.end; i++) {
       final c = part.words[i];
-      if ('([{'.contains(c)) depth++;
-      outer.write(depth > 0 && c != '\n' ? ' ' : c);
-      if (')]}'.contains(c)) depth--;
+      if ('([{'.contains(c)) {
+        open.add(c != '(' || RegExp(r'[\w>)\]!]$').hasMatch(part.words.substring(part.start, i)));
+      }
+      outer.write(open.contains(true) && c != '\n' ? ' ' : c);
+      if (')]}'.contains(c) && open.isNotEmpty) open.removeLast();
     }
     // A call leaves its name before the blank: `amountText(...)`. It is no amount itself.
     for (final m in bare.allMatches(outer.toString())) {

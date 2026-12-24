@@ -425,7 +425,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('erase-incomplete')), findsOneWidget);
       expect(find.textContaining('The device key'), findsWidgets);
-      expect(find.textContaining('or uninstall the app'), findsOneWidget);
+      expect(find.textContaining('uninstalling the app also removes the rest; on an iPhone'), findsOneWidget);
     });
   });
 

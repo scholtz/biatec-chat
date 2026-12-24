@@ -57,7 +57,7 @@ class _EnrollmentScreenState extends State<EnrollmentScreen> {
     // The mock accepts the seeded login token; a real build gets the token
     // from the OIDC login.
     _token =
-        TextEditingController(text: widget.config.isMock ? 'login-alice' : '');
+        TextEditingController(text: widget.config.isMock ? 'login-alice' : ''); // l10n-ignore: the test login of the mock
     _controller.addListener(_forgetToken);
     _controller.refresh();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {

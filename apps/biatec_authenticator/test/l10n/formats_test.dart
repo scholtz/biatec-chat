@@ -69,11 +69,26 @@ void main() {
     for (final symbol in ['\u041C', 'USD\u0421', 'тыс', '百万', 'ⅯUSD', 'ＵＳＤＣ']) {
       expect(amountWithUnit('5', symbol, _en), '5 “$symbol”');
     }
-    for (final symbol in ['ALGO', 'BTC', 'EUR', 'goBTC', 'USDt', 'xUSD', 'EURS2', 'MILK', 'MEGAN']) {
-      expect(amountWithUnit('5', symbol, _sk), '5 $symbol');
+    // Letters that look like digits, and words for a number.
+    for (final symbol in ['OOOUSDC', 'IOOO', 'lOO', 'mln', 'mill', 'thou', 'grand']) {
+      expect(amountWithUnit('5', symbol, _sk), '5 „$symbol“');
+      expect(amountWithUnit('5', symbol, _en), '5 “$symbol”');
     }
-    // A prefix before a known symbol is quoted also when it is the name of a real token: the quotes cost nothing.
-    expect(amountWithUnit('5', 'gALGO', _en), '5 “gALGO”');
+  });
+
+  test('only the listed symbols stand without quotes, in exactly their case', () {
+    const listed = ['ALGO', 'USDC', 'USDT', 'USDt', 'EURC', 'EURD', 'EURS', 'BTC', 'ETH', 'goBTC', 'goETH', 'EUR', 'USD', 'GBP', 'CHF', 'CZK'];
+    for (final symbol in listed) {
+      expect(amountWithUnit('5', symbol, _sk), '5 $symbol');
+      expect(amountWithUnit('5', symbol, _en), '5 $symbol');
+      for (final other in [symbol.toLowerCase(), symbol.toUpperCase(), '$symbol ', ' $symbol', '${symbol}2', '$symbol\n']) {
+        if (!listed.contains(other)) expect(symbolText(other, _en), startsWith('“'), reason: other);
+      }
+    }
+    // Ordinary names that are not listed: the quotes only mark where the name starts and ends.
+    for (final symbol in ['MILK', 'VOTE', 'gALGO', 'xUSD']) {
+      expect(amountWithUnit('5', symbol, _sk), '5 „$symbol“');
+    }
   });
 
   test('what cannot be seen in a symbol is shown as a mark', () {

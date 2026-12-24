@@ -37,23 +37,18 @@ String amountText(String amount, [Locale? locale]) {
 String amountWithUnit(String amount, String unit, [Locale? locale]) =>
     '${amountText(amount, locale)} ${symbolText(unit, locale)}';
 
-/// The symbols that stand beside a number without quotes: one word of at least three plain Latin letters, then letters and digits (`USDC`, `goBTC`, `EURS2`).
-/// No punctuation: nothing it could add is worth a symbol that reads as a part of the number.
-final _plainSymbol = RegExp(r'^[A-Za-z]{3}[A-Za-z0-9]*$');
+/// The symbols and currencies that stand beside a number without quotes, in exactly this case. A short list, so that no other name can read as a part of the
+/// number (`OOOUSDC`, `k USDC`, `mln`). It says nothing about the asset: anybody can create one called `USDC`, and only the asset id tells them apart.
+const _unquoted = {
+  'ALGO', 'USDC', 'USDT', 'USDt', 'EURC', 'EURD', 'EURS', 'BTC', 'ETH', 'goBTC', 'goETH', //
+  'EUR', 'USD', 'GBP', 'CHF', 'CZK',
+};
 
-/// Words of that form that make a number larger: a numeral in English or Slovak, or a prefix before a known currency (`kEUR`, `MUSDC`).
-final _multiplier = RegExp(
-    r'^(?:hundreds?|thousands?|millions?|billions?|trillions?|lakhs?|crores?|dozens?|sto|tis|tisic[a-z]*|mil|mio|mln|mld|bln|bil|bio|mrd|tsd|tril'
-    r'|mili[oa][a-z]*|bili[oa][a-z]*|trili[oa][a-z]*|kilo|mega|giga|tera|times|krat'
-    r'|(?:k|m|g|b|t|bn|mn|mm|mio|mil|mld|tis)(?:EUR|USD|GBP|CHF|CZK|JPY|BTC|ALGO|ETH|USDC|USDT|EURS|EURC|EURD))$',
-    caseSensitive: false);
-
-/// The symbol of an asset as a screen shows it. Whoever created the asset chose it, so everything but a plain word is put in quotes, and a character that cannot
-/// be seen (a filler, a control or bidirectional character, an odd space) and a quotation mark of its own become a visible mark: `“\uFFFD000 U”`.
+/// The symbol of an asset, or a currency, as a screen shows it. Whoever created the asset chose the symbol, so every one that is not in [_unquoted] is put in
+/// quotes. They mark where the name starts and ends and are no warning. A character that cannot be seen (a filler, a control or bidirectional character, an
+/// odd space) and a quotation mark of its own become a visible mark: `“\uFFFD000 U”`.
 String symbolText(String symbol, [Locale? locale]) {
-  if (_plainSymbol.hasMatch(symbol) && !_multiplier.hasMatch(symbol)) {
-    return symbol;
-  }
+  if (_unquoted.contains(symbol)) return symbol;
   return quotedText(
       visibleText(symbol).replaceAll(RegExp('["“”„‟«»]'), unseenMark), locale);
 }

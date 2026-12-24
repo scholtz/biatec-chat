@@ -21,12 +21,12 @@ class PrivacyTexts extends Texts {
     'never': 'Never collected',
     'erase': 'Erase',
     'eraseBody':
-        'Removes what the list above says is stored on this phone, except the oldest version Biatec OIDC accepts and, on Android, the “Stay connected for approvals” choice: those stay until you uninstall the app. It does not remove what Biatec OIDC holds about your account, including its record of this device.',
+        'Removes what the list above says is stored on this phone, except the oldest version Biatec OIDC accepts and, on Android, the “Stay connected for approvals” choice and the texts of its notification: those stay on this phone. It does not remove what Biatec OIDC holds about your account, including its record of this device.',
     'refusedTitle': 'Nothing was erased',
     'refusedBody': 'The fingerprint or face check did not pass.',
     'incompleteTitle': 'Some data could not be removed',
     'incompleteBody':
-        '{failed}. Try again, or uninstall the app, which removes the rest.',
+        '{failed}. Try again. On Android, uninstalling the app also removes the rest; on an iPhone, keys and saved data can stay on the phone even after that.',
     'erasing': 'Erasing',
     'eraseButton': 'Erase everything on this phone',
     'confirmTitle': 'Erase everything on this phone?',
@@ -101,12 +101,12 @@ class PrivacyTexts extends Texts {
     'never': 'Nikdy sa nezbiera',
     'erase': 'Vymazanie',
     'eraseBody':
-        'Odstráni to, čo je podľa zoznamu vyššie uložené v tomto telefóne, okrem najstaršej prijímanej verzie aplikácie a v Androide aj voľby „Trvalé pripojenie na príjem žiadostí“: tie zostanú, kým aplikáciu neodinštalujete. Neodstráni to, čo o vašom účte uchováva Biatec OIDC, teda ani záznam o tomto zariadení.',
+        'Odstráni to, čo je podľa zoznamu vyššie uložené v tomto telefóne, okrem údaja o najstaršej verzii aplikácie, ktorú Biatec OIDC ešte prijíma, a v Androide aj voľby „Trvalé pripojenie na príjem žiadostí“ a textov jej upozornenia: tie v telefóne zostanú. Neodstráni to, čo o vašom účte uchováva Biatec OIDC, teda ani záznam o tomto zariadení.',
     'refusedTitle': 'Nič sa nevymazalo',
     'refusedBody': 'Overenie odtlačkom prsta alebo tvárou neprešlo.',
     'incompleteTitle': 'Niektoré údaje sa nepodarilo odstrániť',
     'incompleteBody':
-        '{failed}. Skúste to znova alebo aplikáciu odinštalujte, čím sa odstráni aj zvyšok.',
+        '{failed}. Skúste to znova. V Androide sa zvyšok odstráni aj odinštalovaním aplikácie, v iPhone však môžu kľúče a uložené údaje zostať v telefóne aj po ňom.',
     'erasing': 'Maže sa',
     'eraseButton': 'Vymazať všetko v tomto telefóne',
     'confirmTitle': 'Vymazať všetko v tomto telefóne?',
@@ -121,7 +121,7 @@ class PrivacyTexts extends Texts {
         'Služba, názov účtu a nastavenia každého účtu sú v súbore v súkromnom priečinku aplikácie. Tajný kľúč každého účtu je zašifrovaný kľúčom, ktorý nikdy neopustí zabezpečený hardvér telefónu a použije sa iba po overení odtlačkom prsta alebo tvárou. Tajné kľúče sa už znova nezobrazia. Telefón opustia iba v záložnom súbore, ktorý si sami vytvoríte a ktorý je zašifrovaný vašou prístupovou frázou.',
     'deviceKey.title': 'Kľúč zariadenia',
     'deviceKey.text':
-        'Kľúč, ktorým sa podpisujú vaše schválenia. Vzniká v zabezpečenom hardvéri zariadenia a nedá sa z neho skopírovať. Počítač s Windows bez bezpečnostného čipu TPM ho uchováva vo vašom účte Windows. Kde je ten váš, vidíte v Nastaveniach.',
+        'Kľúč, ktorým sa podpisujú vaše schválenia. Vzniká v zabezpečenom hardvéri zariadenia a nedá sa z neho skopírovať. V počítači s Windows bez bezpečnostného čipu TPM ho uchováva váš účet vo Windows. Kde je ten váš, vidíte v Nastaveniach.',
     'enrollment.title': 'Vaša registrácia',
     'enrollment.text':
         'Identifikátor tohto zariadenia a token, ktorým komunikuje s Biatec OIDC, v zabezpečenom úložisku telefónu.',
