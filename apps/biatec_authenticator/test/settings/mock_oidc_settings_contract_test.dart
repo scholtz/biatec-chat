@@ -24,6 +24,7 @@ import 'package:biatec_authenticator/security/settings_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../security/fake_proof.dart';
 import '../approvals/support.dart';
 import 'support.dart';
 
@@ -60,14 +61,14 @@ void main() {
         approvalKid: '$name-device', presenceKid: '$name-device-presence');
     final enrollment = ObservableEnrollmentStore(store);
     final services = SettingsServices(
-      client: SettingsClient(baseUrl: baseUrl!),
+      client: SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!),
       keys: keys,
       enrollment: enrollment,
       gate: FakeGate(),
       trustSettings: true,
     );
     final approvals = ApprovalServices(
-      client: ApprovalClient(baseUrl: baseUrl),
+      client: ApprovalClient(proof: const FakeDeviceProof(), baseUrl: baseUrl),
       keys: keys,
       enrollment: enrollment,
       gate: _Pass(),
@@ -286,12 +287,12 @@ void main() {
     final other = EnrollmentController(
       keys: randomSoftwareKeyStore(),
       store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-      client: OidcEnrollmentClient(baseUrl: baseUrl!),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!),
     );
     await other.enroll(loginToken: 'login-alice');
     expect(other.state.phase, EnrollmentPhase.inactive, reason: other.state.error);
     final record = other.state.record!;
-    final client = SettingsClient(baseUrl: baseUrl);
+    final client = SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl);
     final read = await client.settings(record.deviceToken);
     expect(read.clients, isNotEmpty);
     await expectLater(

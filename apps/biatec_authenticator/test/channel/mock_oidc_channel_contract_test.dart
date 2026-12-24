@@ -19,6 +19,8 @@ import 'package:biatec_authenticator/push/device_event.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../security/fake_proof.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // The test binding blocks real HTTP; the mock is on localhost.
@@ -36,7 +38,7 @@ void main() {
         kid: 'alice-device',
         deviceToken: d['device_token'] as String,
         activeAt: DateTime.utc(2020)));
-    final client = ApprovalClient(baseUrl: baseUrl!);
+    final client = ApprovalClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!);
     var tickets = 0;
     final channel = DeviceChannel(
       hubUri: DeviceChannel.hubUriFor(baseUrl),

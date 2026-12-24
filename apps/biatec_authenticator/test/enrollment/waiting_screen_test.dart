@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../keys/fake_two_keys.dart';
 import 'in_app_login_test.dart' show FakeAuth;
 
@@ -72,11 +73,11 @@ void main() {
     controller = EnrollmentController(
       keys: keys,
       store: ObservableEnrollmentStore(disk),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc', client: client),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: client),
       twoKeys: true,
       auth: FakeAuth([]),
       loginRequest: AuthRequest.forConfig(AppConfig.resolve('')),
-      devices: SettingsClient(baseUrl: 'http://oidc', client: client),
+      devices: SettingsClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: client),
     );
   });
 

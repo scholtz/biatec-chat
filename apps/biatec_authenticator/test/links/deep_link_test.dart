@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../security/fake_proof.dart';
 import '../codes/support.dart';
 import '../shell/app_shell_test.dart' show ShellRig;
 import 'link_flow_test.dart' show FakeLinkServer;
@@ -29,7 +30,7 @@ class _Rig {
     shellRig = ShellRig(pending: 0);
     server = FakeLinkServer();
     links = LinkServices(
-      client: ApprovalClient(
+      client: ApprovalClient(proof: const FakeDeviceProof(), 
           baseUrl: 'http://oidc', client: server.client, relyingParties: true),
       keys: shellRig.settings.keys,
       enrollment: shellRig.settings.enrollment,

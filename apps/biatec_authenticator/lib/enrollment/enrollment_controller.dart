@@ -176,6 +176,7 @@ class EnrollmentController extends ChangeNotifier {
     _recoveryCodeError = null;
     _problem = null;
     _cancelError = null;
+    _cancelRequested = false;
     // A fetch for the old enrollment that is still running must not stop the next enrollment's.
     _fetchingCode = false;
     _keyLevel = null;
@@ -727,11 +728,19 @@ class EnrollmentController extends ChangeNotifier {
 
   /// A device call was refused, or not sent. Only [DeviceRefusal.cancelled] removes the keys; anything else keeps them and says what is wrong.
   Future<void> _onRefusal(EnrollmentRecord record, int session,
-      {DeviceRefusal? refusal, bool keyUnavailable = false}) async {
+      {DeviceRefusal? refusal,
+      bool keyUnavailable = false,
+      bool? askedHere}) async {
     if (_disposed || session != _session) return;
     switch (refusal) {
       case DeviceRefusal.cancelled:
-        await _removeHere(record, EnrollStrings.of().deviceCancelled);
+        // Who cancelled is only said when it was not (or may not have been) the user on this device.
+        final strings = EnrollStrings.of();
+        await _removeHere(
+            record,
+            askedHere ?? _cancelRequested
+                ? strings.removedHere
+                : strings.deviceCancelled);
       case DeviceRefusal.unknownToken:
         await _setRefused(record, session);
       case DeviceRefusal.invalidProof:
@@ -804,13 +813,15 @@ class EnrollmentController extends ChangeNotifier {
     }
   }
 
-  /// Removes the stored enrollment [record] and its keys and signs this device out; the start screen shows [notice]. A failure to remove is not allowed to stop the sign-out.
+  /// Removes the stored enrollment [record] and its keys and signs this device out; the start screen shows [notice]. Does nothing when this device signed out of [record] meanwhile: what is stored may be a new enrollment. A failure to remove is not allowed to stop the sign-out.
   Future<void> _removeHere(EnrollmentRecord record, String? notice) async {
+    if (_state.record?.deviceToken != record.deviceToken) return;
     try {
       await store.clearAlias();
     } on Object {
       // A stale alias would only be reused for the next key.
     }
+    if (_state.record?.deviceToken != record.deviceToken) return;
     try {
       await store.clear();
     } on Object {
@@ -837,6 +848,9 @@ class EnrollmentController extends ChangeNotifier {
 
   String? _cancelError;
 
+  /// The user asked here to cancel this enrollment, and the answer may have been lost: a cancellation found later may be this one.
+  bool _cancelRequested = false;
+
   /// Why [cancelThisDevice] did not work.
   String? get cancelError => _cancelError;
 
@@ -847,20 +861,28 @@ class EnrollmentController extends ChangeNotifier {
     if (record == null || api == null) return false;
     _cancelError = null;
     final session = _session;
+    final askedBefore = _cancelRequested;
+    _cancelRequested = true;
     try {
       await api.cancelDevice(record.deviceToken, record.kid);
     } on DeviceCallException catch (e) {
+      if (session != _session) return true;
       // Already cancelled elsewhere: the same end, with the notice that says so.
       if (e.refusal != DeviceRefusal.cancelled) _cancelError = e.message;
       await _onRefusal(record, session,
-          refusal: e.refusal, keyUnavailable: e.keyUnavailable);
+          refusal: e.refusal,
+          keyUnavailable: e.keyUnavailable,
+          askedHere: askedBefore);
       notifyListeners();
       return e.refusal == DeviceRefusal.cancelled;
     } on Object catch (e) {
+      if (session != _session) return true;
       _cancelError = '$e';
       notifyListeners();
       return false;
     }
+    // Signed out while the answer was on its way (the poll found the cancellation first): the user may have enrolled again, and that enrollment stays.
+    if (session != _session) return true;
     // The server cancelled it: whatever the local clean-up meets, the device ends signed out (the store signs out in memory first, see ObservableEnrollmentStore.clear).
     await _removeHere(record, null);
     return true;

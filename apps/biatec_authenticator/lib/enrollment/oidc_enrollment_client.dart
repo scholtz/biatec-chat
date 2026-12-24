@@ -52,14 +52,15 @@ class EnrollmentException implements Exception {
 
 /// `POST /devices` against Biatec OIDC (the mock in development).
 class OidcEnrollmentClient {
-  OidcEnrollmentClient({required this.baseUrl, http.Client? client, this.proof})
+  OidcEnrollmentClient(
+      {required this.baseUrl, http.Client? client, required this.proof})
       : _client = client ?? PinnedHttp.clientFor(baseUrl);
 
   final String baseUrl;
   final http.Client _client;
 
-  /// Adds the proof of possession of the device key to every call made with the device token (BCHAT-076); null sends the token alone.
-  final DeviceProofSigner? proof;
+  /// Adds the proof of possession of the device key to every call made with the device token (BCHAT-076).
+  final DeviceProofSigner proof;
 
   /// Enrolls the two keys of [keys] with the enrollment [proofs]. [loginToken] comes from a fresh full login (rule 7).
   /// [recoveryCode] activates the new device at once (`activation: {kind: recovery_code, code}`). Naming an active device's kid does not (T-242: it proves nothing), so there is no such argument.

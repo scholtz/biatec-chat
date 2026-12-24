@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../keys/fake_two_keys.dart';
+import '../l10n/source_scan.dart';
 
 /// Names what it signed, and counts, so a proof that is used twice shows.
 class _Signer implements DeviceProofSigner {
@@ -32,7 +33,7 @@ void main() {
   late _Signer signer;
   http.Response Function(http.Request) answer = (_) => http.Response('{}', 200);
 
-  OidcEnrollmentClient client({DeviceProofSigner? proof}) => OidcEnrollmentClient(
+  OidcEnrollmentClient client({required DeviceProofSigner proof}) => OidcEnrollmentClient(
       baseUrl: 'https://oidc.example',
       proof: proof,
       client: MockClient((r) async {
@@ -144,37 +145,45 @@ void main() {
     expect(c.devices!.proof, same(c.client.proof));
   });
 
-  group('in the source', () {
-    final sources = <String, String>{
-      for (final f in Directory('lib').listSync(recursive: true).whereType<File>())
-        if (f.path.endsWith('.dart'))
-          f.path.replaceAll('\\', '/'): f.readAsStringSync()
-    };
+  // The clients cannot be built without a signer (a required parameter). What is left to check is that no other code writes the scheme itself.
+  group('the Device scheme', () {
+    /// The strings of [source] that start an `Authorization: Device` value, however they are quoted or put together.
+    int schemes(String source) => scan(source)
+        .literals
+        .where((l) => RegExp(r'^\s*(?:Authorization:\s*)?(?:Device\s*|device\s+)$')
+            .hasMatch(l.value))
+        .length;
 
-    test('only the known places write the Device scheme', () {
-      final scheme = RegExp(r"'Device (\$|')");
+    test('is written in one place', () {
       final found = {
-        for (final e in sources.entries)
-          if (scheme.hasMatch(e.value)) e.key: scheme.allMatches(e.value).length
+        for (final f in Directory('lib').listSync(recursive: true).whereType<File>())
+          if (f.path.endsWith('.dart') && schemes(f.readAsStringSync()) > 0)
+            f.path.replaceAll('\\', '/'): schemes(f.readAsStringSync())
       };
-      // The approval client adds the proof in the same map (`_auth`); every other call goes through deviceCallHeaders.
-      expect(found, {
-        'lib/security/device_proof.dart': 1,
-        'lib/approvals/approval_client.dart': 1,
-      });
-      expect(sources['lib/approvals/approval_client.dart'],
-          matches(RegExp(r"'Authorization': 'Device \$deviceToken',\s*\.\.\.extra,\s*\.\.\.\?await _proof\(")));
+      expect(found, {'lib/security/device_proof.dart': 1});
     });
 
-    test('the app builds no client of the device API without a signer', () {
-      var built = 0;
-      for (final e in sources.entries) {
-        for (final m in RegExp(r'\b(?:ApprovalClient|SettingsClient|OidcEnrollmentClient)\(\s*baseUrl:[^;]*?\)[,;]').allMatches(e.value)) {
-          built++;
-          expect(m.group(0), contains('proof:'), reason: '${e.key}: ${m.group(0)}');
-        }
+    test('is found in any quotes, and a text that starts with the word is not one', () {
+      for (final code in [
+        r"h['Authorization'] = 'Device $token';",
+        r'h["Authorization"] = "Device $token";',
+        r'h["a"] = """Device ${r.deviceToken}""";',
+        r"h['a'] = '''Device $token''';",
+        r"h['a'] = 'Device ' + token;",
+        r'h["a"] = "Device " "$token";',
+        r"h['a'] = ['Device', token].join(' ');",
+        r"h['a'] = 'device $token';",
+      ]) {
+        expect(schemes(code), greaterThan(0), reason: code);
       }
-      expect(built, greaterThanOrEqualTo(5), reason: 'the clients were found');
+      for (final code in [
+        "const {'deviceTitle': 'Device added'};",
+        r"t('Device key id: $kid');",
+        "json['device'];",
+        r"// 'Device $token'",
+      ]) {
+        expect(schemes(code), 0, reason: code);
+      }
     });
   });
 }

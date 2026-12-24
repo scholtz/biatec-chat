@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
+
 class _Offline implements NetworkStatus {
   @override
   Future<bool> get online async => true;
@@ -50,7 +52,7 @@ void main() {
       var n = 0;
       final channel = buildDeviceChannel(
         config: AppConfig.resolve('', release: false),
-        client: ApprovalClient(
+        client: ApprovalClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://oidc',
             client: MockClient((_) async {
               n++;
@@ -79,7 +81,7 @@ void main() {
       () async {
     for (final status in [401, 403]) {
       for (final body in ['', 'Forbidden']) {
-        final client = ApprovalClient(
+        final client = ApprovalClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://oidc',
             client: MockClient((_) async => http.Response(body, status)));
         await expectLater(

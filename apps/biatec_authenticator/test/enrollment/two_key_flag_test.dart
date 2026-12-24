@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/approval_test.dart'
     show vectorRequest, vectorNow, FakeOidc, FakeGate;
 import '../approvals/support.dart';
@@ -83,7 +84,7 @@ void main() {
       return EnrollmentController(
         keys: keys,
         store: ObservableEnrollmentStore(store ?? MemoryEnrollmentStore()),
-        client: OidcEnrollmentClient(baseUrl: 'http://oidc', client: client),
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: client),
         clock: () => t0,
         attestation: _NoAttestation(),
         twoKeys: twoKeys,
@@ -176,7 +177,7 @@ void main() {
             attestation: 'h.p.s'));
       final gate = FakeGate();
       final services = ApprovalServices(
-        client: ApprovalClient(baseUrl: 'http://oidc', client: oidc.client),
+        client: ApprovalClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: oidc.client),
         keys: keys,
         enrollment: ObservableEnrollmentStore(store),
         gate: gate,
@@ -205,7 +206,7 @@ void main() {
         ..write(EnrollmentRecord(
             kid: 'k', deviceToken: 'dev-token', activeAt: DateTime.utc(2020)));
       final services = ApprovalServices(
-        client: ApprovalClient(baseUrl: 'http://oidc', client: oidc.client),
+        client: ApprovalClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: oidc.client),
         keys: keys,
         enrollment: ObservableEnrollmentStore(store),
         gate: FakeGate(),
@@ -235,7 +236,7 @@ void main() {
           keys: keys,
           store:
               ObservableEnrollmentStore(MemoryEnrollmentStore()..write(old)),
-          client: OidcEnrollmentClient(
+          client: OidcEnrollmentClient(proof: const FakeDeviceProof(), 
               baseUrl: 'http://oidc',
               client: MockClient((r) async => http.Response('{}', 404))),
           clock: () => t0,
@@ -316,7 +317,7 @@ void main() {
       final c = EnrollmentController(
         keys: keys,
         store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-        client: OidcEnrollmentClient(baseUrl: 'http://oidc', client: client),
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: client),
         clock: () => now,
         attestation:
             _SlowPlatform(() => now = now.add(const Duration(seconds: 400))),
@@ -352,7 +353,7 @@ void main() {
       final c = EnrollmentController(
         keys: keys,
         store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-        client: OidcEnrollmentClient(baseUrl: 'http://oidc', client: client),
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: client),
         clock: () => t0,
         attestation: _NoAttestation(),
       );
@@ -385,7 +386,7 @@ void main() {
       final c = EnrollmentController(
         keys: keys,
         store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-        client: OidcEnrollmentClient(baseUrl: 'http://oidc', client: client),
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: client),
         clock: () => t0,
         attestation: _NoAttestation(),
       );

@@ -327,6 +327,12 @@ class SettingsController extends ChangeNotifier {
       final record = await _record();
       await client.cancelDevice(record.deviceToken, kid);
       if (kid == record.kid) {
+        // Signed out, and perhaps enrolled again, while the answer was on its way: what is stored now is not the cancelled enrollment.
+        if ((await enrollment.read())?.deviceToken != record.deviceToken) {
+          _busy = false;
+          _changed();
+          return;
+        }
         // This device is the cancelled one: it is signed out for good. The alias goes first, so a new enrollment started after the sign-out mints a new one and the key deleted last is never its key. The record is cleared before the key goes, so nothing signs with a key that is gone.
         try {
           await enrollment.clearAlias();

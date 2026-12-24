@@ -23,6 +23,7 @@ import 'package:biatec_authenticator/keys/key_security_level.dart';
 import 'package:biatec_authenticator/security/touch_guard.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
 
+import '../security/fake_proof.dart';
 import 'support.dart';
 
 class FakeGate implements BiometricGate {
@@ -158,7 +159,7 @@ class Harness {
         presenceAttestation: 'h.p.presence',
       ));
     services = ApprovalServices(
-      client: ApprovalClient(baseUrl: 'http://oidc', client: oidc.client),
+      client: ApprovalClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: oidc.client),
       keys: keys,
       enrollment: ObservableEnrollmentStore(store),
       gate: gate,

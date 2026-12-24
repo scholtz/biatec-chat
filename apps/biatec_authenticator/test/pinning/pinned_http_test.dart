@@ -11,6 +11,8 @@ import 'package:biatec_authenticator/security/settings_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../security/fake_proof.dart';
+
 /// A self-signed certificate for localhost made with openssl for these tests only: no key is kept in the repository, and the folder is deleted afterwards.
 class TestCert {
   TestCert(this.dir, this.name);
@@ -248,19 +250,19 @@ void main() {
       await withServer(b, (_) => pinsA(a), (client, port, log) async {
         final url = 'https://localhost:$port';
         await expectLater(
-            ApprovalClient(baseUrl: url, client: client).pending('token'),
+            ApprovalClient(proof: const FakeDeviceProof(), baseUrl: url, client: client).pending('token'),
             throwsA(isA<ApprovalException>()
                 .having((e) => e.offline, 'offline', isFalse)
                 .having((e) => e.message, 'message',
                     contains('could not be verified'))));
         await expectLater(
-            SettingsClient(baseUrl: url, client: client).devices('token'),
+            SettingsClient(proof: const FakeDeviceProof(), baseUrl: url, client: client).devices('token'),
             throwsA(isA<ApprovalException>()
                 .having((e) => e.offline, 'offline', isFalse)
                 .having((e) => e.message, 'message',
                     contains('could not be verified'))));
         await expectLater(
-            OidcEnrollmentClient(baseUrl: url, client: client)
+            OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: url, client: client)
                 .requestRecoveryCode('token'),
             throwsA(isA<EnrollmentException>().having((e) => e.message,
                 'message', contains('could not be verified'))));

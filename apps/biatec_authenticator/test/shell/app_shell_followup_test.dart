@@ -9,6 +9,7 @@ import 'package:biatec_authenticator/shell/shell_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../security/fake_proof.dart';
 import '../lock/support.dart';
 
 import 'app_shell_test.dart' show ShellRig;
@@ -19,7 +20,7 @@ class _FlakyEnrollment extends EnrollmentController {
       : super(
           keys: rig.approvals.keys,
           store: rig.approvals.enrollment,
-          client: OidcEnrollmentClient(baseUrl: 'http://oidc.test'),
+          client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc.test'),
         );
 
   int calls = 0;

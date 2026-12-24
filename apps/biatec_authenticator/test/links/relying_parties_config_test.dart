@@ -9,11 +9,12 @@ import 'package:biatec_authenticator/links/link_services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/approval_test.dart' show FakeGate;
 import '../approvals/support.dart';
 
 ApprovalServices _approvals(AppConfig config) => ApprovalServices(
-      client: ApprovalClient(
+      client: ApprovalClient(proof: const FakeDeviceProof(), 
           baseUrl: config.oidcBaseUrl,
           client: MockClient((_) async => throw StateError('no call')),
           relyingParties: config.relyingPartiesEnabled),

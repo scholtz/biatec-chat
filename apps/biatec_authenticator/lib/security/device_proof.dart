@@ -25,16 +25,16 @@ abstract class DeviceProofSigner {
   Future<Map<String, String>> headers(String method, Uri url, String deviceToken);
 }
 
-/// The headers of one device call: the device token and, when there is a [proof] signer, a proof made for exactly this call. Ask for them for every attempt: a proof
+/// The headers of one device call: the device token and a proof made for exactly this call. Ask for them for every attempt: a proof
 /// is good for one request, so a repeated one is refused. Throws when the signer cannot make a proof; the token is never sent alone then.
 ///
-/// `test/security/device_calls_test.dart` fails when a file writes the `Device` scheme in another way.
-Future<Map<String, String>> deviceCallHeaders(DeviceProofSigner? proof, String method, Uri url, String deviceToken,
+/// The only place that writes the `Device` scheme; `test/security/device_calls_test.dart` fails when there is another.
+Future<Map<String, String>> deviceCallHeaders(DeviceProofSigner proof, String method, Uri url, String deviceToken,
         [Map<String, String> extra = const {}]) async =>
     {
       'Authorization': 'Device $deviceToken',
       ...extra,
-      ...?await proof?.headers(method, url, deviceToken),
+      ...await proof.headers(method, url, deviceToken),
     };
 
 /// What Biatec OIDC says about a refused device call: `401` with `WWW-Authenticate: Device error="..."`. A gateway, a captive portal or a maintenance page

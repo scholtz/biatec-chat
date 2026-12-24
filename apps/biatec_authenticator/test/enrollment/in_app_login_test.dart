@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../keys/fake_two_keys.dart';
 
 class _NoAttestation implements AttestationProvider {
@@ -141,6 +142,7 @@ void main() {
     String? recoveryRefusal,
     DateTime? now,
     DeviceProofSigner? proof,
+    Future<void> Function()? cancelAnswer,
   }) {
     Map<String, String> device(String? error) =>
         {if (error != null) 'www-authenticate': 'Device error="$error"'};
@@ -173,7 +175,7 @@ void main() {
               'active_at': (activeAt ?? t0.add(const Duration(hours: 24)))
                       .millisecondsSinceEpoch ~/
                   1000,
-              'device_token': 'device-token-1',
+              'device_token': 'device-token-${requests.where((r) => r.method == 'POST' && r.url.path == '/devices').length}',
               'attestation': 'a.b.c',
               'presence_kid': body['presence_kid'],
               'presence_attestation': 'p.b.c',
@@ -189,6 +191,7 @@ void main() {
             jsonEncode({'devices': devices?.call() ?? <Object>[]}), 200);
       }
       if (r.method == 'POST' && r.url.path.endsWith('/cancel')) {
+        await cancelAnswer?.call();
         return http.Response(jsonEncode({'cancelled': cancelStatus == 200}), cancelStatus,
             headers: device(refusal));
       }
@@ -200,13 +203,13 @@ void main() {
     return EnrollmentController(
       keys: keys,
       store: ObservableEnrollmentStore(SecureEnrollmentStore(storage)),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc', client: client),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: client),
       clock: () => now ?? t0,
       attestation: _NoAttestation(),
       twoKeys: true,
       auth: auth,
       loginRequest: AuthRequest.forConfig(AppConfig.resolve('')),
-      devices: SettingsClient(baseUrl: 'http://oidc', client: client, proof: proof),
+      devices: SettingsClient(baseUrl: 'http://oidc', client: client, proof: proof ?? const FakeDeviceProof()),
     );
   }
 
@@ -418,8 +421,8 @@ void main() {
       final broken = EnrollmentController(
         keys: keys,
         store: c.store,
-        client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
-        devices: SettingsClient(
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
+        devices: SettingsClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://oidc',
             client: MockClient((_) async => http.Response('{}', 500))),
       );
@@ -480,6 +483,65 @@ void main() {
       expect(keys.keys, isNotNull);
       expect(await c.store.read(), isNotNull);
     });
+  });
+
+  group('"Cancel this device" while a poll is under way', () {
+    test('the poll that meets the user\'s own cancel does not blame another device', () async {
+      final gate = Completer<void>();
+      final c = build(
+          devicesStatus: 401,
+          refusal: 'device_cancelled',
+          cancelAnswer: () => gate.future);
+      await c.signInAndEnroll();
+      final cancel = c.cancelThisDevice();
+      await c.pollActivation();
+      expect(c.state.phase, EnrollmentPhase.notEnrolled);
+      expect(c.state.notice, EnrollStrings.of().removedHere);
+      gate.complete();
+      expect(await cancel, isTrue);
+      expect(c.cancelError, isNull);
+    });
+
+    test('nor does a cancel tried again after its answer was lost', () async {
+      var lost = true;
+      final c = build(
+          cancelStatus: 401,
+          refusal: 'device_cancelled',
+          cancelAnswer: () async {
+            if (lost) throw http.ClientException('connection closed');
+          });
+      await c.signInAndEnroll();
+      expect(await c.cancelThisDevice(), isFalse);
+      lost = false;
+      expect(await c.cancelThisDevice(), isTrue);
+      expect(c.state.notice, EnrollStrings.of().removedHere);
+    });
+
+    for (final status in [200, 401, 500]) {
+      test('a late answer ($status) leaves the enrollment made meanwhile alone', () async {
+        auth = FakeAuth(['good-token', 'good-token']);
+        final gate = Completer<void>();
+        final c = build(
+            devicesStatus: 401,
+            cancelStatus: status,
+            refusal: 'device_cancelled',
+            cancelAnswer: () => gate.future);
+        await c.signInAndEnroll();
+        final cancel = c.cancelThisDevice();
+        await c.pollActivation();
+        expect(c.state.phase, EnrollmentPhase.notEnrolled);
+        expect(await c.signInAndEnroll(), EnrollResult.enrolled);
+        final made = keys.keys;
+        expect(made, isNotNull);
+
+        gate.complete();
+        expect(await cancel, isTrue);
+        expect(c.state.phase, EnrollmentPhase.inactive);
+        expect(c.cancelError, isNull);
+        expect(keys.keys, same(made));
+        expect(await c.store.read(), isNotNull);
+      });
+    }
   });
 
   // BCHAT-078: everything that is not that one answer keeps the keys.

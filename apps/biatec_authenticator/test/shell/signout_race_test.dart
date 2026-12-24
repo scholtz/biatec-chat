@@ -11,6 +11,7 @@ import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/support.dart';
 import 'app_shell_test.dart' show ShellRig;
 
@@ -47,7 +48,7 @@ class _FailingReads extends MemoryEnrollmentStore {
 EnrollmentController _controller(EnrollmentStore store) => EnrollmentController(
       keys: SoftwareKeyStore(deviceTestKey()),
       store: ObservableEnrollmentStore(store),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc.test'),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc.test'),
     );
 
 void main() {
