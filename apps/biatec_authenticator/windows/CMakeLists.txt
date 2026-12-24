@@ -57,7 +57,7 @@ add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 add_subdirectory("runner")
 
 # Tests of the native code, with the settings of the app. Not built with the app: see test/CMakeLists.txt.
-add_subdirectory("test" EXCLUDE_FROM_ALL)
+add_subdirectory("test")
 
 
 # Generated plugin build rules, which manage building the plugins and adding

@@ -7,7 +7,7 @@
 #
 # keystore_soft_test MAKES AND DELETES the keys of the app for the signed-in Windows user (keystore_test.cpp): it is not in native_tests, and CI runs it.
 function(native_test NAME)
-  add_executable(${NAME} ${ARGN})
+  add_executable(${NAME} EXCLUDE_FROM_ALL ${ARGN})
   apply_standard_settings(${NAME})
   target_compile_definitions(${NAME} PRIVATE "NOMINMAX")
   target_link_libraries(${NAME} PRIVATE "ncrypt.lib" "bcrypt.lib" "crypt32.lib" "user32.lib" "gdi32.lib")
