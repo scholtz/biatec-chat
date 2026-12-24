@@ -16,12 +16,15 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Hardening (BCHAT-008): nothing is backed up or transferred, cleartext traffic is forbidden (the debug manifest allows it for the local
-         mock only), MainActivity (the launcher) is the only activity and the only exported component; the one service (StayConnectedService) and the boot receiver are not exported. Libraries add their own components when the
-         manifests are merged; test/platform_hardening_test.dart checks this file, and CI checks the merged release manifest after the release build. -->
+         mock only), MainActivity (the launcher) and LoginRedirectActivity (the browser's way back) are the only exported components; the one service (StayConnectedService) and the boot receiver are not exported. Libraries add their own components when the
+         manifests are merged; test/platform_hardening_test.dart checks this file, and CI checks the merged release manifest after the release build.
+         taskAffinity="" (for every activity, those of the libraries too): no other app can name this app's task and place its own activity in it, which Android up to
+         version 10 allows (StrandHogg). Any other value could be read from the APK and copied. -->
     <application
         android:label="Biatec Authenticator"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:taskAffinity=""
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -33,7 +36,6 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
@@ -64,12 +66,11 @@
         <!-- The in-app login (T-242): flutter_appauth opens the system browser and the browser returns to this activity through the app link below (Android verifies
              the link against https://<host>/.well-known/assetlinks.json: a deployment prerequisite of Biatec OIDC, docs/required-changes-biatec-oidc.md). It is exported
              because the browser must be able to start it, so its one filter is a verified https link on the two Biatec OIDC hosts and nothing else; the custom scheme a debug
-             build uses is declared in the debug manifest only. tools:node="replace" drops the library's own filter (a custom scheme any app could register). -->
+             build uses is declared in the debug manifest only. It passes the answer on to AppAuth's receiver in the app's own task (LoginRedirectActivity.kt says why). -->
         <activity
-            android:name="net.openid.appauth.RedirectUriReceiverActivity"
+            android:name=".LoginRedirectActivity"
             android:exported="true"
-            android:theme="@style/Theme.AppCompat.Translucent.NoTitleBar"
-            tools:node="replace">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -83,6 +84,18 @@
                 <data android:scheme="https" android:host="stage.oidc.biatec.io" android:pathPrefix="/app/authenticator/callback"/>
             </intent-filter>
         </activity>
+        <!-- AppAuth's two activities, started by the app only and always in its own task. tools:node="replace" drops the receiver's own filter (a custom scheme any app
+             could register). The management activity waits for the browser's answer under the browser's page; the library's singleTask would look for it in a task with the
+             same affinity, which this app does not have, and start a second one that knows nothing of the sign-in (#510). With singleTop it is found in the task it is in. -->
+        <activity
+            android:name="net.openid.appauth.RedirectUriReceiverActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.Translucent.NoTitleBar"
+            tools:node="replace"/>
+        <activity
+            android:name="net.openid.appauth.AuthorizationManagementActivity"
+            android:launchMode="singleTop"
+            tools:replace="android:launchMode"/>
         <!-- Not exported: only the app starts it (StayConnectedPlugin) and the boot receiver below restarts it. -->
         <service
             android:name=".StayConnectedService"
