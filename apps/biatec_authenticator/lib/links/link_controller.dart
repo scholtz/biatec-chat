@@ -212,6 +212,7 @@ class LinkController extends ChangeNotifier {
   Future<void> approve(String typed, {bool confirmedUnproven = false}) async {
     final shown = _request;
     if (_phase != LinkPhase.ready || shown == null) return;
+    final erases = history.erases;
     final s = RpStrings.of();
     typed = typed.trim();
     if (!_codeFormat.hasMatch(typed)) {
@@ -270,7 +271,7 @@ class LinkController extends ChangeNotifier {
       _sent = false;
       switch (outcome) {
         case LinkDone(status: 'linked'):
-          await _remember(shown, LinkDecision.approve, body);
+          await _remember(shown, LinkDecision.approve, body, erases);
           _set(LinkPhase.linked);
           _notifyLinked();
         case LinkWrongCode(:final attemptsRemaining):
@@ -301,6 +302,7 @@ class LinkController extends ChangeNotifier {
   Future<void> deny() async {
     final shown = _request;
     if (_phase != LinkPhase.ready || shown == null) return;
+    final erases = history.erases;
     _set(LinkPhase.working);
     try {
       final (token, device) = await _device();
@@ -318,7 +320,7 @@ class LinkController extends ChangeNotifier {
       _sent = false;
       switch (outcome) {
         case LinkDone(status: 'denied'):
-          await _remember(shown, LinkDecision.deny, body);
+          await _remember(shown, LinkDecision.deny, body, erases);
           _set(LinkPhase.denied);
         case LinkClosed():
           _set(LinkPhase.closed);
@@ -354,8 +356,9 @@ class LinkController extends ChangeNotifier {
     }
   }
 
-  Future<void> _remember(
-      LinkRequest request, LinkDecision decision, Map<String, Object?> body) async {
+  /// [erases] is that of the history when the decision began (see [HistoryStore.add]).
+  Future<void> _remember(LinkRequest request, LinkDecision decision,
+      Map<String, Object?> body, int erases) async {
     try {
       final signed = (body['signed'] as Map).cast<String, Object?>();
       await history.add(HistoryEntry(
@@ -371,7 +374,7 @@ class LinkController extends ChangeNotifier {
           'signature': body['signature'],
           'device': {'kid': signed['kid']},
         },
-      ));
+      ), erases: erases);
     } on Object {
       // History is a convenience; the server holds the statement.
     }

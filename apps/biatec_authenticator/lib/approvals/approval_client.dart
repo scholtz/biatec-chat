@@ -203,10 +203,10 @@ class ApprovalClient {
     for (final item in list) {
       if (item is! Map) continue;
       try {
-        out.add(ConsentRequest.fromJson(item.cast<String, Object?>(),
+        out.add(ConsentRequest.received(item.cast<String, Object?>(),
             relyingParties: relyingParties));
       } on FormatException {
-        // A request the card cannot show faithfully is never offered.
+        // Not a request that could be decided. One that can be denied and not shown in full is in the list, and says so.
       }
     }
     return out;
@@ -224,7 +224,7 @@ class ApprovalClient {
           {'status': res.statusCode, 'why': _detail(json)}));
     }
     try {
-      final r = ConsentRequest.fromJson(json, relyingParties: relyingParties);
+      final r = ConsentRequest.received(json, relyingParties: relyingParties);
       if (r.authReqId != authReqId) {
         throw const FormatException('a different request came back');
       }

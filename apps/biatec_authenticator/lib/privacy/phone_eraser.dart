@@ -19,7 +19,9 @@ class DeviceBoundSecureWipe implements SecureWipe {
   final FlutterSecureStorage _storage;
 
   @override
-  Future<void> deleteAll() => _storage.deleteAll();
+  Future<void> deleteAll() =>
+      // Not beside a change of the history that is being saved: that would be written back after the erase.
+      SecureStorageQueue.of(_storage).erase(_storage.deleteAll);
 }
 
 /// The result of an erase: what could not be removed, in words. Empty when everything went.

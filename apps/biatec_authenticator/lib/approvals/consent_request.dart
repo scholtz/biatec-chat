@@ -9,8 +9,9 @@ import 'approval_texts.dart';
 import 'jcs.dart';
 import 'models/transfer_models.dart';
 
-export 'models/transfer_models.dart';
+export 'models/transfer_models.dart' hide decimalText, shownText;
 
+part 'models/known_members.dart';
 part 'models/relying_party_models.dart';
 
 /// The consent request object fetched from Biatec OIDC
@@ -68,7 +69,7 @@ class ConsentRequest {
   /// Whether the card can show this request in full: a protocol 1.1 request
   /// (transfers, applications, value) or a relying-party request of protocol 1.2 whose
   /// text passed the text rules. A 1.0 request, or any request whose
-  /// client or detail is of the 1.0 shape, an unknown type or a request that fails its schema is refused and never approvable.
+  /// client or detail is of the 1.0 shape, an unknown type or a request that fails its schema is refused and never approvable. Nor is an [UnshownDetail].
   bool get isShowable {
     if (client.legacy) return false;
     final d = detail;
@@ -111,27 +112,92 @@ class ConsentRequest {
 
   /// The single detail, parsed for display. A relying-party request is also checked as a whole (spec 6, 8.4 step 5): a direct request, no binding message, a linked client and an
   /// `origin` equal to the one inside the details; one that is not is an [UnsupportedDetail].
+  ///
+  /// The details are signed as they came, so a wallet request of which any part would not be on the card is an [UnshownDetail]: not approvable, and still deniable.
   late final AuthorizationDetail detail = _detailOf();
 
+  /// The hash a relying-party receipt (1.2) signs, computed by this app from the details; null for a wallet request.
+  String? get detailsHash => switch (detail) {
+        RelyingPartyDetail(:final detailsHash) => detailsHash,
+        UnshownDetail(:final detailsHash) => detailsHash,
+        _ => null,
+      };
+
+  /// The longest `binding_message`, in code points.
+  static const maxBindingMessage = 140;
+
   AuthorizationDetail _detailOf() {
-    final d = AuthorizationDetail.parse(
-        (authorizationDetails.single as Map).cast<String, Object?>(),
-        relyingParties: relyingParties);
-    if (d is! RelyingPartyDetail) return d;
-    final inside = d.origin;
-    final consistent = entry == 'direct' &&
-        bindingMessage.isEmpty &&
-        !client.legacy &&
-        client.linked &&
-        (inside ?? '') == origin;
-    return consistent ? d : const UnsupportedDetail('inconsistent request');
+    final json = (authorizationDetails.single as Map).cast<String, Object?>();
+    final AuthorizationDetail d;
+    try {
+      d = AuthorizationDetail.parse(json, relyingParties: relyingParties);
+    } on FormatException catch (e) {
+      return UnshownDetail(e.message);
+    }
+    switch (d) {
+      case RelyingPartyDetail():
+        return _fitsRelyingParty(d.origin)
+            ? d
+            : const UnsupportedDetail('inconsistent request');
+      case UnsupportedDetail():
+        // A type this app shows, with a member it does not know. It can be denied when the receipt could be a valid one: the hash is the hash of what came.
+        if (relyingParties &&
+            _hasUnknownMember(json) &&
+            _fitsRelyingParty(json['origin']) &&
+            computeDetailsHash(json) == boundHash) {
+          return UnshownDetail('unknown member', detailsHash: boundHash);
+        }
+        return d;
+      case UnshownDetail():
+        return d;
+      case TransactionDetail() || LimitsChangeDetail():
+        final why = _whyNotShown(json, d);
+        return why == null ? d : UnshownDetail(why);
+    }
   }
 
-  /// Parses and checks [json]. Throws [FormatException] on anything the card
-  /// could not show faithfully, so a malformed request is never approvable.
+  /// A relying party's request as a whole: a direct one of a linked client, with no binding message and the origin of its details.
+  bool _fitsRelyingParty(Object? inside) =>
+      entry == 'direct' &&
+      bindingMessage.isEmpty &&
+      !client.legacy &&
+      client.linked &&
+      (inside ?? '') == origin;
+
+  /// What of a wallet request the card would not show, or show wrongly; null when it shows all of it.
+  String? _whyNotShown(Map<String, Object?> details, AuthorizationDetail d) {
+    if (_hasUnknownMember(details)) return 'unknown member';
+    if (d.boundHash != boundHash) {
+      return 'bound_hash differs from the detail hash';
+    }
+    // A wallet request always names its origin; only a relying party's request may have none.
+    if (json['origin'] == null || visibleText(origin) != origin) return 'origin';
+    // Spec 5 and 15, whether or not it is drawn: the phone does not trust the server to have checked it. Refused and never cleaned, because it is signed as it came.
+    if (bindingMessage.isNotEmpty &&
+        !isRelyingPartyText(bindingMessage, maxBindingMessage)) {
+      return 'binding_message';
+    }
+    return null;
+  }
+
+  /// [ConsentRequest.received], and only a request of which every signed member can be shown: throws [FormatException] for an [UnshownDetail] too.
+  factory ConsentRequest.fromJson(Map<String, Object?> json,
+      {bool relyingParties = false}) {
+    final request =
+        ConsentRequest.received(json, relyingParties: relyingParties);
+    if (request.detail case UnshownDetail(:final reason)) {
+      throw FormatException('consent request: $reason');
+    }
+    return request;
+  }
+
+  /// The request as Biatec OIDC sent it. Throws [FormatException] when no receipt could be made for it (a member of the request itself is missing or
+  /// has the wrong type), so it can be neither shown nor decided. A request that can be decided and not shown in full has an [UnshownDetail].
+  ///
+  /// A member of the request or of `client` that this app does not know is ignored: it is not signed (spec 3.7).
   ///
   /// [relyingParties] says whether the three relying-party types are shown (`AppConfig.relyingPartiesEnabled`); off, they are not approvable.
-  factory ConsentRequest.fromJson(Map<String, Object?> json,
+  factory ConsentRequest.received(Map<String, Object?> json,
       {bool relyingParties = false}) {
     String str(String key) {
       final v = json[key];
@@ -167,13 +233,9 @@ class ConsentRequest {
     } on ArgumentError catch (e) {
       throw FormatException('consent request: ${e.message}');
     }
-    final d = request.detail; // throws when the detail is malformed
-    // A wallet request always names its origin; only a relying party's request may have none.
-    if (json['origin'] == null && d is! UnsupportedDetail && d is! RelyingPartyDetail) {
-      throw const FormatException('consent request: origin');
-    }
-    // For a relying-party type this is the hash the app computed itself from the object it renders (spec 3.6), never one copied from the request: a request that states another is refused.
-    if (d is! UnsupportedDetail && d.boundHash != request.boundHash) {
+    // The hash the app computed itself from the object it renders (spec 3.6), never one copied from the request: a request that states another is refused.
+    if (request.detail case RelyingPartyDetail(:final detailsHash)
+        when detailsHash != request.boundHash) {
       throw const FormatException(
           'consent request: bound_hash differs from the detail hash');
     }
@@ -277,7 +339,7 @@ sealed class AuthorizationDetail {
   String get boundHash;
 
   /// An unknown type, a relying-party type of a build that does not have them, or a relying-party detail that fails its schema or the text rules is an [UnsupportedDetail]: nothing of it is
-  /// drawn and it cannot be approved. A wallet type that is malformed throws, as it always did.
+  /// drawn and it cannot be approved. A wallet type that is malformed throws. Members this app does not know are not looked for here (see [ConsentRequest.detail]): the history reads its stored details with this too.
   static AuthorizationDetail parse(Map<String, Object?> json,
       {bool relyingParties = false}) {
     switch (json['type']) {
@@ -295,11 +357,7 @@ sealed class AuthorizationDetail {
   }
 }
 
-String _req(Map<String, Object?> json, String key) {
-  final v = json[key];
-  if (v is! String || v.isEmpty) throw FormatException('detail: $key');
-  return v;
-}
+String _req(Map<String, Object?> json, String key) => shownText(json[key], key);
 
 Map<String, Object?> _obj(Map<String, Object?> json, String key) {
   final v = json[key];
@@ -416,8 +474,9 @@ class Limits {
   final String perDayEur;
 
   factory Limits.fromJson(Map<String, Object?> json) => Limits(
-        perTransactionEur: _req(json, 'per_transaction_eur'),
-        perDayEur: _req(json, 'per_day_eur'),
+        perTransactionEur:
+            decimalText(json['per_transaction_eur'], 'per_transaction_eur'),
+        perDayEur: decimalText(json['per_day_eur'], 'per_day_eur'),
       );
 }
 

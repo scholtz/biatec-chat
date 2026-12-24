@@ -53,7 +53,10 @@ class RelyingPartyCard extends StatelessWidget {
 
 /// The area that holds text the service wrote: a border and a heading ("Written by the service"), so it is never mistaken for the app's own text.
 class WrittenByServiceBox extends StatelessWidget {
-  const WrittenByServiceBox({super.key, required this.children});
+  const WrittenByServiceBox({super.key, required this.children, this.heading});
+
+  /// The heading; "Written by the service" when null.
+  final String? heading;
 
   final List<Widget> children;
 
@@ -72,7 +75,7 @@ class WrittenByServiceBox extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Semantics(
           header: true,
-          child: Text(s.t('writtenByService'),
+          child: Text(heading ?? s.t('writtenByService'),
               key: const Key('written-by-service-heading'),
               style: theme.textTheme.labelLarge
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),

@@ -80,7 +80,13 @@ abstract class HistoryStore {
   static const maxEntries = 100;
 
   Future<List<HistoryEntry>> read();
-  Future<void> add(HistoryEntry entry);
+
+  /// How often this store was erased. Read it when a decision begins and give it to [add] when the decision is through.
+  int get erases;
+
+  /// Adds [entry]. With [erases], nothing is added when the store was erased since: a decision that was still on its way does not come back after "Erase
+  /// everything on this phone".
+  Future<void> add(HistoryEntry entry, {int? erases});
 }
 
 List<HistoryEntry> _prepend(List<HistoryEntry> list, HistoryEntry e) => [
@@ -88,6 +94,11 @@ List<HistoryEntry> _prepend(List<HistoryEntry> list, HistoryEntry e) => [
       ...list.where((x) => x.authReqId != e.authReqId),
     ].take(HistoryStore.maxEntries).toList();
 
+/// The history in the secure storage, as one value.
+///
+/// Every change reads the whole list and writes it back, so changes go one after another through [SecureStorageQueue], shared by all stores over the same
+/// storage. Only the app itself keeps a history: the background service (`stayConnectedMain`) runs in an isolate of its own and has none (a test checks it). A value is written whole or not
+/// at all, so an app that is closed during a write keeps the old list or the new one.
 class SecureHistoryStore implements HistoryStore {
   SecureHistoryStore([FlutterSecureStorage? storage])
       : _storage = storage ?? deviceBoundStorage;
@@ -95,35 +106,69 @@ class SecureHistoryStore implements HistoryStore {
   static const _key = historyStorageKey;
   final FlutterSecureStorage _storage;
 
+  SecureStorageQueue get _queue => SecureStorageQueue.of(_storage);
+
+  @override
+  int get erases => _queue.erases;
+
+  /// Not in the queue: a read never waits for a write that hangs.
   @override
   Future<List<HistoryEntry>> read() async {
-    final raw = await _storage.read(key: _key);
-    if (raw == null) return const [];
-    final out = <HistoryEntry>[];
-    try {
-      for (final item in jsonDecode(raw) as List) {
-        try {
-          out.add(HistoryEntry.fromJson((item as Map).cast<String, Object?>()));
-        } on Object {
-          // Skip a corrupt entry.
-        }
+    final (list, holdsCode) = _parse(await _storage.read(key: _key));
+    if (holdsCode) {
+      try {
+        await _change((list) => list, onlyIfCode: true);
+      } on Object {
+        // The storage is full or locked. The list is still good, and the next read tries again.
       }
-    } on Object {
-      return const []; // corrupt history reads as empty
     }
-    // Entries stored before the binding code was dropped: rewrite the storage once, so the code does not stay on disk until the next approval.
-    if (raw.contains('binding_code')) {
-      await _storage.write(
-          key: _key, value: jsonEncode([for (final e in out) e.toJson()]));
-    }
-    return out;
+    return list;
   }
 
   @override
-  Future<void> add(HistoryEntry entry) async {
-    final list = _prepend(await read(), entry);
-    await _storage.write(
-        key: _key, value: jsonEncode([for (final e in list) e.toJson()]));
+  Future<void> add(HistoryEntry entry, {int? erases}) =>
+      _change((list) => _prepend(list, entry), erases: erases);
+
+  /// Reads the list as it is now, changes it and writes it back, with nothing else in between. [onlyIfCode]: writes only when a binding code is still stored
+  /// (another change may have removed it meanwhile).
+  Future<void> _change(List<HistoryEntry> Function(List<HistoryEntry>) change,
+      {int? erases, bool onlyIfCode = false}) {
+    final since = erases ?? this.erases;
+    return _queue.run(() async {
+      if (this.erases != since) return;
+      final (list, holdsCode) = _parse(await _storage.read(key: _key));
+      if (onlyIfCode && !holdsCode) return;
+      await _queue.write(
+          _storage, _key, jsonEncode([for (final e in change(list)) e.toJson()]),
+          since: since);
+    });
+  }
+
+  /// The entries of the stored value, and whether it still holds a binding code (an entry from before the code was dropped, or one that cannot be read).
+  static (List<HistoryEntry>, bool) _parse(String? raw) {
+    if (raw == null) return (const [], false);
+    final out = <HistoryEntry>[];
+    var holdsCode = false;
+    try {
+      for (final item in jsonDecode(raw) as List) {
+        try {
+          final entry =
+              HistoryEntry.fromJson((item as Map).cast<String, Object?>());
+          out.add(entry);
+          // An entry that already says "redacted" names the code without holding it.
+          final signed = (item['receipt'] as Map)['signed'];
+          if (signed is Map && signed.containsKey('binding_code')) {
+            holdsCode = true;
+          }
+        } on Object {
+          // Skip a corrupt entry; a rewrite drops it.
+          if (jsonEncode(item).contains('"binding_code":')) holdsCode = true;
+        }
+      }
+    } on Object {
+      return (const [], false); // corrupt history reads as empty
+    }
+    return (out, holdsCode);
   }
 }
 
@@ -131,8 +176,14 @@ class MemoryHistoryStore implements HistoryStore {
   List<HistoryEntry> _list = const [];
 
   @override
+  int erases = 0;
+
+  @override
   Future<List<HistoryEntry>> read() async => _list;
 
   @override
-  Future<void> add(HistoryEntry entry) async => _list = _prepend(_list, entry);
+  Future<void> add(HistoryEntry entry, {int? erases}) async {
+    if (erases != null && erases != this.erases) return;
+    _list = _prepend(_list, entry);
+  }
 }

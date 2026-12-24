@@ -6,6 +6,26 @@ library;
 import 'dart:ui' show Locale;
 
 import '../../l10n/formats.dart';
+import '../../text/text_rules.dart' show visibleText;
+
+/// `decimalString` of the schemas.
+final RegExp _decimal = RegExp(r'^(0|[1-9][0-9]*)(\.[0-9]+)?$');
+
+/// [v] when it is a text the card can draw as it is: not empty, and no character in it that cannot be seen.
+String shownText(Object? v, String where) {
+  if (v is! String || v.isEmpty || visibleText(v) != v) {
+    throw FormatException('detail: $where');
+  }
+  return v;
+}
+
+/// [v] when it is a decimal string of the protocol, never a number.
+String decimalText(Object? v, String where) {
+  if (v is! String || !_decimal.hasMatch(v)) {
+    throw FormatException('detail: $where');
+  }
+  return v;
+}
 
 /// An amount in a currency, as the decimal string received. [textIn] is what a screen shows.
 class FiatValue {
@@ -22,15 +42,10 @@ class FiatValue {
 
   static FiatValue fromJson(Object? json, String where) {
     if (json is! Map) throw FormatException('detail: $where');
-    final amount = json['amount'];
-    final currency = json['currency'];
-    if (amount is! String ||
-        amount.isEmpty ||
-        currency is! String ||
-        currency.isEmpty) {
-      throw FormatException('detail: $where');
-    }
-    return FiatValue(amount: amount, currency: currency);
+    // The limits and the threshold are in EUR, and so is every value of the schema.
+    if (json['currency'] != 'EUR') throw FormatException('detail: $where');
+    return FiatValue(
+        amount: decimalText(json['amount'], where), currency: 'EUR');
   }
 }
 
@@ -63,33 +78,29 @@ class TransferEntry {
 
   static TransferEntry fromJson(Object? json) {
     if (json is! Map) throw const FormatException('detail: transfer');
-    final receiver = json['receiver'];
-    final amount = json['amount'];
     final asset = json['asset'];
-    if (receiver is! String ||
-        receiver.isEmpty ||
-        amount is! String ||
-        amount.isEmpty ||
-        asset is! Map) {
-      throw const FormatException('detail: transfer');
-    }
-    final id = asset['id'];
+    if (asset is! Map) throw const FormatException('detail: transfer');
+    // Whoever creates an asset chooses its symbol, so an odd one is not refused: the card shows what cannot be seen in it (`symbolText`).
     final symbol = asset['symbol'];
     final decimals = asset['decimals'];
-    if (id is! String ||
-        id.isEmpty ||
-        symbol is! String ||
+    if (symbol is! String ||
         symbol.isEmpty ||
-        decimals is! int) {
+        decimals is! int ||
+        decimals < 0 ||
+        decimals > 19) {
       throw const FormatException('detail: transfer asset');
     }
     return TransferEntry(
-      receiver: receiver,
-      asset: AssetRef(id: id, symbol: symbol, decimals: decimals),
-      amount: amount,
-      fiat: json['fiat_value'] == null
-          ? null
-          : FiatValue.fromJson(json['fiat_value'], 'transfer fiat_value'),
+      receiver: shownText(json['receiver'], 'transfer receiver'),
+      asset: AssetRef(
+          id: shownText(asset['id'], 'transfer asset'),
+          symbol: symbol,
+          decimals: decimals),
+      amount: decimalText(json['amount'], 'transfer amount'),
+      // A member that is there and null is not one that is absent: it would be signed.
+      fiat: json.containsKey('fiat_value')
+          ? FiatValue.fromJson(json['fiat_value'], 'transfer fiat_value')
+          : null,
     );
   }
 }
@@ -106,7 +117,8 @@ class ApplicationEntry {
     if (json is! Map) throw const FormatException('detail: application');
     final id = json['id'];
     final trusted = json['trusted'];
-    if ((id is! int && id is! String) || trusted is! bool) {
+    // 0 is the creation of an application, which nobody can have trusted.
+    if (id is! int || id < 0 || trusted is! bool || (id == 0 && trusted)) {
       throw const FormatException('detail: application');
     }
     return ApplicationEntry(id: '$id', trusted: trusted);
@@ -135,28 +147,33 @@ class GroupFacts {
     final transfers = json['transfers'];
     final applications = json['applications'];
     final known = json['value_known'];
-    final origin = json['origin'];
     if (transfers is! List ||
         transfers.length > 16 ||
         applications is! List ||
         applications.length > 16 ||
-        known is! bool ||
-        origin is! String) {
+        // A group that moves nothing and calls nothing is not one the card can describe.
+        transfers.length + applications.length == 0 ||
+        known is! bool) {
       throw const FormatException('detail: transfers, applications or value');
     }
     // fiat_value is present exactly when value_known is.
-    if ((json['fiat_value'] != null) != known) {
+    if (json.containsKey('fiat_value') != known) {
       throw const FormatException('detail: fiat_value and value_known differ');
     }
+    final outgoing = [for (final t in transfers) TransferEntry.fromJson(t)];
+    final called = [for (final a in applications) ApplicationEntry.fromJson(a)];
+    // A known value covers all of it: every transfer is priced and every application is trusted.
+    if (known &&
+        (outgoing.any((t) => t.fiat == null) || called.any((a) => !a.trusted))) {
+      throw const FormatException('detail: value_known');
+    }
     return GroupFacts(
-      transfers: [for (final t in transfers) TransferEntry.fromJson(t)],
-      applications: [
-        for (final a in applications) ApplicationEntry.fromJson(a)
-      ],
+      transfers: outgoing,
+      applications: called,
       valueKnown: known,
       total:
           known ? FiatValue.fromJson(json['fiat_value'], 'fiat_value') : null,
-      origin: origin,
+      origin: shownText(json['origin'], 'origin'),
     );
   }
 }

@@ -46,8 +46,10 @@ class ApprovalCard extends StatelessWidget {
     final locale = Localizations.maybeLocaleOf(context);
     final t = ApprovalTexts.of(locale);
     final trustTexts = TrustStrings.of(locale);
-    if (!request.isShowable) return const UnsupportedRequestCard();
     final detail = request.detail;
+    if (!request.isShowable) {
+      return UnsupportedRequestCard(partly: detail is UnshownDetail);
+    }
     // A payment, login or action of a relying party (protocol 1.2) has a card of its own.
     if (detail is RelyingPartyDetail) return RelyingPartyCard(request: request);
     final message = renderedBindingMessage(request);
@@ -74,14 +76,19 @@ class ApprovalCard extends StatelessWidget {
                 _transaction(theme, detail, t, trustTexts, locale),
               LimitsChangeDetail() => _limits(theme, detail, t, locale),
               // Never reached: such a request is not showable (above) or has its own card.
-              RelyingPartyDetail() || UnsupportedDetail() => const <Widget>[],
+              RelyingPartyDetail() ||
+              UnshownDetail() ||
+              UnsupportedDetail() =>
+                const <Widget>[],
             },
             if (message.isNotEmpty) ...[
               const Divider(height: 24),
-              Text(t.text('messageFrom', {'domain': request.client.domain}),
-                  style: theme.textTheme.labelMedium),
-              const SizedBox(height: AppSpacing.xs),
-              Text(message, key: const Key('binding-message')),
+              // Any words can be in it, also the ones this card uses ("To", "Network"), so it is drawn in the bordered area for a service's own text and
+              // never among the facts.
+              WrittenByServiceBox(
+                heading: t.text('messageFrom', {'domain': request.client.domain}),
+                children: [Text(message, key: const Key('binding-message'))],
+              ),
             ],
             const Divider(height: 24),
             Fact(t.text('originByApplication'), _origin(),
@@ -269,10 +276,13 @@ class ApprovalCard extends StatelessWidget {
 /// The way a limits change moves the limits.
 enum LimitsMove { raises, lowers, same }
 
-/// The card for a request this app cannot show (protocol 1.0 shape): nothing
+/// The card for a request this app cannot show (protocol 1.0 shape, an unknown type) or cannot show in full ([partly]): nothing
 /// of it is rendered and it cannot be approved.
 class UnsupportedRequestCard extends StatelessWidget {
-  const UnsupportedRequestCard({super.key});
+  const UnsupportedRequestCard({super.key, this.partly = false});
+
+  /// An [UnshownDetail]: the card says why, and that it can be denied.
+  final bool partly;
 
   @override
   Widget build(BuildContext context) {
@@ -285,7 +295,7 @@ class UnsupportedRequestCard extends StatelessWidget {
           severity: StatusSeverity.danger,
           icon: Icons.block,
           title: s.t('cannotShow'),
-          message: s.t('cannotShowBody'),
+          message: s.t(partly ? 'cannotShowInFull' : 'cannotShowBody'),
         ),
       ),
     );

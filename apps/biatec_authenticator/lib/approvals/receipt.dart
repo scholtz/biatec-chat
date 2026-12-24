@@ -34,11 +34,15 @@ Map<String, Object?> signedObject(
   if (detail is UnsupportedDetail) {
     throw StateError('a request that cannot be shown is never signed');
   }
-  if (detail is RelyingPartyDetail) {
+  if (detail is UnshownDetail && decision == Decision.approve) {
+    throw StateError('a request that is not shown in full is never approved');
+  }
+  final detailsHash = request.detailsHash;
+  if (detailsHash != null) {
     // Protocol 1.2 (spec 8): the eight members of 1.1 without `remember`, and a ninth, `details_hash`. The hash is the one this app computed from the object it renders (spec 3.6), never the
     // request's own, and the request already refused to exist when the two differ; the check is repeated here because this is the object that is signed. The relying party's text is in the
     // details, so `binding_message` is always empty.
-    if (detail.detailsHash != request.boundHash) {
+    if (detailsHash != request.boundHash) {
       throw StateError('the details hash differs from the request\'s own');
     }
     return {
@@ -50,7 +54,7 @@ Map<String, Object?> signedObject(
       'expiry': request.expiry,
       'sub': request.sub,
       'binding_message': '',
-      'details_hash': detail.detailsHash,
+      'details_hash': detailsHash,
     };
   }
   return _walletObject(request,
@@ -142,7 +146,7 @@ Future<Map<String, Object?>> signReceipt({
 }) async {
   final signed =
       signedObject(request, code: code, decision: decision, remember: remember);
-  if (singleKey && request.detail is RelyingPartyDetail) {
+  if (singleKey && request.detailsHash != null) {
     // A relying party's approval is signed by the approval key (spec 8.4): the one-key mode has none.
     throw StateError('a relying party request needs the two device keys');
   }
@@ -180,7 +184,7 @@ Future<Map<String, Object?>> signReceipt({
   return {
     'version': request.client.legacy
         ? '1'
-        : request.detail is RelyingPartyDetail
+        : request.detailsHash != null
             ? '1.2'
             : '1.1',
     'signed': signed,
