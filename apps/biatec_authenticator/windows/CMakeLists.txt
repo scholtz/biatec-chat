@@ -52,6 +52,9 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
+# Tests of the native code, with the settings of the app. Not built with the app: see test/CMakeLists.txt.
+add_subdirectory("test" EXCLUDE_FROM_ALL)
+
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.

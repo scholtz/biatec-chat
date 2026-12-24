@@ -60,6 +60,45 @@ void main() {
     expect(text, contains('authenticator=true'));
   });
 
+  test('the Windows build runs when its files change, and its tests run in it',
+      () {
+    final text = job('authenticator-windows');
+    expect(text, contains('needs: changes'));
+    expect(text,
+        contains("needs.changes.outputs.authenticator-windows == 'true'"));
+    expect(text, contains('runs-on: windows-latest'));
+    expect(text, contains('flutter build windows --release'));
+    expect(text, isNot(contains('continue-on-error')));
+    // Run by name: a test that is built and not started proves nothing.
+    for (final run in [
+      r'key_error_test\.exe',
+      r'capture_guard_test\.exe --pixels',
+      r'capture_guard_test\.exe --app \S+/biatec_authenticator\.exe',
+      r'keystore_soft_test\.exe',
+    ]) {
+      expect(text, contains(RegExp('run: \\S+/$run\\s*\$', multiLine: true)),
+          reason: run);
+    }
+    final pattern =
+        RegExp(r"grep -Eq '([^']*windows/[^']*)'").firstMatch(job('changes'))!;
+    final re = RegExp(pattern.group(1)!);
+    for (final changed in [
+      'apps/biatec_authenticator/windows/runner/keystore.h',
+      'apps/biatec_authenticator/windows/test/key_error_test.cpp',
+      'apps/biatec_authenticator/pubspec.lock',
+      '.github/workflows/ci.yml',
+    ]) {
+      expect(re.hasMatch(changed), isTrue, reason: changed);
+    }
+    for (final changed in [
+      'apps/biatec_authenticator/lib/main.dart',
+      'apps/biatec_authenticator/android/app/build.gradle.kts',
+      'backend/Biatec.Chat.Api/Program.cs',
+    ]) {
+      expect(re.hasMatch(changed), isFalse, reason: changed);
+    }
+  });
+
   test('the app, its protocol and mock, its documents and this file count', () {
     final text = job('changes');
     for (final path in [

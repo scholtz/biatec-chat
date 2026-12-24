@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       authenticator: ${{ steps.filter.outputs.authenticator }}
+      authenticator-windows: ${{ steps.windows.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +50,19 @@ jobs:
           else
             echo "authenticator=false" >> "$GITHUB_OUTPUT"
             echo "::notice::No authenticator change: its jobs are skipped."
+          fi
+      # The Windows build of the app. Also on main only after a change of its files: nothing that is deployed is made from it, so a deploy does not
+      # wait for it otherwise. pubspec: a plugin brings its own native code.
+      - id: windows
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          CHANGED="$(git diff --name-only HEAD^1 HEAD)"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] ||
+            echo "$CHANGED" | grep -Eq '^(apps/biatec_authenticator/(windows/|pubspec\.(yaml|lock)$)|\.github/workflows/ci\.yml$)'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
   backend:
@@ -319,6 +333,40 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: apps/biatec_authenticator
         run: flutter test test/platform_hardening_test.dart test/pinning test/tool
+
+  # The native code of the Windows app: it compiles, and its own tests pass (BCHAT-087, BCHAT-091). The tests are built with the settings of the
+  # app (windows/test/CMakeLists.txt). The key store test makes and deletes real keys: that is for this machine, not for a developer's.
+  authenticator-windows:
+    needs: changes
+    if: needs.changes.outputs.authenticator-windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/biatec_authenticator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Release build
+        run: flutter build windows --release --dart-define=OIDC_BASE_URL=https://oidc.example
+      - name: Build the native tests
+        run: cmake --build build/windows/x64 --config Release --target native_tests keystore_soft_test
+      - name: Error texts of the key store
+        run: build/windows/x64/test/Release/key_error_test.exe
+      - name: Protection from screen capture
+        if: ${{ !cancelled() }}
+        run: build/windows/x64/test/Release/capture_guard_test.exe --pixels
+      - name: The window of the built app is protected
+        if: ${{ !cancelled() }}
+        run: build/windows/x64/test/Release/capture_guard_test.exe --app build/windows/x64/runner/Release/biatec_authenticator.exe
+      - name: Key store without a TPM
+        if: ${{ !cancelled() }}
+        run: build/windows/x64/test/Release/keystore_soft_test.exe
 
   images:
     runs-on: ubuntu-latest
