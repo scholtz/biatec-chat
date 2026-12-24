@@ -1,5 +1,6 @@
 package io.biatec.authenticator
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -7,6 +8,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
 import androidx.biometric.BiometricPrompt
 import java.security.Key
@@ -130,9 +132,11 @@ internal object PerUseKey {
  * account. There the vault's records are sealed with a random AES-256 key that is stored only wrapped by a [PerUseKey]: each strong biometric (the app's own unlock
  * counts) unwraps it once, and it stays in memory for 30 seconds, or until the app locks. A phone that was updated from Android 10 keeps this way.
  */
-internal class VaultSession private constructor(context: Context) {
+internal class VaultSession private constructor(private val context: Context) {
     companion object {
         const val WINDOW_MS = 30_000L
+        /** How long after a strong biometric a keystore key with a time window must open, well inside that window. */
+        private const val JUST_NOW_MS = 10_000L
         private const val WRAPPING_ALIAS = "biatec.vault.secret.v2"
         private const val WRAPPED = "secret_wrapped"
         /** In front of a record sealed with the data key. A record of the old key starts with its random nonce. */
@@ -175,7 +179,32 @@ internal class VaultSession private constructor(context: Context) {
     @Synchronized
     fun applies(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || markers.contains(WRAPPED) || hasWeakKey()
 
-    /** The secret key stopped working because the biometrics changed. */
+    @Volatile private var passedAt = -JUST_NOW_MS
+
+    /** A strong biometric just succeeded in this app. */
+    fun passed() { passedAt = SystemClock.elapsedRealtime() }
+
+    /**
+     * From Android 12 a key with a time window does not say that a new fingerprint ended it: it answers for ever that the user has to authenticate. A key that says so right after
+     * a strong biometric succeeded is ended. Not on a locked phone, where the key refuses for that reason.
+     */
+    fun mustOpenNow(): Boolean = SystemClock.elapsedRealtime() - passedAt < JUST_NOW_MS && !hasWeakKey() &&
+        !(context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isDeviceLocked
+
+    /** To be asked right after a strong biometric: the keystore's own secret key is there and does not open for it. */
+    fun refuses(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !mustOpenNow() || !ks.containsAlias(VaultPlugin.SECRET_ALIAS)) return false
+        return try {
+            PerUseKey.newCipher().apply { init(Cipher.ENCRYPT_MODE, ks.getKey(VaultPlugin.SECRET_ALIAS, null)) }.doFinal()
+            false
+        } catch (e: UserNotAuthenticatedException) {
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** The secret key stopped working because the biometrics changed, as far as the keystore says so by itself (see [mustOpenNow]). */
     @Synchronized
     fun isLost(): Boolean = when {
         markers.contains(WRAPPED) -> PerUseKey.isDead(WRAPPING_ALIAS, true)
@@ -294,9 +323,18 @@ internal class BiometricBinding(context: Context) {
         if (!armed && (hadApprovalKey || hadVaultKey)) markers.edit().putBoolean(GONE, true).commit()
     }
 
-    /** A strong biometric opened the app. */
+    /** A strong biometric just succeeded. False when it is not one of the enrolled set the app was used with: seen here at the first unlock after an update, where the vault's key only now tells. */
     @Synchronized
-    fun arm() { if (!armed && !changed()) make() }
+    fun arm(): Boolean {
+        if (armed) return true
+        if (changed()) return false
+        if (vault.refuses()) {
+            markers.edit().putBoolean(GONE, true).commit()
+            return false
+        }
+        make()
+        return true
+    }
 
     /** The data that belonged to the old set was given up or replaced: the biometrics enrolled now are the ones that count. */
     @Synchronized

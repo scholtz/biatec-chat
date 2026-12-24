@@ -212,10 +212,16 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
     private fun withWindow(words: PromptWords, result: Once, then: () -> Unit) {
         // The secret key accepts a strong biometric for a short window (see generate): the unlock that opened the app counts, so the codes
         // of every account open without a prompt each. When the window has run out the user is asked once more, then the key is used.
-        try {
+        fun orLost() = try {
             then()
         } catch (e: UserNotAuthenticatedException) {
-            prompt(words, result, null, then)
+            if (session.mustOpenNow()) throw KeyPermanentlyInvalidatedException("The key does not open any more")
+            throw e
+        }
+        try {
+            orLost()
+        } catch (e: UserNotAuthenticatedException) {
+            prompt(words, result, null) { orLost() }
         }
     }
 
@@ -256,6 +262,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
             .build()
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
+                session.passed()
                 worker.execute { guarded(result, then) }
             }
 
