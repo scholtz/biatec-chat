@@ -3,10 +3,11 @@
 // It MAKES AND DELETES the keys of the app for the signed-in Windows user, so it refuses to start on a computer that is enrolled (pass --force to run anyway
 // and lose that enrollment).
 //
-// Build and run from an "x64 Native Tools Command Prompt for VS", in this folder:
-//   cl /nologo /EHsc /W4 /WX /std:c++17 keystore_test.cpp ncrypt.lib bcrypt.lib crypt32.lib /Fe:keystore_tpm.exe && keystore_tpm.exe
-//   cl /nologo /EHsc /W4 /WX /std:c++17 /DBIATEC_KEYSTORE_WITHOUT_TPM keystore_test.cpp ncrypt.lib bcrypt.lib crypt32.lib /Fe:keystore_soft.exe && keystore_soft.exe
+// CI builds and runs it with the software store (CMakeLists.txt in this folder). By hand, from an "x64 Native Tools Command Prompt for VS", in this folder:
+//   cl /nologo /EHsc /W4 /WX /std:c++17 /D_HAS_EXCEPTIONS=0 keystore_test.cpp ncrypt.lib bcrypt.lib crypt32.lib /Fe:keystore_tpm.exe && keystore_tpm.exe
+//   cl /nologo /EHsc /W4 /WX /std:c++17 /D_HAS_EXCEPTIONS=0 /DBIATEC_KEYSTORE_WITHOUT_TPM keystore_test.cpp ncrypt.lib bcrypt.lib crypt32.lib /Fe:keystore_soft.exe && keystore_soft.exe
 // The first uses the TPM when the computer has one; the second is the software store, as on a computer without a TPM.
+// _HAS_EXCEPTIONS=0 is how the app is built (../CMakeLists.txt): without it an error text that is not owned looks fine here and is garbage in the app.
 #include "../runner/keystore.cpp"
 
 #include <cstdio>

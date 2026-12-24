@@ -60,6 +60,63 @@ void main() {
     expect(text, contains('authenticator=true'));
   });
 
+  // Not a job of ci.yml: every deploy to stage waits for that one, and nothing that is deployed is made from the Windows app.
+  test('the Windows app has its own workflow, and its native tests run in it',
+      () {
+    expect(ci, isNot(contains('windows-latest')));
+    final text = File('../../.github/workflows/authenticator-windows.yml')
+        .readAsStringSync()
+        .replaceAll('\r', '');
+    // Native filters, the same for a pull request and for main.
+    final paths = RegExp(r'^    paths:\n((?:      - .*\n)+)', multiLine: true)
+        .allMatches(text)
+        .map((m) => RegExp(r'"([^"]+)"')
+            .allMatches(m.group(1)!)
+            .map((p) => p.group(1))
+            .toList())
+        .toList();
+    expect(paths, hasLength(2));
+    for (final list in paths) {
+      expect(list, [
+        'apps/biatec_authenticator/windows/**',
+        'apps/biatec_authenticator/pubspec.yaml',
+        'apps/biatec_authenticator/pubspec.lock',
+        '.github/workflows/authenticator-windows.yml',
+      ]);
+    }
+    expect(text, contains('  push:\n    branches: [main]\n'));
+    // On main a commit is built even when the next one is already there.
+    expect(
+        text,
+        contains(
+            r"${{ github.event_name == 'pull_request' && github.ref || github.sha }}"));
+    expect(
+        text,
+        contains(
+            r"cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
+    // Reads the repository and nothing else, with actions pinned to a commit.
+    expect(text, contains('permissions:\n  contents: read\n\n'));
+    expect(text, isNot(contains(RegExp(r'\{\{[^}]*secrets'))));
+    final actions = RegExp(r'uses: (\S+)').allMatches(text).toList();
+    expect(actions, isNotEmpty);
+    for (final action in actions) {
+      expect(action.group(1), matches(r'@[0-9a-f]{40}$'));
+    }
+    expect(text, contains('runs-on: windows-latest'));
+    expect(text, contains('flutter build windows --release'));
+    expect(text, isNot(contains('continue-on-error')));
+    // Run by name: a test that is built and not started proves nothing.
+    for (final run in [
+      r'key_error_test\.exe',
+      r'capture_guard_test\.exe --pixels',
+      r'capture_guard_test\.exe --app \S+/biatec_authenticator\.exe',
+      r'keystore_soft_test\.exe',
+    ]) {
+      expect(text, contains(RegExp('run: \\S+/$run\\s*\$', multiLine: true)),
+          reason: run);
+    }
+  });
+
   test('the app, its protocol and mock, its documents and this file count', () {
     final text = job('changes');
     for (final path in [
@@ -81,6 +138,7 @@ void main() {
       'docs/threat-model.md',
       'infra/ci/authenticator_contract.mjs',
       '.github/workflows/ci.yml',
+      '.github/workflows/authenticator-windows.yml',
     ]) {
       expect(re.hasMatch(changed), isTrue, reason: changed);
     }

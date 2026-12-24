@@ -19,9 +19,10 @@
 #pragma once
 
 #include <cstdint>
+#include <exception>
 #include <optional>
-#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace keystore {
@@ -29,15 +30,20 @@ namespace keystore {
 // Every call below is serialized: one operation on the keys at a time, whatever threads the channel calls come from.
 
 // An error the Dart side understands: `code` is the code of the platform exception (`insecure_key`, `key_generation_failed`, `key_missing`, `sign_failed`,
-// ...), `what()` is for the log, never for the user.
-class KeyError : public std::runtime_error {
+// ...), `what()` can be shown to the user, so it never holds a status of Windows or another internal detail (those go to the debug output).
+//
+// The text is a member: the app is built with _HAS_EXCEPTIONS=0 (CMakeLists.txt), and with that the exception classes of the standard library keep only a pointer
+// to the text they are given, which is gone when the handler reads it (BCHAT-087).
+class KeyError : public std::exception {
  public:
-  KeyError(std::string code, const std::string& message)
-      : std::runtime_error(message), code_(std::move(code)) {}
+  KeyError(std::string code, std::string message)
+      : code_(std::move(code)), message_(std::move(message)) {}
   const std::string& code() const { return code_; }
+  const char* what() const noexcept override { return message_.c_str(); }
 
  private:
   std::string code_;
+  std::string message_;
 };
 
 enum class Use { kApproval, kPresence, kLock };

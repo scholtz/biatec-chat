@@ -43,8 +43,8 @@ jobs:
           CHANGED="$(git diff --name-only HEAD^1 HEAD)"
           echo "$CHANGED"
           # The app, the consent protocol and mock Biatec OIDC its tests talk to, the documents the MASVS matrix check reads, the runner of the
-          # contract tests, and this workflow.
-          if echo "$CHANGED" | grep -Eq '^(apps/biatec_authenticator/|packages/consent-protocol/|docs/(AUTHENTICATOR-|threat-model\.md|required-changes-biatec-oidc\.md)|infra/ci/authenticator_contract\.mjs|\.github/workflows/ci\.yml)'; then
+          # contract tests, this workflow, and the Windows build's, which the app's tests check.
+          if echo "$CHANGED" | grep -Eq '^(apps/biatec_authenticator/|packages/consent-protocol/|docs/(AUTHENTICATOR-|threat-model\.md|required-changes-biatec-oidc\.md)|infra/ci/authenticator_contract\.mjs|\.github/workflows/(ci|authenticator-windows)\.yml)'; then
             echo "authenticator=true" >> "$GITHUB_OUTPUT"
           else
             echo "authenticator=false" >> "$GITHUB_OUTPUT"
