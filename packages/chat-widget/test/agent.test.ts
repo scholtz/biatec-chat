@@ -299,6 +299,8 @@ describe("Revoke all access", () => {
     await vi.waitFor(() => expect(w.text()).toContain(t("agent.toastRevokeFailed")));
     expect(w.text()).not.toContain(t("agent.toastRevoked"));
     expect(w.find("[data-testid=sign-out]").exists()).toBe(true); // to try again
+    await w.get("[data-testid=activity-toggle]").trigger("click");
+    expect(w.get("[data-testid=activity]").text()).not.toContain("Access revoked");
     w.unmount();
   });
 

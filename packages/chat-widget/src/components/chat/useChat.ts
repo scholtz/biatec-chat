@@ -1394,10 +1394,10 @@ export function useChat(svc: ChatServices) {
         /* already closed */
       }
       if (disposed) return false;
-      await refreshSession();
+      const now = await rereadSession();
       if (disposed) return false;
       phase.value = "idle";
-      if (!opts.scope && tier.value === "Authenticated") {
+      if (!opts.scope && now?.tier === "Authenticated") {
         announceSignedIn();
         return true;
       }
@@ -1416,9 +1416,9 @@ export function useChat(svc: ChatServices) {
         /* already closed */
       }
       if (disposed) return false;
-      await refreshSession();
+      const now = await rereadSession();
       if (disposed) return false;
-      if (!opts.scope && tier.value === "Authenticated" && session.value?.sessionId !== before) {
+      if (!opts.scope && now?.tier === "Authenticated" && now.sessionId !== before) {
         unsettled = false;
         phase.value = "idle";
         announceSignedIn();
@@ -1500,7 +1500,7 @@ export function useChat(svc: ChatServices) {
 
   /**
    * Sign out through a popup navigation to the backend's /auth/logout (a fetch would be refused). The visible
-   * conversation is only cleared, and "Signed out" only said, once the backend has answered with an anonymous session;
+   * conversation is only cleared, and the sign-out only announced, once the backend has answered with an anonymous session;
    * otherwise (also when it does not answer) the state is left as it was.
    */
   async function signOut(): Promise<boolean> {

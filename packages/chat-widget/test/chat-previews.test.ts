@@ -903,6 +903,24 @@ describe("another user signs in (BCHAT-065)", () => {
     });
   });
 
+  it.each(["cancelled", "failed"])("a %s sign-in whose session read fails does not make the signed-in user look like a guest", async (end) => {
+    let reads = true;
+    const { svc } = setup([], []);
+    svc.auth.session = vi.fn(async () => (reads ? alice : null));
+    svc.auth.startLogin = vi.fn(async () => ({ authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" }));
+    svc.auth.status = vi.fn(async () => {
+      reads = false;
+      if (end === "cancelled") sharedCore()!.chat.cancelSignIn();
+      return end === "failed" ? ("Failed" as const) : ("Pending" as const);
+    });
+    const w = await chat(svc);
+    expect(await sharedCore()!.chat.signIn()).toBe(false);
+    await flushPromises();
+    expect(w.html()).toContain("alice@example.com");
+    expect(w.find("[data-testid=sign-out]").exists()).toBe(true);
+    expect(w.get("[data-testid=announcer]").text()).not.toContain("Signed in");
+  });
+
   it("a sign-in that really failed is reported as failed and leaves the signed-in user's chat", async () => {
     const { w } = await signInAgain(alice, async () => "Failed" as const);
     expect(w.get(".bc-signin-status").text()).toContain("did not complete");

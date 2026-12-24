@@ -137,9 +137,10 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
       const open = activity.openPreviews.value;
       const results = await Promise.all(open.map((p) => api.cancelPreview(p.previewId, p.groupHash)));
       open.forEach((p, i) => results[i] && activity.markCancelled(p.previewId));
-      activity.log({ kind: "permission", title: "revoked", by: "you" });
       close();
       const ok = await chat.signOut();
+      // Only when it is so; the sign-out has cleared the Activity of the conversation before.
+      if (ok) activity.log({ kind: "permission", title: "revoked", by: "you" });
       toast(ok ? "agent.toastRevoked" : "agent.toastRevokeFailed", ok ? "neutral" : "danger");
       if (ok) refusal.value = null;
       return ok;
