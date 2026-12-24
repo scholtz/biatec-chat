@@ -6,9 +6,24 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 
-/** Whether [address] is one of the [redirects], with or without a query. They are whole addresses (scheme, host and path), so nothing else can match. */
-internal fun isLoginAnswer(address: String, redirects: Array<String>): Boolean =
-    redirects.any { address == it || address.startsWith("$it?") }
+/**
+ * Whether [address] is one of the [redirects], without a query or with one AppAuth can read. They are whole addresses (scheme, host and path), so nothing else can match.
+ *
+ * AppAuth reads the whole query before it compares `state`, and throws, which ends the app, on an empty `state` or `code`, on an `expires_in` that is no number and
+ * on a parameter whose name is written with an escape. The parameters in [NOT_IN_A_CODE_ANSWER] never belong to the login of this app (a code with PKCE).
+ */
+internal fun isLoginAnswer(address: String, redirects: Array<String>): Boolean {
+    if (address in redirects) return true
+    val redirect = redirects.firstOrNull { address.startsWith("$it?") } ?: return false
+    return address.substring(redirect.length + 1).substringBefore('#').split('&').all {
+        val name = it.substringBefore('=')
+        PLAIN_NAME.matches(name) && name !in NOT_IN_A_CODE_ANSWER && (name !in NEVER_EMPTY || it.substringAfter('=', "").isNotEmpty())
+    }
+}
+
+private val PLAIN_NAME = Regex("[A-Za-z0-9_.-]+")
+private val NEVER_EMPTY = setOf("state", "code")
+private val NOT_IN_A_CODE_ANSWER = setOf("token_type", "access_token", "id_token", "expires_in")
 
 /**
  * Where the browser returns after the in-app login. It has no screen: it hands the address to AppAuth's receiver in the app's own task and closes.
@@ -19,7 +34,7 @@ internal fun isLoginAnswer(address: String, redirects: Array<String>): Boolean =
  * [ActivityManager.AppTask] reaches the tasks of this app only.
  *
  * Any app can start this activity, as it could AppAuth's receiver. Only a return address of this build is passed on ([isLoginAnswer]); anything else closes the
- * activity and leaves a waiting sign-in alone (AppAuth crashes on an opaque address, such as `mailto:x`). An app that knows the return address can still end
+ * activity and leaves a waiting sign-in alone (AppAuth crashes on an opaque address, such as `mailto:x`, and on some queries). An app that knows the return address can still end
  * a waiting sign-in: AppAuth takes an answer with `error=` before it looks at `state`. It cannot complete one: an answer without an error needs the right `state`.
  */
 class LoginRedirectActivity : Activity() {

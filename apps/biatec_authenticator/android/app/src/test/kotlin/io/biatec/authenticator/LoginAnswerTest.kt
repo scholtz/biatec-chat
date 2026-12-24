@@ -38,4 +38,27 @@ class LoginAnswerTest {
             "io.biatec.authenticator:/other?code=a",
         )) assertFalse(address, accepted(address))
     }
+
+    @Test
+    fun aQueryAppAuthCrashesOnIsRefused() {
+        val callback = "https://oidc.biatec.io/app/authenticator/callback"
+        for (query in listOf(
+            "?state=", "?state", "?code=", "?code=a&state=", "?state=&state=b", "?state=#x",
+            "?expires_in=x", "?token_type=", "?access_token=", "?id_token=",
+            // A name written with an escape: AppAuth lists it by its plain name and then does not find it.
+            "?code=a&state=b&%66oo=1",
+            "?", "?&", "?code=a&&state=b",
+        )) assertFalse(query, accepted(callback + query))
+    }
+
+    @Test
+    fun whatAServerMaySendIsAccepted() {
+        val callback = "https://oidc.biatec.io/app/authenticator/callback"
+        for (query in listOf(
+            "?code=a%2Fb%3D%3D&state=b-_.~&iss=https%3A%2F%2Foidc.biatec.io&session_state=x.y&scope=openid%20enroll-device",
+            "?error=access_denied&error_description=&state=b",
+            "?error=server_error",
+            "?code=a=&state=b#_=_",
+        )) assertTrue(query, accepted(callback + query))
+    }
 }
