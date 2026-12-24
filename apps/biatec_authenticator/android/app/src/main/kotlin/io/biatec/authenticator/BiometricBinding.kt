@@ -195,7 +195,8 @@ internal class VaultSession private constructor(private val context: Context) {
     @Synchronized
     fun applies(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || markers.contains(WRAPPED) || hasWeakKey()
 
-    @Volatile private var passedAt = -JUST_NOW_MS
+    /** Only the instrumented test sets it. */
+    @Volatile internal var passedAt = -JUST_NOW_MS
 
     /** A strong biometric just succeeded in this app. */
     fun passed() { passedAt = SystemClock.elapsedRealtime() }
@@ -297,6 +298,7 @@ internal class VaultSession private constructor(private val context: Context) {
     @Synchronized
     fun deleteKeys() {
         end()
+        strong = false
         for (alias in listOf(VaultPlugin.SECRET_ALIAS, WRAPPING_ALIAS)) if (ks.containsAlias(alias)) ks.deleteEntry(alias)
     }
 }

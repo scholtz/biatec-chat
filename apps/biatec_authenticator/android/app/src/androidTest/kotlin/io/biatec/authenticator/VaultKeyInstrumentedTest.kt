@@ -1,10 +1,15 @@
 package io.biatec.authenticator
 
+import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.flutter.plugin.common.MethodCall
@@ -127,5 +132,50 @@ class VaultKeyInstrumentedTest {
         assumeTrue(Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
         val out = call("reseal", mapOf("purpose" to "secret", "data" to ByteArray(60), "aad" to ByteArray(4), "title" to "t", "cancel" to "c"))
         assertEquals("biometrics_changed", out.errorCode)
+    }
+
+    @Test
+    fun aKeyThatDoesNotOpenRightAfterABiometricIsEnded() {
+        // From Android 12 a key with a time window that a new fingerprint ended only says "not authenticated", for ever. Here the key says it because nobody touched the sensor.
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        val secret = mapOf("purpose" to "secret", "data" to ByteArray(20), "aad" to ByteArray(4), "title" to "t", "cancel" to "c")
+        session.passedAt = -60_000L
+        assertEquals("without a biometric just before, the user is asked", "auth_failed", call("seal", secret).errorCode)
+        assertFalse(session.refuses())
+        session.passed()
+        assertTrue(session.refuses())
+        assertEquals("biometrics_changed", call("seal", secret).errorCode)
+        session.passedAt = -60_000L
+    }
+
+    /** A request for a prompt is always answered: one that stayed open would refuse every later one, and with it the way into the app. */
+    @Test
+    fun aPromptThatCannotBeShownOrIsClosedIsAnswered() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val start = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = instrumentation.startActivitySync(start) as FragmentActivity
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle("t").setNegativeButtonText("c")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).build()
+        var closed = 0
+        fun show(asked: Int) = OpenPrompt.show(activity, BiometricPrompt(activity, object : BiometricPrompt.AuthenticationCallback() {}), info, null, asked) { closed++ }
+        try {
+            instrumentation.runOnMainSync {
+                assertTrue(show(OpenPrompt.cancels))
+                OpenPrompt.cancel()
+                assertEquals("closing answers the request", 1, closed)
+                OpenPrompt.cancel()
+                assertEquals("and only once", 1, closed)
+                assertFalse("asked for before the lock", show(OpenPrompt.cancels - 1))
+                assertTrue(show(OpenPrompt.cancels))
+                OpenPrompt.passed()
+                OpenPrompt.cancel()
+                assertEquals("a lock does not take back what was confirmed", 1, closed)
+                // In the background BiometricPrompt drops the request without a word.
+                instrumentation.callActivityOnSaveInstanceState(activity, Bundle())
+                assertFalse(show(OpenPrompt.cancels))
+            }
+        } finally {
+            instrumentation.runOnMainSync { activity.finish() }
+        }
     }
 }
