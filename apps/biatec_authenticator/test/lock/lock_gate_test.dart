@@ -26,7 +26,7 @@ LockController newLock(FakeAuthenticator auth, {DateTime Function()? clock}) {
   return lock;
 }
 
-/// Finds none of the screens of the secure area.
+/// Finds none of the screens of the secure area: the state before the first unlock and after the lock closed for good. For a lock after that see [expectCovered].
 void expectNoSecureArea(WidgetTester tester) {
   for (final type in [
     AppShell,
@@ -94,7 +94,7 @@ void main() {
       auth.outcome = BiometricOutcome.cancelled;
       lock.lock();
       await tester.pumpAndSettle();
-      expectNoSecureArea(tester);
+      expectCovered(tester);
       expect(find.byKey(const Key('lock-screen')), findsOneWidget);
 
       auth.outcome = BiometricOutcome.success;
@@ -128,7 +128,7 @@ void main() {
       auth.outcome = BiometricOutcome.cancelled;
       auth.screenLocks();
       await tester.pumpAndSettle();
-      expectNoSecureArea(tester);
+      expectCovered(tester);
       await rig.dispose(tester);
     });
 
@@ -174,7 +174,7 @@ void main() {
       now = now.add(const Duration(minutes: 2));
       await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
-      expectNoSecureArea(tester);
+      expectCovered(tester);
       await rig.dispose(tester);
     });
   });

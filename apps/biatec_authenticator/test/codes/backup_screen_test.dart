@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:biatec_authenticator/codes/backup_screen.dart';
 import 'package:biatec_authenticator/codes/codes_controller.dart';
@@ -7,6 +9,7 @@ import 'package:biatec_authenticator/lock/lock_screens.dart';
 import 'package:biatec_authenticator/totp/core/otp_account.dart';
 import 'package:biatec_authenticator/totp/backup/backup_service.dart';
 
+import 'package:biatec_authenticator/shell/app_lock_gate.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -211,6 +214,47 @@ void main() {
       expect(p.controller.entries.map((e) => e.info.issuer),
           containsAll(['A', 'B']));
       expect(p.controller.entries, hasLength(2));
+    });
+
+    testWidgets('a lock while the file is picked loses nothing: the preview waits, and what is there already is not added twice (BCHAT-081, #511)',
+        (tester) async {
+      await rig.addAccount(account(issuer: 'A', label: 'a', seed: 1));
+      final bytes = await cheapCodec().encrypt([
+        account(issuer: 'A', label: 'a', seed: 1),
+        account(issuer: 'B', label: 'b', seed: 2),
+      ], pass);
+      final picked = Completer<Uint8List?>();
+      files.waiting = picked;
+      final p = parts();
+      addTearDown(p.controller.dispose);
+      await p.controller.load();
+      await pumpScreen(
+          tester,
+          AppLockGate(
+              lock: rig.lock,
+              child: ImportBackupScreen(
+                  service: p.service, controller: p.controller)));
+      await tester.enterText(find.byKey(const Key('passphrase')), pass);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('restore-choose')));
+      await settle(tester);
+      rig.auth.outcome = BiometricOutcome.cancelled;
+      rig.lock.lock();
+      picked.complete(bytes);
+      await settle(tester);
+      expect(find.byKey(const Key('lock-screen')), findsOneWidget);
+      expect(find.text('B'), findsNothing);
+      rig.auth.outcome = BiometricOutcome.success;
+      await tester.tap(find.byKey(const Key('unlock')));
+      await settle(tester);
+      expect(find.byKey(const Key('restore-item-0')), findsOneWidget);
+      expect(find.byKey(const Key('restore-item-1')), findsNothing,
+          reason: 'A is in the list, which was read again');
+      await tester.tap(find.byKey(const Key('restore-apply')));
+      await settle(tester);
+      expect(find.byKey(const Key('restore-done')), findsOneWidget);
+      expect(await rig.vault.list(), hasLength(2));
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('when adding stops half way, the title does not say that nothing was added', (tester) async {

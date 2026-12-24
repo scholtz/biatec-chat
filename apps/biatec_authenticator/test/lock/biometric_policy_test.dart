@@ -109,6 +109,22 @@ void main() {
       expect(await status(null), BiometricStatus.unavailable);
     });
 
+    test('closing a prompt never throws; accepting a change that failed does', () async {
+      final auth = PlatformBiometricAuthenticator();
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c.method);
+        throw PlatformException(code: 'keystore_error');
+      });
+      await auth.cancel();
+      await expectLater(auth.acceptChange(), throwsA(isA<PlatformException>()));
+      expect(calls, ['cancel', 'accept']);
+      // A Windows build has neither.
+      messenger.setMockMethodCallHandler(channel, (c) async => throw MissingPluginException());
+      await auth.cancel();
+      await auth.acceptChange();
+    });
+
     test('the reason is sent, and a screen lock event reaches Dart', () async {
       MethodCall? seen;
       messenger.setMockMethodCallHandler(channel, (c) async {

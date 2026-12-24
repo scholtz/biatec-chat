@@ -2,7 +2,11 @@ import 'dart:async';
 
 import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
 import 'package:biatec_authenticator/lock/lock_controller.dart';
+import 'package:biatec_authenticator/shell/app_shell.dart';
+import 'package:biatec_authenticator/shell/lock_cover.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A scripted strong-biometric authenticator.
 class FakeAuthenticator implements BiometricAuthenticator {
@@ -79,4 +83,61 @@ Future<LockController> unlockedLock(
   addTearDown(lock.dispose);
   await lock.unlock();
   return lock;
+}
+
+/// The app is behind the lock although its screens are kept: nothing under [LockCover] is painted, can be hit, has the focus or is told to a screen reader. (Before the first unlock, and when the lock closed for good, there is nothing under it at all.)
+void expectCovered(WidgetTester tester, {Type screen = AppShell}) {
+  expect(find.byKey(const Key('lock-screen')), findsOneWidget);
+  final kept = find.byType(screen, skipOffstage: false);
+  expect(kept, findsOneWidget, reason: 'kept, for after the unlock');
+  expect(find.byType(screen), findsNothing, reason: 'not on stage');
+  expect(find.byType(NavigationBar), findsNothing);
+
+  final cover = tester.element(find.byType(LockCover));
+  final app = tester
+      .element(find.descendant(
+          of: find.byType(LockCover),
+          matching: find.byType(ExcludeSemantics, skipOffstage: false),
+          skipOffstage: false).first)
+      .renderObject!;
+  final size = (cover.renderObject! as RenderBox).size;
+  for (var x = 4.0; x < size.width; x += 24) {
+    for (var y = 4.0; y < size.height; y += 24) {
+      final hit = tester.hitTestOnBinding(Offset(x, y));
+      for (final entry in hit.path) {
+        final target = entry.target;
+        if (target is! RenderObject) continue;
+        for (RenderObject? r = target; r != null; r = r.parent) {
+          expect(identical(r, app), isFalse,
+              reason: 'a touch at $x,$y reaches the app under the lock');
+        }
+      }
+    }
+  }
+  final focus = FocusManager.instance.primaryFocus?.context;
+  if (focus != null) {
+    var under = false;
+    focus.visitAncestorElements((e) {
+      under = under || identical(e.renderObject, app);
+      return true;
+    });
+    expect(under, isFalse, reason: 'the focus is on the app under the lock');
+  }
+}
+
+/// Every label, value and hint a screen reader can reach.
+String spoken(WidgetTester tester) {
+  final all = StringBuffer();
+  void visit(SemanticsNode node) {
+    final d = node.getSemanticsData();
+    all.writeln('${d.label} ${d.value} ${d.hint} ${d.tooltip}');
+    node.visitChildren((child) {
+      visit(child);
+      return true;
+    });
+  }
+
+  visit(tester.binding.rootPipelineOwner.semanticsOwner?.rootSemanticsNode ??
+      tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!);
+  return all.toString();
 }

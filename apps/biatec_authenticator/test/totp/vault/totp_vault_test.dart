@@ -462,6 +462,113 @@ void main() {
     });
   });
 
+  group('the key of the first releases on Android 9 and 10 (T-281, BCHAT-055)', () {
+    /// Two accounts, sealed by a first release; [r.keys.platform] then runs this one.
+    Future<List<VaultAccountInfo>> oldPhone(Rig r) async {
+      r.keys.platform.beOldAndroid();
+      final infos = [
+        await r.vault.add(account(seed: 1)),
+        await r.vault.add(account(seed: 2, issuer: 'Bank')),
+      ];
+      r.keys.platform.oldRelease = false;
+      return infos;
+    }
+
+    Future<void> opens(Rig r, List<VaultAccountInfo> infos) async {
+      expect((await r.vault.list()).map((i) => i.id), infos.map((i) => i.id));
+      for (final (i, info) in infos.indexed) {
+        final back = await r.vault.readSecret(info.id);
+        expect(back.secret, account(seed: i + 1).secret);
+        back.wipe();
+      }
+    }
+
+    test('every account moves to the proper key, and the old key is gone',
+        () async {
+      final r = Rig();
+      final infos = await oldPhone(r);
+      await r.vault.upgradeKeys();
+      expect(r.keys.platform.weakKey, isNull);
+      await opens(r, infos);
+      // Again: nothing to do, and nobody is asked.
+      final asked = r.keys.prompts;
+      final file = r.storage.bytes;
+      await r.vault.upgradeKeys();
+      expect(r.keys.prompts, asked);
+      expect(r.storage.bytes, same(file));
+    });
+
+    test('cut off half way, or with a full disk: nothing is lost, and the next unlock finishes it',
+        () async {
+      for (final full in [false, true]) {
+        final r = Rig();
+        final infos = await oldPhone(r);
+        final before = r.storage.bytes;
+        full ? r.storage.failWrites = true : r.keys.platform.secretCallsLeft = 1;
+        await expectLater(r.vault.upgradeKeys(), throwsA(anything));
+        expect(r.storage.bytes, before);
+        expect(r.keys.platform.weakKey, isNotNull,
+            reason: 'the accounts still need it');
+        r.storage.failWrites = false;
+        r.keys.platform.secretCallsLeft = null;
+        await opens(r, infos);
+        await r.vault.upgradeKeys();
+        expect(r.keys.platform.weakKey, isNull);
+        await opens(r, infos);
+      }
+    });
+
+    test('cut off between the file and the old key: the key goes the next time',
+        () async {
+      final r = Rig();
+      final infos = await oldPhone(r);
+      final weak = r.keys.platform.weakKey;
+      await r.vault.upgradeKeys();
+      r.keys.platform.weakKey = weak; // It was not deleted yet.
+      final file = r.storage.bytes;
+      await r.vault.upgradeKeys();
+      expect(r.keys.platform.weakKey, isNull);
+      expect(r.storage.bytes, same(file), reason: 'nothing left to seal');
+      await opens(r, infos);
+    });
+
+    test('a refused biometric changes nothing', () async {
+      final r = Rig();
+      final infos = await oldPhone(r);
+      r.keys.denyAuth = true;
+      await expectLater(r.vault.upgradeKeys(), throwsA(isA<VaultAuthFailed>()));
+      r.keys.denyAuth = false;
+      expect(r.keys.platform.weakKey, isNotNull);
+      await opens(r, infos);
+    });
+
+    test('changed biometrics are said, not migrated', () async {
+      final r = Rig();
+      await oldPhone(r);
+      r.keys.invalidated = true;
+      await expectLater(
+          r.vault.upgradeKeys(), throwsA(isA<VaultBiometricsChanged>()));
+      expect(await r.vault.secretsLost(), isTrue);
+    });
+
+    test('an empty vault only loses the old key', () async {
+      final r = Rig();
+      r.keys.platform.beOldAndroid();
+      await r.vault.upgradeKeys();
+      expect(r.keys.platform.weakKey, isNull);
+      expect(r.keys.prompts, 0);
+    });
+
+    test('an account added before the move is sealed with the proper key',
+        () async {
+      final r = Rig();
+      final infos = await oldPhone(r);
+      infos.add(await r.vault.add(account(seed: 3, issuer: 'New')));
+      await r.vault.upgradeKeys();
+      await opens(r, infos);
+    });
+  });
+
   group('native key flags', () {
     // The native code cannot run here, so these read its source: the flags that make the key biometric-bound are part of the contract.
     String read(String p) => File(p).readAsStringSync();
@@ -486,6 +593,16 @@ void main() {
       expect(kt, contains('updateAAD'));
       expect(kt, isNot(contains('DEVICE_CREDENTIAL')),
           reason: 'a screen lock PIN is not a strong biometric');
+      // T-281: no key with a time window where the PIN would open it too; what the keystore made is read back.
+      expect(kt, contains('check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)'));
+      expect(kt, isNot(contains('setUserAuthenticationValidityDurationSeconds')));
+      final wrapping = read(
+          'android/app/src/main/kotlin/io/biatec/authenticator/BiometricBinding.kt');
+      expect(wrapping, contains('setUserAuthenticationValidityDurationSeconds(-1)'));
+      expect(wrapping, contains('setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)'));
+      expect(wrapping, contains('setInvalidatedByBiometricEnrollment(true)'));
+      expect(wrapping, contains('if (!isBound(key))'));
+      expect(wrapping, contains('SystemClock.elapsedRealtime()'));
       final activity = read(
           'android/app/src/main/kotlin/io/biatec/authenticator/MainActivity.kt');
       expect(activity, contains('VaultPlugin('));

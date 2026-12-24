@@ -411,6 +411,17 @@ void main() {
       expect(checker.calls, 3);
     });
 
+    test('a clock that was set back does not keep an old answer (BCHAT-082)',
+        () async {
+      var now = DateTime.utc(2026, 11, 2, 10);
+      final checker = _Counting(const IntegrityResult.healthy());
+      final guard = IntegrityGuard(checker, clock: () => now);
+      await guard.current();
+      now = now.subtract(const Duration(hours: 1));
+      await guard.current();
+      expect(checker.calls, 2);
+    });
+
     test('callers that arrive during a check share it', () async {
       final checker = _Counting(const IntegrityResult.healthy());
       final guard = IntegrityGuard(checker);
