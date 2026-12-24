@@ -180,11 +180,13 @@ static void TestStandIns() {
 
 static void TestPixels() {
   printf("-- a screenshot\n");
+  g_guarded = false;  // showing the window would protect it
   const HWND window = MakeWindow(100, 100);
   ::ShowWindow(window, SW_SHOWNOACTIVATE);
   ::UpdateWindow(window);
   Pump(500);
   Check(Screenshot(140, 140) == kColour, "without protection the window is in the screenshot (otherwise this desktop cannot show the difference)");
+  g_guarded = true;
   Protect(window);
   Pump(500);
   Check(Screenshot(140, 140) != kColour, "with protection it is not");
