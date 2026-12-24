@@ -1,7 +1,7 @@
 ---
 id: T-280
 title: "Authenticator: refuse what the card cannot show, text rules for the binding message (BCHAT-077, BCHAT-079)"
-status: in-progress
+status: review
 priority: P2
 epic: "Security"
 blocked_by: [T-251]
@@ -62,3 +62,4 @@ Filled in by the agent when it moves the task to `review`.
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
 - 2026-12-24 19:37 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-24 20:15 · coordinator · in-progress → review · PR open, in code review
