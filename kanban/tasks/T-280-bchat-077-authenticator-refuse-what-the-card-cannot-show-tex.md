@@ -1,7 +1,7 @@
 ---
 id: T-280
 title: "Authenticator: refuse what the card cannot show, text rules for the binding message (BCHAT-077, BCHAT-079)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: [T-251]
@@ -9,8 +9,8 @@ area: ["apps/biatec_authenticator/lib/approvals/**", "apps/biatec_authenticator/
 parallel: no
 conflicts_with: [T-281, T-282, T-290]
 issue: "#465"
-branch: ""
-owner: ""
+branch: "task/T-280"
+owner: "worker-T-280"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
@@ -61,3 +61,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
+- 2026-12-24 19:37 · coordinator · backlog → in-progress · dispatched to worker
