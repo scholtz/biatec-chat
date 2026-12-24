@@ -112,7 +112,7 @@ public sealed class OidcClient(IHttpClientFactory http, IOidcMetadataProvider me
                 Scopes = scope?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } granted ? granted : null,
             };
         }
-        catch (Exception ex) when (ex is not OidcException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not OidcException && (ex is not OperationCanceledException || !ct.IsCancellationRequested)) // an HTTP timeout is an OperationCanceledException too; only the caller's own ends the request
         {
             throw new OidcException("The token request failed.", ex);
         }
@@ -141,6 +141,7 @@ public sealed class OidcTokenRefresher(IServiceScopeFactory scopes, IOidcClient 
             RefreshToken = r.RefreshToken,
             IdToken = r.IdToken,
             Scopes = r.Scopes,
+            Tenant = tenant,
         };
     }
 }

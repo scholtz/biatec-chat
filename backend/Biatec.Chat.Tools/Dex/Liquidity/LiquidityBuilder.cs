@@ -7,7 +7,7 @@ using Biatec.Chat.Tools.Builders;
 
 namespace Biatec.Chat.Tools.Dex.Liquidity;
 
-/// <summary>A registered Biatec DEX pool as the sidecar reports it. Prices are in the pool's 1e9 scale; use <see cref="LiquidityFormat.Scaled"/>.</summary>
+/// <summary>A registered Biatec DEX pool. Prices are in the pool's 1e9 scale; use <see cref="LiquidityFormat.Scaled"/>.</summary>
 public sealed record PoolInfo(
     ulong AppId,
     ulong AssetA,
@@ -22,7 +22,13 @@ public sealed record PoolInfo(
 {
     /// <summary>Price range of asset A in asset B as decimal text, for example "0.13 to 0.14".</summary>
     public string PriceRange => $"{LiquidityFormat.Scaled(PriceMin)} to {LiquidityFormat.Scaled(PriceMax)}";
+
+    /// <summary>What the pool holds and the liquidity its LP tokens share, for valuing LP tokens (T-260). Null when the pool's state does not say.</summary>
+    public PoolReserves? Reserves { get; init; }
 }
+
+/// <summary>All three in the pool's 1e9 scale, whatever the decimals of the assets. <see cref="UserLiquidity"/> is the pool's liquidity without the collected fees.</summary>
+public sealed record PoolReserves(BigInteger AssetA, BigInteger AssetB, BigInteger UserLiquidity);
 
 /// <summary>A pool the account may not use, and why (its verification class is below the pool's minimum).</summary>
 public sealed record ExcludedPool(ulong AppId, int RequiredVerificationClass);
@@ -44,7 +50,7 @@ public sealed record LiquidityBuild(
     ulong BuiltAtRound);
 
 /// <summary>The group the sidecar returned is not what was asked for (wrong sender, malformed facts). Nothing is previewed.</summary>
-public sealed class LiquidityBuildException(string message) : Exception(message);
+public class LiquidityBuildException(string message) : Exception(message);
 
 /// <summary>Pool discovery and the two liquidity groups, all built by <c>biatec-concentrated-liquidity-amm</c> in the sidecar (never by hand).</summary>
 public interface ILiquidityBuilder
@@ -52,6 +58,7 @@ public interface ILiquidityBuilder
     /// <summary>
     /// The pools of an asset pair, or the one pool <paramref name="poolAppId"/> when given. With an
     /// <paramref name="account"/>, pools its verification class does not meet are listed under <see cref="PoolListing.Excluded"/>.
+    /// The sidecar only proposes app ids: every pool returned is registered on the chain and carries the chain's own facts.
     /// </summary>
     Task<PoolListing> ListPoolsAsync(string network, ulong? assetA, ulong? assetB, ulong? poolAppId, string? account, CancellationToken ct = default);
 
@@ -60,11 +67,17 @@ public interface ILiquidityBuilder
     Task<LiquidityBuild> BuildRemoveAsync(string network, string sender, PoolInfo pool, string lpAmount, CancellationToken ct = default);
 }
 
-public sealed class LiquidityBuilder(IBuildersClient builders) : ILiquidityBuilder
+/// <param name="registry">The pools as the backend's own algod knows them. Without it no pool can be confirmed and nothing is built.</param>
+public sealed class LiquidityBuilder(IBuildersClient builders, ILiquidityPoolRegistry? registry = null) : ILiquidityBuilder
 {
     public const string PoolsQuery = "clamm.pools.list";
     public const string AddBuilder = "clamm.liquidity.add";
     public const string RemoveBuilder = "clamm.liquidity.remove";
+    /// <summary>
+    /// Bounds the algod reads (two per pool) an answer can cause. It applies to the pools of one asset pair and is far above
+    /// what a network has in all; an answer beyond it is refused, never cut short.
+    /// </summary>
+    private const int MaxListedPools = 1000;
 
     public async Task<PoolListing> ListPoolsAsync(string network, ulong? assetA, ulong? assetB, ulong? poolAppId, string? account, CancellationToken ct = default)
     {
@@ -79,17 +92,37 @@ public sealed class LiquidityBuilder(IBuildersClient builders) : ILiquidityBuild
         if (account is not null) p["account"] = account;
 
         var json = await builders.QueryAsync(PoolsQuery, network, p, ct);
+        List<ulong> claimed;
+        List<ExcludedPool> excluded;
+        int? cls;
         try
         {
-            var pools = Items(json, "pools").Select(ParsePool).ToList();
-            var excluded = Items(json, "excluded").Select(e => new ExcludedPool(U64(e, "appId"), (int)U64(e, "verificationClass"))).ToList();
-            int? cls = json.TryGetProperty("accountVerificationClass", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : null;
-            return new PoolListing(pools, excluded, cls);
+            claimed = Items(json, "pools").Select(e => U64(e, "appId")).Distinct().ToList();
+            excluded = Items(json, "excluded").Select(e => new ExcludedPool(U64(e, "appId"), (int)U64(e, "verificationClass"))).ToList();
+            cls = json.TryGetProperty("accountVerificationClass", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : null;
         }
         catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
         {
             throw new BuilderException("The pool query returned an unexpected shape.");
         }
+        if (claimed.Count > MaxListedPools) throw new BuilderException("The pool query returned an unexpected shape.");
+        if (poolAppId is { } asked && claimed.Any(x => x != asked)) throw new LiquidityBuildException("The pool query answered with a different pool.");
+
+        var pools = new PoolInfo[claimed.Count];
+        await Parallel.ForAsync(0, pools.Length, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct },
+            async (i, c) => pools[i] = await ConfirmAsync(network, claimed[i], c));
+        if (poolAppId is null && pools.Any(x => (x.AssetA, x.AssetB) != (assetA, assetB) && (x.AssetB, x.AssetA) != (assetA, assetB)))
+            throw new LiquidityBuildException("The pool query answered with a pool of a different pair.");
+        return new PoolListing(pools, excluded, cls);
+    }
+
+    /// <summary>The pool as the chain has it. An app id the sidecar names but the pool provider does not know is refused, never skipped.</summary>
+    private async Task<PoolInfo> ConfirmAsync(string network, ulong appId, CancellationToken ct)
+    {
+        if (registry is null) throw new PoolUnconfirmedException("No pool registry is configured.");
+        return await registry.FindAsync(network, appId, ct) is { } pool && pool.AppId == appId
+            ? pool
+            : throw new LiquidityBuildException("The builder named an application that is not a registered Biatec DEX pool.");
     }
 
     public async Task<LiquidityBuild> BuildAddAsync(string network, string sender, PoolInfo pool, string amountA, string amountB, CancellationToken ct = default)
@@ -123,6 +156,11 @@ public sealed class LiquidityBuilder(IBuildersClient builders) : ILiquidityBuild
 
     private async Task<LiquidityBuild> BuildAsync(string builder, string network, string sender, PoolInfo listed, object parameters, Action<LiquidityBuild> matchesRequest, Action<IReadOnlyList<string>, IReadOnlyList<Transaction>> verifyGroup, CancellationToken ct)
     {
+        // The destination and the assets the group is verified against are the chain's, whoever made the caller's pool.
+        var pool = await ConfirmAsync(network, listed.AppId, ct);
+        if (pool.AssetA != listed.AssetA || pool.AssetB != listed.AssetB || pool.LpTokenId != listed.LpTokenId)
+            throw new LiquidityBuildException("The pool differs from the one registered on the chain.");
+
         var result = await builders.BuildAsync(builder, network, parameters, ct);
         if (result.Facts is not { ValueKind: JsonValueKind.Object } facts)
             throw new LiquidityBuildException("The builder returned no facts to preview.");
@@ -143,15 +181,16 @@ public sealed class LiquidityBuilder(IBuildersClient builders) : ILiquidityBuild
 
         try
         {
-            if (!facts.TryGetProperty("pool", out var pool)) throw new LiquidityBuildException("The builder facts have no pool.");
+            if (!facts.TryGetProperty("pool", out var stated)) throw new LiquidityBuildException("The builder facts have no pool.");
             var (first, last) = group.ValidityWindow();
             var builtAt = Str(facts, "firstValid") is null ? first : U64(facts, "firstValid");
-            var build = new LiquidityBuild(Str(facts, "kind") ?? builder, ParsePool(pool), sender, group,
-                Str(facts, "amountA"), Str(facts, "amountB"), Str(facts, "lpAmount"),
-                facts.TryGetProperty("lpOptIn", out var o) && o.ValueKind == JsonValueKind.True, first, last, builtAt);
-            // The pool the user chose comes from the pool query; the facts must agree with it on every asset the group moves.
-            if (build.Pool.AppId != listed.AppId || build.Pool.AssetA != listed.AssetA || build.Pool.AssetB != listed.AssetB || build.Pool.LpTokenId != listed.LpTokenId)
+            // The card shows the chain's pool facts; the builder's must name the same pool and assets.
+            var claimed = ParsePool(stated);
+            if (claimed.AppId != pool.AppId || claimed.AssetA != pool.AssetA || claimed.AssetB != pool.AssetB || claimed.LpTokenId != pool.LpTokenId)
                 throw new LiquidityBuildException("The builder facts name a different pool.");
+            var build = new LiquidityBuild(Str(facts, "kind") ?? builder, pool, sender, group,
+                Str(facts, "amountA"), Str(facts, "amountB"), Str(facts, "lpAmount"),
+                decoded.Any(t => t is AssetAcceptTransaction), first, last, builtAt);
             matchesRequest(build);
             // The signed bytes are the transactions, not the facts: verify the transactions themselves.
             try { verifyGroup(result.Transactions, decoded); }

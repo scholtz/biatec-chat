@@ -7,6 +7,7 @@ using Biatec.Chat.Api.Wallet.Read;
 using Biatec.Chat.Core.Canonical;
 using Biatec.Chat.Core.Data;
 using Biatec.Chat.Core.Previews;
+using Biatec.Chat.Tools.Algod;
 using Biatec.Chat.Tools.Builders;
 using Biatec.Chat.Tools.Mcp;
 using Biatec.Chat.Tools.X402;
@@ -62,6 +63,8 @@ public sealed class X402PayExecutor(IServiceScopeFactory scopes, IBiatecMcpClien
         var window = ExpiryWindow(prep.Group.Transactions.Min(x => x.FirstValid), lastValid);
         var expires = clock.GetUtcNow() + window;
 
+        // The step carries the name the confirm step, Biatec OIDC and Biatec MCP use. The canonical JSON keeps the chat name: settlement rebuilds the requirements from it.
+        var stepNetwork = McpNetworks.Algorand(network);
         var canonical = JsonCanonicalizer.Canonicalize(new JsonObject
         {
             ["capability"] = CapabilityName,
@@ -78,7 +81,7 @@ public sealed class X402PayExecutor(IServiceScopeFactory scopes, IBiatecMcpClien
         var snapshot = await previews.CreateAsync(new NewPreviewSpec(
             context.ConversationId, CapabilityName, canonical,
             [new NewStepSpec(ActionStepKind.Sign, prep.Group.GroupHash, expires, UnsignedGroup: new JsonArray(prep.Group.ToBase64().Select(b => (JsonNode?)JsonValue.Create(b)).ToArray()).ToJsonString(),
-                SenderAddress: t.Sender, Network: network, FirstValid: (long)prep.Group.Transactions.Min(x => x.FirstValid), LastValid: (long)lastValid)]), ct);
+                SenderAddress: t.Sender, Network: stepNetwork, FirstValid: (long)prep.Group.Transactions.Min(x => x.FirstValid), LastValid: (long)lastValid)]), ct);
 
         var intent = $"Pay {amount} USDC to {t.Receiver} for {prep.ResourceUrl}";
         var card = new Contracts.ActionPreview
@@ -86,7 +89,7 @@ public sealed class X402PayExecutor(IServiceScopeFactory scopes, IBiatecMcpClien
             PreviewId = snapshot.Preview.Id.ToString(),
             Capability = CapabilityName,
             Intent = intent,
-            Network = network,
+            Network = stepNetwork,
             GenesisId = prep.Group.Transactions[0].GenesisId ?? "",
             Status = Contracts.ActionPreviewStatus.AwaitingConfirmation,
             ExpiresAt = snapshot.Preview.ExpiresAt,
@@ -102,7 +105,7 @@ public sealed class X402PayExecutor(IServiceScopeFactory scopes, IBiatecMcpClien
                     From = t.Sender,
                     To = t.Receiver,
                     Assets = [new AssetAmount { AssetId = t.AssetId.ToString(CultureInfo.InvariantCulture), Symbol = "USDC", Amount = t.Amount.ToString(CultureInfo.InvariantCulture), Decimals = UsdcDecimals }],
-                    FeeAmount = prep.Group.Transactions.Sum(x => (decimal)x.Fee).ToString(CultureInfo.InvariantCulture),
+                    FeeAmount = GroupFees.Display(prep.Group.Transactions.Select(x => x.Fee)),
                     SimulationSummary = $"Decoded from the built transaction: {amount} USDC from {t.Sender} to {t.Receiver}.",
                 },
             ],

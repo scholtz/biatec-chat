@@ -1,6 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
+using Biatec.Chat.Api.Tenancy;
 using Biatec.Chat.Api.Vault;
+using Biatec.Chat.Core.Data;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
@@ -34,19 +37,24 @@ public sealed class KmsFactAttribute : FactAttribute
 
 public class VaultTests
 {
-    private sealed class CountingRefresher(TimeSpan delay) : ITokenRefresher
+    private sealed class CountingRefresher(TimeSpan delay, bool rotates = true) : ITokenRefresher
     {
         private int _calls;
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Calls => _calls;
+        /// <summary>Completes when a refresh has read the entry and is at the identity provider. The lock alone is taken earlier, before the entry is read.</summary>
+        public Task Started => _started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         public async Task<TokenRefreshResult> RefreshAsync(string sessionId, string refreshToken, CancellationToken ct)
         {
             var n = Interlocked.Increment(ref _calls);
+            _started.TrySetResult();
             await Task.Delay(delay, ct);
             return new TokenRefreshResult
             {
                 AccessToken = $"access-{n}",
                 AccessExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15),
-                RefreshToken = $"refresh-{n}-from-{refreshToken}",
+                RefreshToken = rotates ? $"refresh-{n}-from-{refreshToken}" : null,
+                Tenant = TenantSeed.BiatecChat(),
             };
         }
     }
@@ -61,8 +69,38 @@ public class VaultTests
         AbsoluteExpiresAt = abs,
     };
 
-    private static TokenVault NewVault(IConnectionMultiplexer mux, ITokenRefresher r, IKeyProvider? keys = null) =>
-        new(mux, keys ?? new DevKeyProvider(), r, Options.Create(new VaultOptions()), NullLogger<TokenVault>.Instance);
+    private static TokenVault NewVault(IConnectionMultiplexer mux, ITokenRefresher r, IKeyProvider? keys = null, IRefreshTokenRetirement? retirement = null,
+        TimeSpan? endWait = null, ILogger<TokenVault>? log = null) =>
+        new(mux, keys ?? new DevKeyProvider(), r, retirement ?? new RecordingRetirement(),
+            Options.Create(new VaultOptions { EndWaitTimeout = endWait ?? TimeSpan.FromSeconds(5) }), log ?? NullLogger<TokenVault>.Instance);
+
+    private sealed class RecordingRetirement : IRefreshTokenRetirement
+    {
+        public readonly List<string> Tokens = [];
+        public bool Fails;
+        public Task RetireAsync(Tenant tenant, string refreshToken)
+        {
+            Assert.Equal("biatec-chat", tenant.Id);
+            if (Fails) throw new InvalidOperationException("could not park " + refreshToken);
+            Tokens.Add(refreshToken);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CapturingLog : ILogger<TokenVault>
+    {
+        public readonly List<string> Lines = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel l, EventId id, TState state, Exception? ex, Func<TState, Exception?, string> f)
+        {
+            lock (Lines) Lines.Add(f(state, ex) + ex);
+        }
+    }
+
+    private const string Rotated = "refresh-1-from-SECRET-REFRESH-TOKEN";
+
+    private static TokenVaultEntry Expired() => Entry(DateTimeOffset.UtcNow.AddHours(8), accessExp: DateTimeOffset.UtcNow.AddSeconds(-5));
 
     [Fact]
     public async Task Vault_crypto_round_trips_and_binds_to_session()
@@ -183,10 +221,16 @@ public class VaultTests
     }
 
     [RedisFact]
-    public async Task Vault_refresh_failure_does_not_leak_tokens_and_fails_waiters_fast()
+    public Task Vault_refresh_failure_does_not_leak_tokens_and_fails_waiters_fast() => RefreshFailsAsync(new HttpRequestException("boom"));
+
+    /// <summary>An HTTP timeout is a cancellation nobody asked for: the refresh failed, so a confirm answers "sign-in unavailable".</summary>
+    [RedisFact]
+    public Task Vault_refresh_timeout_is_a_failed_refresh_not_a_cancellation() => RefreshFailsAsync(new TaskCanceledException("timed out"));
+
+    private static async Task RefreshFailsAsync(Exception failure)
     {
         using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
-        var vault = NewVault(mux, new ThrowingRefresher());
+        var vault = NewVault(mux, new ThrowingRefresher(failure));
         var sid = "t-" + Guid.NewGuid();
         await vault.PutAsync(sid, Entry(DateTimeOffset.UtcNow.AddHours(8), DateTimeOffset.UtcNow.AddSeconds(-1)));
         try
@@ -198,10 +242,10 @@ public class VaultTests
         finally { await vault.DeleteAsync(sid); await mux.GetDatabase().KeyDeleteAsync("biatec:vault:refreshfail:" + sid); }
     }
 
-    private sealed class ThrowingRefresher : ITokenRefresher
+    private sealed class ThrowingRefresher(Exception ex) : ITokenRefresher
     {
         public Task<TokenRefreshResult> RefreshAsync(string sessionId, string refreshToken, CancellationToken ct) =>
-            throw new HttpRequestException("boom");
+            throw ex;
     }
 
     [KmsFact]
@@ -224,7 +268,7 @@ public class VaultTests
         try
         {
             var refresh = vault.GetAccessTokenAsync(sid); // takes the lock and spends 500 ms in the refresher
-            await Task.Delay(100);
+            await refresher.Started;
             string? seenRefreshToken = null;
             var replaced = await vault.ReplaceAsync(sid, current =>
             {
@@ -257,5 +301,218 @@ public class VaultTests
             Assert.False(await mux.GetDatabase().KeyExistsAsync("biatec:vault:lock:" + sid));
         }
         finally { await vault.DeleteAsync(sid); }
+    }
+
+    // BCHAT-063: a session that ends while its tokens are refreshed.
+
+    [RedisFact]
+    public async Task Vault_entry_deleted_during_a_refresh_is_not_recreated_and_the_rotated_token_is_retired()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var retirement = new RecordingRetirement();
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(500));
+        var vault = NewVault(mux, refresher, retirement: retirement);
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        var refresh = vault.GetAccessTokenAsync(sid);
+        await refresher.Started;
+        await vault.DeleteAsync(sid);
+
+        await Assert.ThrowsAsync<VaultRefreshException>(() => refresh);
+
+        Assert.Null(await vault.GetAsync(sid));
+        Assert.Equal([Rotated], retirement.Tokens);
+        Assert.False(await mux.GetDatabase().KeyExistsAsync("biatec:vault:lock:" + sid));
+    }
+
+    [RedisFact]
+    public async Task Vault_end_waits_for_a_refresh_in_progress_and_retires_the_rotated_token()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var retirement = new RecordingRetirement();
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(400));
+        var vault = NewVault(mux, refresher, retirement: retirement);
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        var refresh = vault.GetAccessTokenAsync(sid);
+        await refresher.Started;
+
+        var retired = new List<string>();
+        var ended = await vault.EndAsync(sid, async e =>
+        {
+            Assert.NotNull(await vault.GetAsync(sid)); // retired first, deleted after: a crash here leaves the entry for the sweeper
+            retired.Add(e.RefreshToken);
+        });
+
+        Assert.Equal("access-1", await refresh);
+        Assert.Equal([Rotated], retired);
+        Assert.Equal(Rotated, ended!.RefreshToken);
+        Assert.Null(await vault.GetAsync(sid));
+        Assert.Empty(retirement.Tokens);
+        Assert.False(await mux.GetDatabase().KeyExistsAsync("biatec:vault:lock:" + sid));
+    }
+
+    [RedisFact]
+    public async Task Vault_end_does_not_wait_for_a_long_refresh_and_both_tokens_are_retired()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var retirement = new RecordingRetirement();
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(1500));
+        var vault = NewVault(mux, refresher, retirement: retirement, endWait: TimeSpan.FromMilliseconds(100));
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        var refresh = vault.GetAccessTokenAsync(sid);
+        await refresher.Started;
+
+        var retired = new List<string>();
+        await vault.EndAsync(sid, e => { retired.Add(e.RefreshToken); return Task.CompletedTask; });
+
+        Assert.False(refresh.IsCompleted);
+        Assert.Equal(["SECRET-REFRESH-TOKEN"], retired);
+        Assert.Null(await vault.GetAsync(sid));
+        await Assert.ThrowsAsync<VaultRefreshException>(() => refresh);
+        Assert.Null(await vault.GetAsync(sid));
+        Assert.Equal([Rotated], retirement.Tokens);
+    }
+
+    [RedisFact]
+    public async Task Vault_end_without_the_lock_stops_the_write_of_a_pod_of_the_previous_version()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var redis = mux.GetDatabase();
+        var vault = NewVault(mux, new CountingRefresher(TimeSpan.Zero), endWait: TimeSpan.FromMilliseconds(100));
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        await redis.StringSetAsync("biatec:vault:lock:" + sid, "old-pod", TimeSpan.FromSeconds(30));
+
+        await vault.EndAsync(sid, _ => Task.CompletedTask);
+
+        // The script as released before BCHAT-063: it checks only the lock.
+        const string previous = "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('set', KEYS[2], ARGV[2], 'PX', ARGV[3]) return 1 end return 0";
+        Assert.Equal(0, (int)await redis.ScriptEvaluateAsync(previous, ["biatec:vault:lock:" + sid, TokenVault.EntryKey(sid)], ["old-pod", "blob", 60000]));
+        Assert.Null(await vault.GetAsync(sid));
+    }
+
+    [RedisFact]
+    public async Task Vault_end_retires_an_entry_that_changed_between_read_and_delete()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var vault = NewVault(mux, new CountingRefresher(TimeSpan.Zero));
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        var retired = new List<string>();
+
+        await vault.EndAsync(sid, async e =>
+        {
+            retired.Add(e.RefreshToken);
+            if (retired.Count == 1)
+                await vault.PutAsync(sid, new TokenVaultEntry { AccessToken = "A", AccessExpiresAt = e.AccessExpiresAt, RefreshToken = "NEWER", AbsoluteExpiresAt = e.AbsoluteExpiresAt });
+        });
+
+        Assert.Equal(["SECRET-REFRESH-TOKEN", "NEWER"], retired);
+        Assert.Null(await vault.GetAsync(sid));
+    }
+
+    [RedisFact]
+    public async Task Vault_end_keeps_the_entry_when_retiring_fails_and_is_a_no_op_without_an_entry()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var vault = NewVault(mux, new CountingRefresher(TimeSpan.Zero));
+        var sid = "t-" + Guid.NewGuid();
+        Assert.Null(await vault.EndAsync(sid, _ => throw new InvalidOperationException("no entry: never called")));
+        await vault.PutAsync(sid, Expired());
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => vault.EndAsync(sid, _ => throw new InvalidOperationException("db down")));
+            Assert.Equal("SECRET-REFRESH-TOKEN", (await vault.GetAsync(sid))!.RefreshToken);
+            Assert.False(await mux.GetDatabase().KeyExistsAsync("biatec:vault:lock:" + sid));
+        }
+        finally { await vault.DeleteAsync(sid); }
+    }
+
+    [RedisFact]
+    public async Task Vault_refresh_whose_caller_goes_away_still_stores_the_rotated_token()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(300));
+        var vault = NewVault(mux, refresher);
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        try
+        {
+            using var cts = new CancellationTokenSource();
+            var refresh = vault.GetAccessTokenAsync(sid, cts.Token);
+            await refresher.Started;
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+
+            for (var i = 0; i < 100 && await mux.GetDatabase().KeyExistsAsync("biatec:vault:lock:" + sid); i++) await Task.Delay(50);
+            Assert.Equal(Rotated, (await vault.GetAsync(sid))!.RefreshToken);
+        }
+        finally { await vault.DeleteAsync(sid); }
+    }
+
+    [RedisFact]
+    public async Task Vault_refresh_without_rotation_leaves_nothing_to_retire_when_the_session_ended()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var retirement = new RecordingRetirement();
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(300), rotates: false);
+        var vault = NewVault(mux, refresher, retirement: retirement);
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        var refresh = vault.GetAccessTokenAsync(sid);
+        await refresher.Started;
+        await vault.DeleteAsync(sid);
+        await Assert.ThrowsAsync<VaultRefreshException>(() => refresh);
+        Assert.Null(await vault.GetAsync(sid));
+        Assert.Empty(retirement.Tokens);
+    }
+
+    [RedisFact]
+    public async Task Vault_logs_no_token_when_a_rotated_token_can_be_neither_stored_nor_parked()
+    {
+        using var mux = await ConnectionMultiplexer.ConnectAsync(RedisFactAttribute.Conn);
+        var log = new CapturingLog();
+        var refresher = new CountingRefresher(TimeSpan.FromMilliseconds(500));
+        var vault = NewVault(mux, refresher, retirement: new RecordingRetirement { Fails = true },
+            endWait: TimeSpan.FromMilliseconds(50), log: log);
+        var sid = "t-" + Guid.NewGuid();
+        await vault.PutAsync(sid, Expired());
+        var refresh = vault.GetAccessTokenAsync(sid);
+        await refresher.Started;
+        await vault.EndAsync(sid, _ => Task.CompletedTask);
+
+        var ex = await Assert.ThrowsAsync<VaultRefreshException>(() => refresh);
+
+        Assert.DoesNotContain("refresh-1", ex.ToString());
+        Assert.Contains(log.Lines, l => l.Contains("neither stored nor revoked nor parked"));
+        Assert.All(log.Lines, l => { Assert.DoesNotContain("SECRET", l); Assert.DoesNotContain("refresh-1", l); Assert.DoesNotContain(sid, l); });
+    }
+
+    private sealed class FailingKms(Exception error) : Amazon.KeyManagementService.AmazonKeyManagementServiceClient(
+        new Amazon.Runtime.AnonymousAWSCredentials(), Amazon.RegionEndpoint.EUCentral1)
+    {
+        public override Task<Amazon.KeyManagementService.Model.DecryptResponse> DecryptAsync(Amazon.KeyManagementService.Model.DecryptRequest request, CancellationToken ct = default) =>
+            Task.FromException<Amazon.KeyManagementService.Model.DecryptResponse>(error);
+    }
+
+    public static TheoryData<Exception, bool> KmsErrors => new()
+    {
+        { new Amazon.KeyManagementService.Model.InvalidCiphertextException("bad blob"), true },
+        { new Amazon.KeyManagementService.Model.IncorrectKeyException("other key"), true },
+        { new Amazon.KeyManagementService.AmazonKeyManagementServiceException("throttled") { ErrorCode = "ThrottlingException" }, false },
+        { new Amazon.KeyManagementService.AmazonKeyManagementServiceException("denied") { ErrorCode = "AccessDeniedException" }, false },
+        { new HttpRequestException("network"), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(KmsErrors), DisableDiscoveryEnumeration = true)]
+    public async Task Vault_kms_provider_reports_only_an_unopenable_key_as_unreadable(Exception error, bool unreadable)
+    {
+        using var client = new FailingKms(error);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => new KmsKeyProvider(client, "alias/test").UnwrapDataKeyAsync([1, 2, 3], default));
+        if (unreadable) Assert.Same(error, Assert.IsType<CryptographicException>(ex).InnerException);
+        else Assert.Same(error, ex);
     }
 }

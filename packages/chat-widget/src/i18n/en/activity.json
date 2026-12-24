@@ -34,6 +34,7 @@
       "confirmed": "Confirmed",
       "submitted": "Submitted to the network",
       "receipt": "Completed · receipt",
+      "partial": "Completed in part",
       "failed": "Action failed",
       "consentApproved": "Approved on phone",
       "consentDenied": "Rejected on phone",

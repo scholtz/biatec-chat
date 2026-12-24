@@ -1,8 +1,8 @@
 import { computed, reactive, ref, type Ref } from "vue";
-import type { AgentMode, SessionState } from "@biatec/chat-protocol";
+import type { AgentMode, AgentSettings, SessionState } from "@biatec/chat-protocol";
 import type { ToastMessage } from "../../ui/Toast.vue";
 import type { Activity } from "../activity/model";
-import { refusalCode, type AgentApi, type RefusalCode } from "./api";
+import { AgentApiError, refusalCode, type AgentApi, type AgentChange, type RefusalCode } from "./api";
 
 /** A change that gives Biatec AI more power: it always goes through the confirm step. */
 export type Raise = "prepare" | "resume";
@@ -10,6 +10,10 @@ export type DialogStep = "edit" | "confirm" | "revoke";
 
 interface ChatLike {
   session: Ref<SessionState | null>;
+  /** See useChat: true to go ahead, false when another user turned out to be signed in, null when that is not known. */
+  settled(): Promise<boolean | null>;
+  /** Reads the session again; null (and nothing changes) when there is no answer. */
+  rereadSession(): Promise<SessionState | null>;
   signOut(): Promise<boolean>;
   send(text: string): Promise<void>;
 }
@@ -73,24 +77,53 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
     dialog.ack = false;
   }
 
-  /** Sends the new state; on success the session (and so the status pill) shows what the server enforces. */
-  async function apply(nextMode: AgentMode, nextPaused: boolean): Promise<boolean> {
+  /**
+   * A backend from before T-270 (during a rollout, or rolled back) answers 400 to a change of one field. Pausing and lowering are the user's safety
+   * controls, so they are then sent with both fields, the other one as the backend has it now. Never for a change that allows more: with both
+   * fields it could also undo what another tab restricted.
+   */
+  async function send(change: AgentChange): Promise<AgentSettings> {
+    try {
+      return await api.setAgent(change);
+    } catch (e) {
+      if (!(e instanceof AgentApiError && e.status === 400 && change.paused !== false && change.mode !== "prepare")) throw e;
+      const user = chat.session.value?.userKey;
+      const now = await chat.rereadSession();
+      if (now?.tier !== "Authenticated" || now.userKey !== user) throw e;
+      return api.setAgent({ mode: now.agentMode ?? "analyze", paused: now.paused ?? true, ...change });
+    }
+  }
+
+  /** Sends the change; on success the session (and so the status pill) shows what the server enforces. */
+  async function apply(change: AgentChange): Promise<boolean> {
     if (saving.value || !signedIn.value) return false;
     const before = { mode: mode.value, paused: paused.value };
     saving.value = true;
     error.value = "";
     try {
-      const r = await api.setAgent(nextMode, nextPaused);
+      const mine = await chat.settled();
+      if (mine === false) {
+        close(); // the change was the previous user's
+        return false;
+      }
+      if (!mine || !signedIn.value) throw new Error("not signed in");
+      const r = await send(change);
       const s = chat.session.value;
       if (s) chat.session.value = { ...s, agentMode: r.agentMode, paused: r.paused };
-      if (r.agentMode !== before.mode)
+      // Only what was changed here is the user's entry; the answer may also bring what another tab changed.
+      if (change.mode && r.agentMode !== before.mode)
         activity.log({ kind: "permission", title: r.agentMode === "analyze" ? "modeLowered" : "modeRaised", by: "you" });
-      if (r.paused !== before.paused) activity.log({ kind: "permission", title: r.paused ? "paused" : "resumed", by: "you" });
+      if (change.paused !== undefined && r.paused !== before.paused) activity.log({ kind: "permission", title: r.paused ? "paused" : "resumed", by: "you" });
       if (!r.paused && refusal.value === "agent_paused") refusal.value = null;
       if (r.agentMode === "prepare" && refusal.value === "agent_analyze_only") refusal.value = null;
       return true;
-    } catch {
-      error.value = "agent.saveFailed";
+    } catch (e) {
+      // Changed elsewhere meanwhile: show what holds now, and let the user decide again from there.
+      if (e instanceof AgentApiError && e.code === "agent_changed" && (await chat.rereadSession())) {
+        back();
+        dialog.draft = mode.value;
+        error.value = "agent.changed";
+      } else error.value = "agent.saveFailed";
       return false;
     } finally {
       saving.value = false;
@@ -98,13 +131,13 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
   }
 
   /** Lowering is instant: no confirm step. */
-  const lower = () => apply("analyze", paused.value);
-  const pause = () => apply(mode.value, true);
+  const lower = () => apply({ mode: "analyze" });
+  const pause = () => apply({ paused: true });
 
   /** Applies the raise the user confirmed in the confirm step. */
   async function confirmRaise(): Promise<boolean> {
     if (!dialog.ack || !dialog.raise) return false;
-    const ok = dialog.raise === "resume" ? await apply(mode.value, false) : await apply("prepare", paused.value);
+    const ok = dialog.raise === "resume" ? await apply({ paused: false }) : await apply({ mode: "prepare" });
     if (ok) {
       toast(dialog.raise === "resume" ? "agent.toastResumed" : "agent.toastRaised");
       close();
@@ -121,9 +154,10 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
       const open = activity.openPreviews.value;
       const results = await Promise.all(open.map((p) => api.cancelPreview(p.previewId, p.groupHash)));
       open.forEach((p, i) => results[i] && activity.markCancelled(p.previewId));
-      activity.log({ kind: "permission", title: "revoked", by: "you" });
       close();
       const ok = await chat.signOut();
+      // Only when it is so; the sign-out has cleared the Activity of the conversation before.
+      if (ok) activity.log({ kind: "permission", title: "revoked", by: "you" });
       toast(ok ? "agent.toastRevoked" : "agent.toastRevokeFailed", ok ? "neutral" : "danger");
       if (ok) refusal.value = null;
       return ok;

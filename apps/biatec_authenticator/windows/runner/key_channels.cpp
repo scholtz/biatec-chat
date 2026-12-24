@@ -447,8 +447,9 @@ void KeyChannels::RunAsync(Result result, std::function<EncodableValue()> work) 
       }
     }
   }).detach();
-  } catch (const std::exception&) {
-    // No thread could be made: the call is answered now, never left open.
+  } catch (...) {
+    // No thread could be made: the call is answered now, never left open. Not `const std::exception&`: with _HAS_EXCEPTIONS=0 that is not the class the C++
+    // runtime throws, and the app would end.
     Result failed = std::move(pending_[id]);
     pending_.erase(id);
     failed->Error("keystore_error", "The key store could not do that.");

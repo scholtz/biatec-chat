@@ -1,7 +1,11 @@
+import { noBidi } from "../../transport/guards";
+
 /** Inline Markdown: plain text, `code`, **strong**, *em* and links (http(s) only). */
 export type Inline =
   | { kind: "text"; text: string }
   | { kind: "code"; text: string }
+  /** The real host of the link before it, "(host)": ours, not the reply's, and shown in its own direction. */
+  | { kind: "host"; text: string }
   | { kind: "strong"; children: Inline[] }
   | { kind: "em"; children: Inline[] }
   | { kind: "link"; href: string; children: Inline[] };
@@ -34,7 +38,7 @@ type DraftList = { kind: "ul" | "ol"; start: number; indent: number; items: { li
  */
 export function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const lines = noBidi(text).replace(/\r\n?/g, "\n").split("\n");
   let para: string[] = [];
   let quote: string[] = [];
   let list: DraftList | null = null;
@@ -155,7 +159,8 @@ const WORD = /\w/;
  * Emphasis markers (* and _, single, double or triple) never open inside a word, so 2*3*4, snake_case and __init__
  * stay as written.
  */
-export function parseInline(text: string): Inline[] {
+export function parseInline(raw: string): Inline[] {
+  const text = noBidi(raw);
   const out: Inline[] = [];
   let plain = "";
   const push = (...nodes: Inline[]) => {
@@ -197,10 +202,14 @@ export function parseInline(text: string): Inline[] {
         const href = safeHttpUrl(m[2]);
         if (!href) push(...label); // a link to anything but http(s) keeps only its label, as text
         else {
-          // The destination host is always visible, so a label can't pass off one site as another.
+          // The destination host is always visible, so a label can't pass off one site as another. It is left out only when the label is
+          // that host and nothing else: a longer label may contain it and still name another site first.
           const host = new URL(href).host;
           push({ kind: "link", href, children: label });
-          if (!inlineText(label).toLowerCase().includes(host.toLowerCase())) plain += ` (${host})`;
+          if (inlineText(label).toLowerCase().replace(/^https?:\/\/|\/$/g, "") !== host) {
+            plain = " ";
+            push({ kind: "host", text: `(${host})` });
+          }
         }
         i += m[0].length;
         continue;
@@ -225,7 +234,7 @@ function findClose(text: string, from: number, c: string, n: number): number {
 }
 
 function inlineText(nodes: Inline[]): string {
-  return nodes.map((n) => (n.kind === "text" || n.kind === "code" ? n.text : inlineText(n.children))).join("");
+  return nodes.map((n) => ("text" in n ? n.text : inlineText(n.children))).join("");
 }
 
 /** Only absolute http(s) URLs are ever offered as a link. */

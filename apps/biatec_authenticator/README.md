@@ -41,7 +41,7 @@ needs `OIDC_BASE_URL` (https only; there is no mock default).
 
 The `windows/` folder is checked in. Build it with `flutter build windows` (needs Visual Studio with the "Desktop
 development with C++" workload and Windows Developer Mode for plugin symlinks). `windows/CMakeLists.txt` defines
-`_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS` because `local_auth_windows` fails on MSVC 14.51+ without it.
+`_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS` because C++/WinRT (the Windows Hello code, and plugins) fails on MSVC 14.51+ without it.
 
 A Windows build without `OIDC_BASE_URL` (a bare `flutter build windows`) defaults to `https://stage.oidc.biatec.io`;
 `./build-windows.ps1` passes the same URL explicitly via `--dart-define-from-file=config/local.json`. Put `nuget.exe` on `PATH` to silence the
@@ -61,6 +61,8 @@ What the committed project files enforce, each with a test in `test/platform_har
 | Privacy | cleartext off (pinned network config: T-229) | `PrivacyInfo.xcprivacy`: no tracking; push token declared |
 
 CI builds the release APK with `--obfuscate --split-debug-info=build/symbols`, signed with a throwaway key that exists only for that job, runs the hardening test against the merged release manifest, and keeps the symbols of that build for 7 days as the `authenticator-debug-symbols` artifact. The repository and its artifacts are public, so the artifact is `symbols.tar.gz.gpg`, encrypted (OpenPGP, AES-256) with the `AUTHENTICATOR_SYMBOLS_PASSPHRASE` repository secret (decrypt with `gpg -d symbols.tar.gz.gpg | tar -xz`). Without that secret (a fork, or before it is set) no symbols are published. Those symbols fit only that CI build: a shipped release is built with its own `--obfuscate --split-debug-info=<dir>`, and that directory must be archived privately with the release to read its crash traces.
+
+On Windows the window is left out of screenshots, recordings and shared screens (`SetWindowDisplayAffinity`, `windows/runner/capture_guard.cpp`; before Windows 10 version 2004 it is a black window there). All screens are covered, as on a phone, and menus and dialogs of the app with them; the Windows Hello prompt, the file picker and the share dialog are windows of Windows and are not. The workflow `authenticator-windows.yml` builds the app and runs the native tests of `windows/test` when the Windows files or the pubspec change.
 
 To check by hand on a device: open the app and try a screenshot (it must fail or show a black image), look at the recents list (blank), `adb backup -f x.ab io.biatec.authenticator` (must produce an empty archive), and `adb shell run-as io.biatec.authenticator ls` (must be refused on a release build).
 
@@ -359,8 +361,9 @@ Nothing in this checklist has been ticked: the unit tests above use fakes and a 
 
     flutter analyze && flutter test
 
-CI runs both (`ci.yml`, job `authenticator`) on every pull request. The `mock_oidc*_contract_test.dart` files (enrollment, approvals, push,
-settings) are skipped there, because CI starts no mock.
+CI runs both (`ci.yml`, job `authenticator`) on every pull request. The contract tests against the mock (`mock_oidc*_contract_test.dart` and
+`test/security/device_proof_test.dart`) are skipped in that job and run in the job `authenticator-contract`; the same run by hand, from the repository root:
+`MOCK_OIDC_URL=http://127.0.0.1:8089 node infra/ci/authenticator_contract.mjs` ([docs/cicd.md](../../docs/cicd.md#authenticator-contract-tests)).
 
 ## Devices, trusted clients and security settings (T-084)
 
@@ -374,7 +377,7 @@ settings) are skipped there, because CI starts no mock.
   for the mock URL and off otherwise; override with `--dart-define=CONSENT_SETTINGS_API=true`. When off, the screens say "Not available yet".
 - Tests: `flutter test test/settings` (scripted OIDC); `test/settings/mock_oidc_settings_contract_test.dart` runs against a started mock
   (`MOCK_OIDC_URL`, fresh mock). The mock's side is tested by `pnpm --filter mock-oidc test`.
-- `flutter analyze` and `flutter test` run in CI (see "Checks"); the contract test needs a started mock and is skipped there.
+- `flutter analyze` and `flutter test` run in CI (see "Checks"); the contract test runs there against a mock in the job `authenticator-contract`.
 
 ## Navigation structure (T-219)
 

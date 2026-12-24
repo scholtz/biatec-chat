@@ -123,6 +123,7 @@ public sealed class AdminOperatorIdentityTests : IAsyncLifetime
                 ["Kms:KeyId"] = "alias/test",
                 ["Evidence:AllowEphemeralKeys"] = "true",
                 ["Onboarding:OperatorKey"] = legacyKey,
+                ["Admin:Hosts:0"] = "chat.biatec.io",
                 ["Kb:Path"] = _seed.FullName,
                 ["Kb:RefreshSeconds"] = "0",
             }.Concat(operators).ToDictionary()));

@@ -14,6 +14,8 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: biatec-chat-redis, app.kubernetes.io/part-of: biatec-chat}
     spec:
+      # Neither the server nor its probes call the Kubernetes API, and the default service account's token would be mounted otherwise (BCHAT-021).
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 999

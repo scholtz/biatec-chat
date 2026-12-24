@@ -103,7 +103,7 @@ The consent side (CIBA, receipts, device enrollment) exists only at the mock Bia
 | Model calls go from the backend to Bedrock only, in `eu-central-1`, Claude 4.5 models, `maxTokens` always set, prompt caching on the static system prompt, jittered backoff on throttling | `Model/BedrockModelClient.cs`, `Config/Options.cs` (region and model id are validated) | built |
 | Tier and scope gates are enforced server-side, whatever the model says | `Core/Capabilities/ToolGate.cs`, called by `Orchestration/ConversationOrchestrator.cs`; agent mode (analyze or prepare, plus pause) in `Agent/` | built |
 | Signing goes from the backend straight to Biatec OIDC `POST /wallet/{network}/{address}/sign`; MCP `signTransaction` is never called | `Chat/Confirm/ConfirmService.cs`, `Tools/Signing/WalletSigningClient.cs`; `ValuationBasis` and sign scopes live in the capability registry | built |
-| The backend never hand-assembles transaction groups | builders are Biatec MCP and the sidecar (CLAMM, algo-safe, x402); `Tools/Algod/AlgorandGroup.cs` only assigns a missing group id; built groups are checked before a preview (for example `Tools/Dex/Swap/SwapGroupVerifier.cs`) | built |
+| The backend never hand-assembles transaction groups | builders are Biatec MCP and the sidecar (CLAMM, algo-safe, x402); `Tools/Algod/AlgorandGroup.cs` only assigns a missing group id; built groups are checked before a preview (for example `Tools/Dex/Liquidity/LiquidityGroupVerifier.cs`), for the requested network, and against pools confirmed by the backend's own algod | built |
 | Tokens are encrypted in the vault, never logged or recorded | `Vault/` | built |
 
 ## Request lifecycle: sign-in and elevation
@@ -136,7 +136,9 @@ sequenceDiagram
 After sign-in the widget streams turns from `POST /chat/messages` (SSE; a visitor whose cookie does not come back uses
 `POST /public/chat` with continuation tokens). A tool call that moves funds produces a preview; the user confirms it with
 `POST /chat/previews/{previewId}/confirm`, the backend signs at Biatec OIDC and submits, and a consent challenge is followed
-through `POST /chat/previews/{previewId}/consent` and `.../consent/stream`. The full flow is in
+through `POST /chat/previews/{previewId}/consent` and `.../consent/stream`. When an answer is lost the
+widget says that the outcome is not known; for that, and for a transaction that is submitted but not confirmed, it asks
+`POST /chat/previews/{previewId}/reconcile`. The full flow is in
 [the spec](../PRODUCT-DESCRIPTION.md#security-model-authorization-without-tokens-in-the-browser); the wire contract is
 [packages/chat-protocol/openapi.json](../packages/chat-protocol/openapi.json).
 
@@ -144,7 +146,7 @@ through `POST /chat/previews/{previewId}/consent` and `.../consent/stream`. The 
 
 | Module | Path | What it does | Status |
 | --- | --- | --- | --- |
-| Config and health | `Config/`, `Health/` | Validated options (region must be `eu-central-1`, model ids must be `eu.anthropic.claude-*-4-*`); `GET /health` is 200 when Redis and PostgreSQL answer, else 503, body is the status only | built |
+| Config and health | `Config/`, `Health/` | Validated options (region must be `eu-central-1`, model ids must be `eu.anthropic.claude-*-4-*`); `GET /health` is 200 when Redis and PostgreSQL answer, else 503, body is the status only (`Degraded`, still 200: the evidence key does not match its published public key) | built |
 | Data model | `Core/Data/`, `Migrations/` | EF Core entities and migrations on PostgreSQL | built |
 | Canonical JSON and hashing | `Core/Canonical/` | RFC 8785 canonicalizer and SHA-256 helpers, tested against the consent-protocol vectors | built |
 | Tenancy, CORS, CSRF | `Tenancy/`, `Security/` | Host-header tenant; exact-origin credentialed CORS (never a wildcard); state-changing requests need the custom header, an allow-listed `Origin` and a registered client key; `/public/*` and `/onboarding/*` are cookie-less | built |
@@ -156,9 +158,9 @@ through `POST /chat/previews/{previewId}/consent` and `.../consent/stream`. The 
 | Capability registry and gate | `Core/Capabilities/` | One registry for every capability (tier, scopes, moves-funds, valuation basis, JSON input schema, feature flag); tool lists per tier; rejection policy events; scope check before signing | built |
 | Bedrock client and guardrails | `Model/`, `Model/Guardrails/` | Converse streaming, system prompt caching, history cache point, equal-jitter backoff on throttling; Bedrock Guardrails on the model stream and on untrusted tool results (`Bedrock:Guardrail`, off by default, on in `k8s/base`) | built; `dotnet run -- bedrock-smoke` is a manual check |
 | Conversation orchestrator and chat endpoints | `Orchestration/`, `Chat/`, `Public/` | Tool loop through the gate, SSE on `POST /chat/messages`, anonymous `POST /public/chat` with continuation tokens and `POST /session/adopt`, `requestSignIn` and `kb.search` (`Kb:Path` pages plus admin uploads), the tenant's `defaultModel` and suggestions | built |
-| Agent mode | `Agent/` | `PUT /session/agent`: mode `analyze` or `prepare` and a `paused` flag, enforced server-side on every fund-moving path | built |
+| Agent mode | `Agent/` | `PUT /session/agent`: mode `analyze` or `prepare` and a `paused` flag (either one may be left out and then stays as stored), enforced server-side on every fund-moving path | built |
 | Wallet capabilities | `Wallet/`, `Tools/Wallet/` | `wallet.listAddresses` and `wallet.balance` (Algorand and Bitcoin) with the holdings card; `wallet.transfer` on Algorand with opt-in steps; Bitcoin transfers (PSBT intent hash, Esplora watcher, `Bitcoin:Esplora`) are built but off by default (`Wallet:BitcoinTransfers`, BCHAT-037) until a PSBT signing path exists | built (Bitcoin transfers off) |
-| DEX capabilities | `Dex/`, `Tools/Dex/`, `Market/` | `dex.swap` (Biatec MCP router first, else a sidecar pool swap), `dex.addLiquidity`, `dex.removeLiquidity`; `market.snapshot` card from public Biatec DEX data | built |
+| DEX capabilities | `Dex/`, `Tools/Dex/`, `Market/` | `dex.swap` (Biatec MCP router first, else a sidecar pool swap; the executor is not registered as a tool), `dex.addLiquidity`, `dex.removeLiquidity`; `market.snapshot` card from public Biatec DEX data | built |
 | Safe capabilities | `Safe/`, `Tools/Safe/` | `safe.create`, `safe.list`, `safe.propose`, `safe.approve`, `safe.execute` through the sidecar's algo-safe builders, and the safe card | built |
 | Limits | `Limits/`, `Tools/Limits/` | `limits.view`; `limits.update` lowering-only, behind the tenant's `limitsUpdateEnabled` and the `manage-limits` scope | built |
 | x402 | `X402/`, `Tools/X402/` | `x402.pay` behind `X402:Enabled` and the tenant flag ([x402-pay.md](x402-pay.md)) | built, off by default; not verified end to end on testnet |
@@ -167,10 +169,10 @@ through `POST /chat/previews/{previewId}/consent` and `.../consent/stream`. The 
 | Consent orchestrator | `Consent/` | Follows a step-up challenge (CIBA) to the receipt, streams its status, records the outcome; `GET .../consent/prediction` | built; real Biatec OIDC has no consent endpoints yet, so it runs against the mock |
 | MCP client | `Tools/Mcp/` | Lazy tool discovery with the user's bearer, cache keyed by tenant and scope set, bearer from the vault | built |
 | Action previews | `Core/Previews/`, `Tools/Algod/` | Previews and steps bound to a group hash, expiry from `lastValid`, 600 s Confirm gate, rebuild as a linked preview, multi-step sequencing, algod simulate client | built (library) |
-| Evidence log | `Core/Evidence/`, `Evidence/Jwks/`, `Evidence/Keys/`, `Evidence/Recording/`, `Evidence/Export/` | Salted payload hash, hash-chained entries, ES256 signatures with shared rotating keys (`Evidence:KeyStore`), JWKS at `/.well-known/evidence-jwks.json`; recorded across chat, previews, signing and consent; signed export bundle at `GET /session/evidence`, checked offline by `packages/evidence-verifier` | built |
+| Evidence log | `Core/Evidence/`, `Evidence/Jwks/`, `Evidence/Keys/`, `Evidence/Recording/`, `Evidence/Export/` | Salted payload hash, hash-chained entries, ES256 signatures with shared rotating keys (`Evidence:KeyStore`), each compared with its stored public key before it signs, JWKS at `/.well-known/evidence-jwks.json`; recorded across chat, previews, signing and consent; signed export bundle at `GET /session/evidence`, checked offline by `packages/evidence-verifier` | built |
 | Evidence anchoring | `Evidence/Anchoring/` | Every 10 minutes a Merkle root of conversation heads in an Algorand note; durable attempts; one replica per tick (advisory lock); verifier | built, off by default (`Evidence:Anchoring:Enabled`), on in `k8s/base` (testnet); a conversation's first entry carries `anchorRef`; `resume` and `end` entries and inclusion proofs in the bundle are not wired ([README](../backend/Biatec.Chat.Api/Evidence/Anchoring/README.md)); no recorded testnet run |
 | Retention and erasure | `Retention/` | Hourly job: payloads go after 5 years, anonymous conversations after 30, records after 7 years (`Retention`); `GET /session/conversations`, `GET /session/conversations/{id}/evidence` and `POST /session/erase` for the user's own data | built |
-| Administrator dashboard | `Admin/Dashboard/`, `apps/admin` | Admins from the `ADMINS` secret sign in through Biatec OIDC (purpose `admin` on `/auth/callback`, no token kept); Redis admin sessions, statistics, user list, read-only impersonation recorded in the admin evidence chain, Vue app served at `/admin/` ([admin-dashboard.md](admin-dashboard.md)) | built |
+| Administrator dashboard | `Admin/Dashboard/`, `apps/admin` | Admins from the `ADMINS` secret sign in through Biatec OIDC (purpose `admin` on `/auth/callback`, no token kept); Redis admin sessions, statistics, user list, read-only impersonation recorded in the admin evidence chain, Vue app served at `/admin/`, like the operator API only on `Admin:Hosts` ([admin-dashboard.md](admin-dashboard.md)) | built |
 | Admin API | `Admin/` | Operator-authenticated tenant list and policy (`PATCH .../{tenantId}/policy`), knowledge-base pages (upload, delete, reload), named operator keys (`Admin:Operators`), admin changes and tenant approvals in a signed admin evidence chain ([admin-api.md](admin-api.md)) | built |
 | Tenant onboarding | `Onboarding/` | DNS TXT challenge, host and origin proof, operator approval fallback | built |
 | Builder sidecar client | `Tools/Builders/` | Calls the Node sidecar with a shared secret header (`Builders`) | built |

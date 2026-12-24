@@ -386,6 +386,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReconcileRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK"
@@ -1666,6 +1682,17 @@
           }
         }
       },
+      "ReconcileRequest": {
+        "type": "object",
+        "properties": {
+          "groupHash": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SafeCard": {
         "required": [
           "source",
@@ -1905,6 +1932,12 @@
             "$ref": "#/components/schemas/SessionTier"
           },
           "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userKey": {
             "type": [
               "null",
               "string"

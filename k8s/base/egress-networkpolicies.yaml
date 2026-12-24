@@ -1,0 +1,74 @@
+# What each pod may connect to (BCHAT-016); everything else is refused by a network plugin that implements NetworkPolicy. A policy knows
+# addresses and ports, never host names, so "port 443" below means every host on 443: k8s/README.md, "Network policies", has the list of
+# peers, what stays open, and how to see and undo a wrong policy. k8s/check_overlays.py (CI) fails when an address in the configuration
+# needs a connection that these policies refuse; networkpolicy-test/run.sh tries them in a kind cluster.
+# Separate from the ingress policies, so that each can be removed alone. A policy acts on running pods at once.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: biatec-chat-backend-egress
+  labels: {app.kubernetes.io/name: biatec-chat-backend, app.kubernetes.io/part-of: biatec-chat, biatec.io/network-policy: egress}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: biatec-chat-backend}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: biatec-chat-postgres}
+      ports:
+        - {protocol: TCP, port: 5432}
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: biatec-chat-redis}
+      ports:
+        - {protocol: TCP, port: 6379}
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: biatec-chat-builders}
+      ports:
+        - {protocol: TCP, port: 3100}
+    # DNS, and HTTPS to Biatec OIDC and MCP, algod, the indexer, the DEX market data and AWS. No `to` on purpose: OIDC and MCP can be served
+    # by this same cluster, so their address can end at a pod or a node here, which a rule for public addresses only would cut off.
+    - ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+        - {protocol: TCP, port: 443}
+---
+# The sidecar needs algod only, which is a public service: no private address, so not the backend's pods, no node with a private address, not cloud metadata.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: biatec-chat-builders-egress
+  labels: {app.kubernetes.io/name: biatec-chat-builders, app.kubernetes.io/part-of: biatec-chat, biatec.io/network-policy: egress}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: biatec-chat-builders}
+  policyTypes: [Egress]
+  egress:
+    # No `to`: where the cluster's DNS answers (a pod, a node-local cache on a link-local address) differs between clusters.
+    - ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+        - ipBlock:
+            cidr: ::/0
+            except: ["fc00::/7", "fe80::/10"]
+      ports:
+        - {protocol: TCP, port: 443}
+---
+# The databases and the static demo site open no connection at all (answers to connections made to them are not affected).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: biatec-chat-no-egress
+  labels: {app.kubernetes.io/name: biatec-chat-no-egress, app.kubernetes.io/part-of: biatec-chat, biatec.io/network-policy: egress}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [biatec-chat-postgres, biatec-chat-redis, biatec-chat-demo]}
+  policyTypes: [Egress]
+  egress: []

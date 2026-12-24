@@ -4,7 +4,8 @@ Implements the "Logout" paragraph of `PRODUCT-DESCRIPTION.md`. Code: `backend/Bi
 
 ## What happens when a session ends
 
-Logout (`GET /auth/logout`), the idle sweep and the absolute-lifetime sweep all run the same order:
+Logout (`GET /auth/logout`), the idle sweep, the absolute-lifetime sweep and a new sign-in from a signed-in session (for the session it
+replaces) all run the same order, through `ITokenVault.EndAsync`:
 
 1. Read the refresh token (and, for logout, the ID token) from the vault into memory.
 2. Revoke the refresh token at Biatec OIDC (RFC 7009, `Oidc:Revocation:Url`). If that is not possible, park the token
@@ -14,8 +15,36 @@ Logout (`GET /auth/logout`), the idle sweep and the absolute-lifetime sweep all 
 4. Logout only: clear the `__Host-biatec_session` cookie and redirect to `/connect/endsession` with `id_token_hint`.
 
 The sweeper runs every minute (`Sweeper:Interval`). It skips the idle timeout for a session with an open `ConsentRequest`
-(status `Pending`, not yet expired); the absolute lifetime always applies. If the vault cannot be read, the session is left
-for the next run so a token is never dropped unrevoked because Redis was briefly down.
+(status `Pending`, not yet expired); the absolute lifetime always applies. If the vault cannot be read, or the token can be neither
+revoked nor parked, the session is left for the next run so a token is never dropped unrevoked because Redis or the database was
+briefly down. Logout does not wait for that: when the token can be neither revoked nor parked, the entry is destroyed, the failure is
+logged and the token ages out. A new sign-in in that situation fails and leaves the old session as it was.
+
+A logout that has started is finished even when the browser aborts the request. When the database or the vault cannot be reached, the
+browser still loses its cookie (204, no redirect), and the session and its vault entry stay for the sweeper. This also holds when the
+tenant itself cannot be read any more (its row is cached for 10 seconds only).
+
+In such an outage only the browser is signed out. The session and its tokens on the server end when the sweeper finds the session due:
+after 15 minutes without activity (later while an action is in flight), and in any case at its absolute lifetime of 8 hours. A cookie that was copied before
+works until then once the database is back, and using it restarts the 15 minutes.
+
+A refresh token that an administrator's sign-in brings along is revoked or parked right after the code exchange; it is never stored in a vault entry.
+
+## A session that ends during a token refresh
+
+A refresh can be in flight on any replica when a session ends, and it may already have rotated the refresh token (BCHAT-063).
+
+- Ending a session waits up to `Vault:EndWaitTimeout` (5 seconds) for the refresh lock, so the rotated token is normally stored first
+  and is the one revoked or parked. A longer refresh does not block it: the session ends without the lock.
+- The refresh token is revoked or parked first and the entry then deleted only if it is still the entry that was read; if it changed, the newer token is
+  revoked or parked too. A crash in between leaves the entry for the sweeper (at worst the token is parked twice, which is harmless).
+- A refresh or an elevation stores its tokens only if the entry still exists and it still holds the lock, so it never re-creates the
+  entry of an ended session. Refresh tokens that were issued but not stored are revoked or parked by the replica that got them. The same
+  holds for a sign-in or an elevation that is refused or fails after its code was exchanged.
+- A refresh, once started, is finished even when the request that needed it is gone.
+
+What remains: a process that dies after Biatec OIDC issued a token and before it is stored or parked loses that token without a record;
+it then ages out at Biatec OIDC.
 
 ## Known limitation until Biatec OIDC ships revocation
 

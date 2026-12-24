@@ -35,6 +35,10 @@ public sealed record BiatecDexApps(ulong ConfigAppId, ulong IdentityAppId, ulong
 {
     /// <summary>addLiquidity(uint64,uint64,txn,txn,uint64,uint64,uint64)uint64 of the Biatec CLAMM pool.</summary>
     public static readonly byte[] AddLiquidity = Convert.FromHexString("0440fa8f");
+    /// <summary>removeLiquidity(uint64,uint64,axfer,uint64,uint64,uint64)uint256 of the Biatec CLAMM pool.</summary>
+    public static readonly byte[] RemoveLiquidity = Convert.FromHexString("549a90a4");
+    /// <summary>swap(uint64,uint64,uint64,txn,uint64,uint64,uint64)uint256 of the Biatec CLAMM pool.</summary>
+    public static readonly byte[] Swap = Convert.FromHexString("2013349e");
     /// <summary>noop(uint64)void of the Biatec pool provider (the call clammAddLiquidityTxs puts before the deposit).</summary>
     public static readonly byte[] ProviderNoop = Convert.FromHexString("1b8ca919");
 
@@ -44,6 +48,35 @@ public sealed record BiatecDexApps(ulong ConfigAppId, ulong IdentityAppId, ulong
         "testnet" => new BiatecDexApps(741107917, 741107914, 741107916),
         _ => null,
     };
+
+    /// <summary>
+    /// Whether <paramref name="args"/> are those of a pool's <paramref name="method"/> (add or remove liquidity) with this network's
+    /// config and identity apps and the pool's own assets. Transaction arguments are not app args: both methods take
+    /// (config, identity, assetA, assetB, assetLp) here.
+    /// </summary>
+    public bool IsLiquidityCall(IReadOnlyList<byte[]> args, byte[] method, ulong assetA, ulong assetB, ulong lpTokenId) =>
+        IsCall(args, method, ConfigAppId, IdentityAppId, assetA, assetB, lpTokenId);
+
+    /// <summary>
+    /// Whether <paramref name="args"/> are those of a pool's <c>swap</c> with this network's apps, the pool's own assets and exactly
+    /// <paramref name="minimum"/> as the least the pool may pay out. Which of the two assets is sold follows from the transfer before the call.
+    /// </summary>
+    public bool IsSwapCall(IReadOnlyList<byte[]> args, ulong assetA, ulong assetB, ulong minimum) =>
+        IsCall(args, Swap, ConfigAppId, IdentityAppId, PoolProviderAppId, assetA, assetB, minimum);
+
+    private static bool IsCall(IReadOnlyList<byte[]> args, byte[] method, params ulong[] expected) =>
+        args.Count == expected.Length + 1 && args[0].AsSpan().SequenceEqual(method)
+            && args.Skip(1).Zip(expected).All(x => x.First.Length == 8 && System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(x.First) == x.Second);
+
+    /// <summary>Whether <paramref name="call"/> refers to nothing but this network's Biatec apps, the pool, <paramref name="assets"/> and the user.</summary>
+    public bool RefersOnlyTo(ApplicationNoopTransaction call, string user, ulong poolAppId, params ulong[] assets) =>
+        (call.ForeignApps ?? []).All(x => x == ConfigAppId || x == IdentityAppId || x == PoolProviderAppId || x == poolAppId)
+        && (call.ForeignAssets ?? []).All(assets.Contains)
+        && (call.Accounts ?? []).All(x => x.EncodeAsString() == user);
+
+    /// <summary>Whether <paramref name="args"/> are those of the pool provider's <c>noop(uint64)</c>.</summary>
+    public static bool IsProviderNoop(IReadOnlyList<byte[]> args) =>
+        args.Count == 2 && args[0].AsSpan().SequenceEqual(ProviderNoop) && args[1].Length == 8;
 }
 
 /// <summary>The Biatec DEX add-liquidity payload a safe proposal must hold, from the pool's own registration.</summary>
@@ -217,6 +250,7 @@ public sealed class SafeProposalBuilder(IBuildersClient builders) : ISafeProposa
             throw new SafeBuildException("The built call is from a different sender.");
         if (tx.RekeyTo is { } r && r.Bytes.Any(b => b != 0))
             throw new SafeBuildException("The built call rekeys the sender.");
+        if (!AlgorandGenesis.Matches(tx, network)) throw new SafeBuildException("The built call belongs to a different network.");
         if (tx.Fee > maxFee) throw new SafeBuildException("The built call pays an unexpectedly high fee.");
         return (result, tx, preview);
     }
@@ -264,16 +298,13 @@ public sealed class SafeProposalBuilder(IBuildersClient builders) : ISafeProposa
                     var args = x.AppArgs ?? [];
                     if (x.AppId == e.PoolAppId)
                     {
-                        // addLiquidity(config, identity, txn, txn, assetA, assetB, assetLp): transaction arguments are not app args.
-                        if (args.Count != 6 || !args[0].AsSpan().SequenceEqual(BiatecDexApps.AddLiquidity)
-                            || U64Arg(args[1]) != apps.ConfigAppId || U64Arg(args[2]) != apps.IdentityAppId
-                            || U64Arg(args[3]) != e.AssetA || U64Arg(args[4]) != e.AssetB || U64Arg(args[5]) != e.LpTokenId)
+                        if (!apps.IsLiquidityCall(args, BiatecDexApps.AddLiquidity, e.AssetA, e.AssetB, e.LpTokenId))
                             throw new SafeBuildException("The pool call is not an addLiquidity call for the requested pool and assets.");
                         poolCalls++;
                     }
                     else if (x.AppId == apps.PoolProviderAppId)
                     {
-                        if (args.Count != 2 || !args[0].AsSpan().SequenceEqual(BiatecDexApps.ProviderNoop) || args[1].Length != 8)
+                        if (!BiatecDexApps.IsProviderNoop(args))
                             throw new SafeBuildException("The pool-provider call is not the provider's noop.");
                         providerCalls++;
                     }
@@ -289,9 +320,6 @@ public sealed class SafeProposalBuilder(IBuildersClient builders) : ISafeProposa
         if (optIn && !(entries[0].TxType == SafeTxType.AssetTransfer && entries[0].AssetId == e.LpTokenId))
             throw new SafeBuildException("The LP-token opt-in is not the first transaction of the payload.");
     }
-
-    private static ulong U64Arg(byte[] b) =>
-        b.Length == 8 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(b) : throw new SafeBuildException("An app call argument is not a uint64.");
 
     private static SafeProposalView View(JsonElement preview, ulong proposalId)
     {

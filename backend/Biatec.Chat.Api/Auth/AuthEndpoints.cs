@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Biatec.Chat.Api.Auth.Logout;
+using Biatec.Chat.Api.Chat.Cancel;
 using Biatec.Chat.Api.Config;
 using Biatec.Chat.Api.Contracts;
 using Biatec.Chat.Api.Hosting;
@@ -121,15 +123,18 @@ public static class AuthEndpoints
 
         // Step 3, the redirect back from Biatec OIDC. Always answers with the same minimal close-popup page.
         app.MapGet("/auth/callback", async (HttpContext ctx, ChatDbContext db, TimeProvider clock, ISessionService sessions,
-            IAuthStateStore states, IOidcClient oidc, IIdTokenValidator validator, ITokenVault vault, IOptions<OidcOptions> options, ILogger<AuthLog> log) =>
+            IAuthStateStore states, IOidcClient oidc, IIdTokenValidator validator, ITokenVault vault, IRevocationService revocation, IOptions<OidcOptions> options, ILogger<AuthLog> log) =>
         {
             Harden(ctx);
             var tenant = ctx.GetTenant()!;
             var now = clock.GetUtcNow();
             var cookie = SessionEndpoints.ReadCookie(ctx.Request);
             var state = ctx.Request.Query["state"].ToString();
+            // Every host serves this route, but an administrator signs in only on Admin:Hosts (platform-wide data, tenant-controlled hosts).
+            var adminHost = ctx.RequestServices.GetRequiredService<Admin.AdminHosts>().Allows(ctx.Request);
+            var adminLogin = adminHost && ctx.Request.Cookies.ContainsKey(Admin.Dashboard.AdminAuth.LoginCookieName);
             if (state.Length is 0 or > 256)
-                return ctx.Request.Cookies.ContainsKey(Admin.Dashboard.AdminAuth.LoginCookieName) && !ctx.Request.Cookies.ContainsKey(Sessions.SessionPolicy.CookieName)
+                return adminLogin && !ctx.Request.Cookies.ContainsKey(Sessions.SessionPolicy.CookieName)
                     ? Admin.Dashboard.AdminLogin.FailedFromCallback(ctx)
                     : ClosePage(ctx, 400);
 
@@ -139,6 +144,12 @@ public static class AuthEndpoints
             var stored = await states.GetAsync(stateHash, ctx.RequestAborted);
             if (stored is { Purpose: Admin.Dashboard.AdminAuth.Purpose } adminPending)
             {
+                // Refused before the state is consumed or the code exchanged: no admin session is ever created on another host.
+                if (!adminHost)
+                {
+                    log.LogWarning("Admin sign-in refused: the callback arrived on the host of tenant {TenantId}, which is not in Admin:Hosts.", tenant.Id);
+                    return ClosePage(ctx, 400);
+                }
                 // A state presented by a browser that did not start it is refused without being consumed, like a chat state of another session.
                 if (!Admin.Dashboard.AdminLogin.BoundToThisBrowser(ctx, adminPending)) return Admin.Dashboard.AdminLogin.Failed(ctx, Admin.Dashboard.AdminLogin.Errors.LoginFailed);
                 if (!await states.TakeAsync(stateHash, ctx.RequestAborted)) return Admin.Dashboard.AdminLogin.Failed(ctx, Admin.Dashboard.AdminLogin.Errors.LoginFailed); // replay or race
@@ -150,7 +161,7 @@ public static class AuthEndpoints
             var session = await FindLiveAsync(db, tenant, cookie, now, ctx.RequestAborted);
             // An administrator's sign-in whose state is gone (waited too long, back button) or that came back with an error and no state
             // ends on the dashboard's own message, not on this popup-closing page.
-            if (stored is null && session is null && ctx.Request.Cookies.ContainsKey(Admin.Dashboard.AdminAuth.LoginCookieName))
+            if (stored is null && session is null && adminLogin)
                 return Admin.Dashboard.AdminLogin.FailedFromCallback(ctx);
             var pending = session is null ? null : stored;
             if (session is null || pending is null || pending.TenantId != tenant.Id || pending.SessionId != session.Id.ToString("N"))
@@ -175,13 +186,13 @@ public static class AuthEndpoints
                 {
                     // A superseded popup request must not still change the vault (the nonce check at /auth/elevate enforced its expiry; the state TTL bounds the rest).
                     var open = await db.PopupAuthRequests.AsNoTracking().AnyAsync(p => p.Id == pending.PopupId && p.ConversationId == session.ConversationId
-                        && p.Purpose == PopupAuthPurpose.Elevate && p.Status == PopupAuthStatus.Pending, ctx.RequestAborted);
-                    var ok = open && await Elevation.ElevationCompletion.CompleteAsync(tenant, session, pending, code, clock, oidc, validator, vault, ctx.RequestServices.GetRequiredService<Logout.IRevocationService>(), log, ctx.RequestAborted);
+                        && p.Purpose == PopupAuthPurpose.Elevate && p.Status == PopupAuthStatus.Pending, CancellationToken.None);
+                    var ok = open && await Elevation.ElevationCompletion.CompleteAsync(tenant, session, pending, code, clock, oidc, validator, vault, revocation, log, CancellationToken.None); // finished even when the popup is closed: the exchange issues tokens that must end up somewhere
                     if (ok) ctx.RequestServices.GetRequiredService<Sessions.ISessionProfile>().Invalidate(session.Id.ToString("N")); // the session's scopes changed
-                    await SetStatusAsync(db, pending.PopupId, session.ConversationId, ok ? PopupAuthStatus.Completed : PopupAuthStatus.Failed, ctx.RequestAborted);
+                    await SetStatusAsync(db, pending.PopupId, session.ConversationId, ok ? PopupAuthStatus.Completed : PopupAuthStatus.Failed, CancellationToken.None);
                     return ClosePage(ctx, ok ? 200 : 400);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
                 {
                     log.LogWarning("Scope elevation failed: {ErrorType}", ex.GetType().Name);
                     await SetStatusAsync(db, pending.PopupId, session.ConversationId, PopupAuthStatus.Failed, CancellationToken.None);
@@ -191,18 +202,44 @@ public static class AuthEndpoints
 
             string? newSessionToken = null;
             string? newSessionId = null;
+            string? issuedRefreshToken = null;
+            var popupConversation = session.ConversationId;
+            using var evidenceLimit = new SignInEvidenceLimit(log);
+            var ct = CancellationToken.None; // once the code is redeemed the sign-in is finished or undone, also when the popup is closed: tokens now exist
             try
             {
-                var tokens = await oidc.ExchangeCodeAsync(tenant, code, pending.Verifier, ctx.RequestAborted);
+                var tokens = await oidc.ExchangeCodeAsync(tenant, code, pending.Verifier, ct);
+                issuedRefreshToken = tokens.RefreshToken;
                 if (string.IsNullOrEmpty(tokens.IdToken) || string.IsNullOrEmpty(tokens.RefreshToken))
                     throw new OidcException("The token response lacks an ID token or refresh token.");
-                var identity = await validator.ValidateAsync(tokens.IdToken, tenant.OidcClientId, pending.Nonce, ctx.RequestAborted);
+                var identity = await validator.ValidateAsync(tokens.IdToken, tenant.OidcClientId, pending.Nonce, ct);
+
+                // Re-login from an already signed-in session: its refresh token is revoked or parked and its entry deleted, as at logout
+                // (BCHAT-064). Before the rotation, because the sweeper finds an entry only through its session row, which the rotation
+                // removes. When the token can be neither revoked nor parked the sign-in fails and the old session stays as it was.
+                var oldVaultId = session.Id.ToString("N");
+                try { await vault.EndAsync(oldVaultId, e => revocation.RevokeOrParkAsync(tenant, e.RefreshToken, ct), ct); }
+                catch (CryptographicException)
+                {
+                    log.LogError("A vault entry could not be decrypted at sign-in; it is deleted without revocation.");
+                    await vault.DeleteAsync(oldVaultId, ct);
+                }
 
                 // Session fixation defence: a new id and cookie, the old id retired in the same transaction.
-                var rotated = await sessions.RotateAsync(tenant, cookie, ctx.RequestAborted)
+                // Another user than the session's gets a new conversation; the old one stays with its owner (BCHAT-065).
+                var rotated = await sessions.RotateAsync(tenant, cookie, ct, identity.Subject, evidenceLimit)
                     ?? throw new OidcException("The session ended during sign-in.");
                 newSessionToken = rotated.NewToken;
                 newSessionId = rotated.Session.Id.ToString("N");
+                if (rotated.Replaced is { } replaced)
+                {
+                    // The popup request goes along: the widget polls it with the new cookie.
+                    await db.PopupAuthRequests.Where(p => p.Id == pending.PopupId && p.ConversationId == replaced.ConversationId)
+                        .ExecuteUpdateAsync(u => u.SetProperty(p => p.ConversationId, rotated.Session.ConversationId), ct);
+                    popupConversation = rotated.Session.ConversationId;
+                    _ = await ctx.RequestServices.GetRequiredService<CancelService>().CancelOpenAsync(replaced, "account_switched",
+                        ctx.RequestServices.GetRequiredService<IServiceScopeFactory>(), ct); // the evidence of it follows; the cookie does not wait for that
+                }
 
                 if (tokens.Scopes is null) log.LogWarning("The token response has no scope; the session is limited to openid. The OIDC server should return the granted scope.");
                 await vault.PutAsync(newSessionId, new TokenVaultEntry
@@ -214,40 +251,45 @@ public static class AuthEndpoints
                     // A response without a scope says nothing about what was granted: record only openid (which the ID token proves), never what was asked for (BCHAT-034).
                     Scopes = tokens.Scopes ?? ["openid"],
                     AbsoluteExpiresAt = rotated.Session.AbsoluteExpiresAt,
-                }, ctx.RequestAborted);
-                // Re-login from an already signed-in session: the old id's entry must not outlive the old id.
-                // (Revoking its refresh token at Biatec OIDC is the logout/elevation work, T-010 and T-011.)
-                await vault.DeleteAsync(session.Id.ToString("N"), ctx.RequestAborted);
+                }, ct);
 
                 await db.ChatSessions.Where(s => s.Id == rotated.Session.Id)
                     .ExecuteUpdateAsync(u => u.SetProperty(s => s.Tier, Core.Data.SessionTier.Authenticated).SetProperty(s => s.OidcSub, identity.Subject)
-                        .SetProperty(s => s.AgentMode, AgentMode.Prepare).SetProperty(s => s.Paused, false), ctx.RequestAborted);
-                await db.Conversations.Where(c => c.Id == rotated.Session.ConversationId)
-                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.OidcSub, identity.Subject), ctx.RequestAborted);
+                        .SetProperty(s => s.AgentMode, AgentMode.Prepare).SetProperty(s => s.Paused, false), ct);
+                // A conversation never changes its owner.
+                if (await db.Conversations.Where(c => c.Id == rotated.Session.ConversationId && (c.OidcSub == null || c.OidcSub == identity.Subject))
+                    .ExecuteUpdateAsync(u => u.SetProperty(c => c.OidcSub, identity.Subject), ct) != 1)
+                    throw new InvalidOperationException("The conversation belongs to another user.");
                 if (ctx.RequestServices.GetService<Biatec.Chat.Core.Evidence.IEvidenceRecorder>() is { } recorder)
-                    await recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
+                    await evidenceLimit.RecordAsync(limit => recorder.RecordAsync(rotated.Session.ConversationId, Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged, new System.Text.Json.Nodes.JsonObject
                     {
-                        ["from"] = session.Tier.ToString(), ["to"] = nameof(Core.Data.SessionTier.Authenticated), ["reason"] = "sign_in",
+                        ["from"] = rotated.Session.Tier.ToString(), ["to"] = nameof(Core.Data.SessionTier.Authenticated), ["reason"] = "sign_in",
                         ["tenantId"] = tenant.Id, ["at"] = now.ToString("O"),
-                    }, ctx.RequestAborted);
+                    }, limit), Biatec.Chat.Core.Evidence.EvidenceKinds.TierChanged);
 
                 SessionEndpoints.WriteCookie(ctx.Response, rotated.NewToken!, rotated.Session.AbsoluteExpiresAt, now);
-                await SetStatusAsync(db, pending.PopupId, rotated.Session.ConversationId, PopupAuthStatus.Completed, ctx.RequestAborted);
+                await SetStatusAsync(db, pending.PopupId, rotated.Session.ConversationId, PopupAuthStatus.Completed, ct);
                 // After the last step that can fail the sign-in: the administrator dashboard lists only users whose sign-in completed.
-                await Admin.Dashboard.KnownUsers.RecordSignInAsync(db, tenant.Id, identity, now, log, ctx.RequestAborted);
+                await Admin.Dashboard.KnownUsers.RecordSignInAsync(db, tenant.Id, identity, now, log, ct);
                 return ClosePage(ctx, 200);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
                 // Only the exception type is logged: messages and bodies near this code can hold tokens.
                 log.LogWarning("Sign-in failed: {ErrorType}", ex.GetType().Name);
+                // The tokens of a sign-in that did not complete are not kept, so their refresh token is revoked or parked too.
+                if (!string.IsNullOrEmpty(issuedRefreshToken))
+                {
+                    db.ChangeTracker.Clear(); // a failed save must not be repeated by the one that parks
+                    await revocation.TryRevokeOrParkAsync(tenant, issuedRefreshToken, log, ct);
+                }
                 if (newSessionId is not null)
                 {
                     // Never leave a half-signed-in session behind: drop the rotated session and its vault entry.
                     await vault.DeleteAsync(newSessionId, CancellationToken.None);
                     await sessions.EndAsync(tenant, newSessionToken, CancellationToken.None);
                 }
-                await SetStatusAsync(db, pending.PopupId, session.ConversationId, PopupAuthStatus.Failed, CancellationToken.None);
+                await SetStatusAsync(db, pending.PopupId, popupConversation, PopupAuthStatus.Failed, CancellationToken.None);
                 return ClosePage(ctx, 400);
             }
         }).WithName("AuthCallback");

@@ -44,8 +44,9 @@ public sealed class ElevationTests : IAsyncLifetime
     private sealed class RecordingRevocation : Biatec.Chat.Api.Auth.Logout.IRevocationService
     {
         public readonly List<string> Tokens = [];
+        public bool Fails;
         public bool IsConfigured => false;
-        public Task RevokeOrParkAsync(Tenant tenant, string refreshToken, CancellationToken ct) { Tokens.Add(refreshToken); return Task.CompletedTask; }
+        public Task RevokeOrParkAsync(Tenant tenant, string refreshToken, CancellationToken ct) { if (Fails) throw new InvalidOperationException("db down"); Tokens.Add(refreshToken); return Task.CompletedTask; }
         public Task<int> RetryPendingAsync(CancellationToken ct) => Task.FromResult(0);
     }
 
@@ -54,8 +55,9 @@ public sealed class ElevationTests : IAsyncLifetime
     private sealed class MemoryVault : ITokenVault
     {
         public readonly Dictionary<string, TokenVaultEntry> Items = new();
-        public Task PutAsync(string id, TokenVaultEntry e, CancellationToken ct = default) { Items[id] = e; return Task.CompletedTask; }
-        public Task<TokenVaultEntry?> GetAsync(string id, CancellationToken ct = default) => Task.FromResult(Items.GetValueOrDefault(id));
+        public bool CorruptReads, FailWrites;
+        public Task PutAsync(string id, TokenVaultEntry e, CancellationToken ct = default) { if (FailWrites) throw new InvalidOperationException("redis down"); Items[id] = e; return Task.CompletedTask; }
+        public Task<TokenVaultEntry?> GetAsync(string id, CancellationToken ct = default) => CorruptReads ? throw new System.Security.Cryptography.CryptographicException("bad") : Task.FromResult(Items.GetValueOrDefault(id));
         public Task DeleteAsync(string id, CancellationToken ct = default) { Items.Remove(id); return Task.CompletedTask; }
         public Task<string?> GetAccessTokenAsync(string id, CancellationToken ct = default) => Task.FromResult(Items.GetValueOrDefault(id)?.AccessToken);
     }
@@ -268,7 +270,7 @@ public sealed class ElevationTests : IAsyncLifetime
         Assert.All(_oidc.TokenRequests, r => Assert.Equal(MockOidc.Resource, r["resource"]));
         var body = await cb.Content.ReadAsStringAsync();
         Assert.DoesNotContain("TOKEN-SECRET", body);
-        Assert.DoesNotContain("eyJ", body);
+        JwtLeak.AssertNone(body);
     }
 
     [Fact]
@@ -561,5 +563,100 @@ public sealed class ElevationTests : IAsyncLifetime
         _time.Now = _time.Now.AddMinutes(5);
         await ElevateAsync(cookie, "sign", "openid profile email sign");
         Assert.Equal(absolute, _vault.Items[sid].AbsoluteExpiresAt);
+    }
+
+    /// <summary>Signs in once more from a signed-in session; the identity provider issues <paramref name="refreshToken"/>.</summary>
+    private async Task<HttpResponseMessage> SignInAgainAsync(string cookie, string refreshToken)
+    {
+        var start = await SendAsync(HttpMethod.Post, "/auth/popup", cookie);
+        var path = new Uri((await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("loginUrl").GetString()!).PathAndQuery;
+        var (code, state) = _oidc.Authorize((await SendAsync(HttpMethod.Get, path, cookie)).Headers.Location!);
+        _oidc.RefreshToken = refreshToken;
+        return await SendAsync(HttpMethod.Get, $"/auth/callback?code={Uri.EscapeDataString(code)}&state={Uri.EscapeDataString(state)}", cookie);
+    }
+
+    // BCHAT-064
+    [Fact]
+    public async Task SigningInAgain_RevokesOrParksThePreviousRefreshToken()
+    {
+        var cookie = await LoginAsync();
+        var old = _vault.Items[SessionIdOf(cookie)].RefreshToken;
+        Assert.Empty(_revocation.Tokens); // a first sign-in has nothing to retire
+
+        var cb = await SignInAgainAsync(cookie, "REFRESH-SECOND");
+
+        Assert.Equal(HttpStatusCode.OK, cb.StatusCode);
+        Assert.Equal([old], _revocation.Tokens);
+        var entry = Assert.Single(_vault.Items);
+        Assert.Equal(SessionIdOf(TokenOf(SetCookie(cb)!)), entry.Key);
+        Assert.Equal("REFRESH-SECOND", entry.Value.RefreshToken);
+    }
+
+    [Fact]
+    public async Task SigningInAgain_WhenTheOldTokenCanBeNeitherRevokedNorParked_FailsAndKeepsTheOldSession()
+    {
+        var cookie = await LoginAsync();
+        var before = _vault.Items[SessionIdOf(cookie)];
+        _revocation.Fails = true;
+
+        var cb = await SignInAgainAsync(cookie, "REFRESH-SECOND");
+
+        Assert.Equal(HttpStatusCode.BadRequest, cb.StatusCode);
+        Assert.Same(before, Assert.Single(_vault.Items).Value);
+        await using var db = NewContext();
+        Assert.Equal(SessionIdOf(cookie), (await db.ChatSessions.SingleAsync()).Id.ToString("N"));
+    }
+
+    [Fact]
+    public async Task SigningInAgain_WithAnUnreadableOldEntry_StillSignsIn()
+    {
+        var cookie = await LoginAsync();
+        _vault.CorruptReads = true; // for example after the vault key was replaced
+        var cb = await SignInAgainAsync(cookie, "REFRESH-SECOND");
+        _vault.CorruptReads = false;
+
+        Assert.Equal(HttpStatusCode.OK, cb.StatusCode);
+        Assert.Equal("REFRESH-SECOND", Assert.Single(_vault.Items).Value.RefreshToken);
+        Assert.Empty(_revocation.Tokens);
+    }
+
+    [Fact]
+    public async Task ASignInThatFailsAfterTheExchange_RetiresTheIssuedToken()
+    {
+        var cookie = await LoginAsync();
+        var old = _vault.Items[SessionIdOf(cookie)].RefreshToken;
+
+        _oidc.IdTokenNonceOverride = "attacker-nonce";
+        Assert.Equal(HttpStatusCode.BadRequest, (await SignInAgainAsync(cookie, "REFRESH-BAD-ID-TOKEN")).StatusCode);
+        _oidc.IdTokenNonceOverride = null;
+        Assert.Equal(["REFRESH-BAD-ID-TOKEN"], _revocation.Tokens);
+        Assert.Equal(old, _vault.Items[SessionIdOf(cookie)].RefreshToken); // refused before anything of the old session was touched
+
+        _vault.FailWrites = true;
+        Assert.Equal(HttpStatusCode.BadRequest, (await SignInAgainAsync(cookie, "REFRESH-NOT-VAULTED")).StatusCode);
+        Assert.Equal(["REFRESH-BAD-ID-TOKEN", old, "REFRESH-NOT-VAULTED"], _revocation.Tokens);
+        Assert.Empty(_vault.Items);
+    }
+
+    // BCHAT-063: an elevation whose tokens are not vaulted leaves no refresh token behind.
+    [Fact]
+    public async Task Elevation_ThatIsNotStored_RetiresTheIssuedToken()
+    {
+        var cookie = await LoginAsync();
+        var sid = SessionIdOf(cookie);
+        _oidc.RefreshToken = "REFRESH-DECLINED";
+        _oidc.GrantedScopeOverride = "openid profile email";
+        var (_, declined) = await ElevateAsync(cookie, "sign", "openid profile email sign");
+        _oidc.GrantedScopeOverride = null;
+        Assert.Equal(HttpStatusCode.BadRequest, declined.StatusCode);
+        Assert.Equal(["REFRESH-DECLINED"], _revocation.Tokens);
+
+        _oidc.RefreshToken = "REFRESH-NOT-VAULTED";
+        _vault.FailWrites = true;
+        var (id, failed) = await ElevateAsync(cookie, "sign", "openid profile email sign");
+        Assert.Equal(HttpStatusCode.BadRequest, failed.StatusCode);
+        Assert.Equal(PopupAuthStatus.Failed, await StatusAsync(id));
+        Assert.Equal(["REFRESH-DECLINED", "REFRESH-NOT-VAULTED"], _revocation.Tokens);
+        Assert.Equal("REFRESH-TOKEN-SECRET", _vault.Items[sid].RefreshToken);
     }
 }

@@ -8,8 +8,10 @@ using Algorand.Algod.Model.Transactions;
 using Biatec.Chat.Core.Data;
 using Biatec.Chat.Tools.Algod;
 using Biatec.Chat.Tools.Builders;
+using Biatec.Chat.Tools.Dex.Liquidity;
 using Biatec.Chat.Tools.Dex.Swap;
 using Biatec.Chat.Tools.Mcp;
+using Biatec.Chat.Tools.Safe.Proposals;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using AlgoEncoder = Algorand.Utils.Encoder;
@@ -38,13 +40,21 @@ public sealed class SwapExecutorTests
         return Convert.ToBase64String(AlgoEncoder.EncodeToMsgPackOrdered(t));
     }
 
-    private static string App(ulong app, string sender = User, ulong fee = 1000)
+    private static readonly BiatecDexApps Apps = BiatecDexApps.For("testnet")!;
+
+    private static byte[] U64(ulong v) => BitConverter.GetBytes(v).Reverse().ToArray();
+
+    /// <summary>The pool's swap call as the CLAMM library makes it, for <paramref name="min"/> at least; <paramref name="change"/> spoils it.</summary>
+    private static string App(ulong app, string sender = User, ulong fee = 12_000, ulong min = 894604, Action<ApplicationNoopTransaction>? change = null)
     {
         var t = new ApplicationNoopTransaction
         {
             Sender = new Address(sender), ApplicationId = app,
+            ApplicationArgs = [BiatecDexApps.Swap, U64(Apps.ConfigAppId), U64(Apps.IdentityAppId), U64(Apps.PoolProviderAppId), U64(31566704), U64(0), U64(min)],
+            ForeignApps = [Apps.IdentityAppId, Apps.ConfigAppId, Apps.PoolProviderAppId], ForeignAssets = [31566704, 0],
             Fee = fee, FirstValid = 710399, LastValid = 711399, GenesisId = "testnet-v1.0", GenesisHash = GenHash,
         };
+        change?.Invoke(t);
         return Convert.ToBase64String(AlgoEncoder.EncodeToMsgPackOrdered(t));
     }
 
@@ -107,6 +117,17 @@ public sealed class SwapExecutorTests
         }
     }
 
+    /// <summary>The chain's own pools, whatever the sidecar or the router says.</summary>
+    private sealed class FakeRegistry : ILiquidityPoolRegistry
+    {
+        public bool Down;
+        public readonly Dictionary<ulong, PoolInfo> Pools = new ulong[] { 5001, 5002 }.ToDictionary(id => id, id => OnChain(id));
+        public Task<PoolInfo?> FindAsync(string network, ulong appId, CancellationToken ct = default) =>
+            Down ? throw new PoolUnconfirmedException("down") : Task.FromResult(Pools.GetValueOrDefault(appId));
+    }
+
+    private static PoolInfo OnChain(ulong id, ulong a = 31566704, ulong b = 0) => new(id, a, b, 7, "0.1", "800000000", "1000000000", "900000000", "42", 1);
+
     // Asset 31566704 (A) priced at 1 : 0.9 of asset 0 (B)? Price of A in B is 0.9, fee 0.1 %.
     private static SwapPool Pool(ulong app = 5001, string fee = "1000000", string price = "900000000", string liquidity = "1000000000000000000") =>
         new(app, 31566704, 0, fee, "0.1", "800000000", "1000000000", price, liquidity, 1);
@@ -116,7 +137,7 @@ public sealed class SwapExecutorTests
         var o = new Dictionary<string, object?>
         {
             ["router"] = router,
-            ["transactions"] = new[] { tx ?? Tx() },
+            ["transactions"] = new[] { tx ?? Tx(), App(5001, min: ulong.Parse(min ?? "995000")) },
             ["quote"] = new Dictionary<string, object?> { ["expectedOutput"] = expected, ["minimumReceived"] = min, ["priceImpact"] = impact },
         };
         var json = JsonSerializer.Serialize(o);
@@ -132,12 +153,12 @@ public sealed class SwapExecutorTests
     private static SwapRequest Req(ulong? pool = null, string amount = "1000000") =>
         new(Ctx, Guid.NewGuid(), "testnet", User, 31566704, 0, amount, pool);
 
-    private static (SwapExecutor Exec, FakeMcp Mcp, FakeBuilders Builders, FakePools Pools) Make(SwapPoolListing? listing = null)
+    private static (SwapExecutor Exec, FakeMcp Mcp, FakeBuilders Builders, FakePools Pools) Make(SwapPoolListing? listing = null, FakeRegistry? registry = null)
     {
         var mcp = new FakeMcp();
         var builders = new FakeBuilders();
         var pools = new FakePools(listing ?? new SwapPoolListing([Pool(5001), Pool(5002, "3000000")], [], 1));
-        var exec = new SwapExecutor(mcp, builders, pools, Options.Create(new SwapOptions()), TimeProvider.System, NullLogger<SwapExecutor>.Instance);
+        var exec = new SwapExecutor(mcp, builders, pools, registry ?? new FakeRegistry(), Options.Create(new SwapOptions()), TimeProvider.System, NullLogger<SwapExecutor>.Instance);
         return (exec, mcp, builders, pools);
     }
 
@@ -160,14 +181,18 @@ public sealed class SwapExecutorTests
         Assert.Empty(builders.Calls);
         Assert.Equal(0, pools.Lists);
         Assert.Equal("0.5", Assert.Single(mcp.Calls).Slippage);
+        Assert.Equal("algorand-testnet", mcp.Calls[0].Network);
 
         var step = Assert.Single(ready.Spec.Steps);
+        Assert.Equal("algorand-testnet", step.Network);
         Assert.Equal(ActionStepKind.Sign, step.Kind);
         Assert.Equal(ready.Card.GroupHash, step.SubjectHash);
         Assert.Equal(User, step.SenderAddress);
         Assert.Equal("dex.swap", ready.Spec.Capability);
         Assert.Contains("\"minimumReceived\":\"995000\"", ready.Spec.CanonicalJson);
         Assert.Contains("\"slippageBps\":50", ready.Spec.CanonicalJson);
+        Assert.Equal("0.013 ALGO", ready.Card.FeeAmount); // both transactions, with the unit (BCHAT-003)
+        Assert.Contains("\"feeAmount\":\"0.013 ALGO\"", ready.Spec.CanonicalJson);
         Assert.True(step.ExpiresAt > DateTimeOffset.UtcNow);
     }
 
@@ -247,13 +272,14 @@ public sealed class SwapExecutorTests
         Assert.Equal("1000000", call.Params.GetProperty("fromAmount").GetString());
         Assert.Equal("894604", call.Params.GetProperty("minimumToReceive").GetString());
         Assert.Equal(ready.Card.GroupHash, Assert.Single(ready.Spec.Steps).SubjectHash);
+        Assert.Equal("algorand-testnet", ready.Spec.Steps[0].Network);
     }
 
     [Fact]
     public async Task Swap_pool_in_the_reverse_direction_divides_by_the_price()
     {
         var (exec, _, builders, _) = Make();
-        builders.Result = () => new BuildResult([Tx(amount: 900_000, asset: 0), App(5001)]);
+        builders.Result = () => new BuildResult([Tx(amount: 900_000, asset: 0), App(5001, min: 994_005)]);
         var req = Req(pool: 5001) with { FromAssetId = 0, ToAssetId = 31566704, Amount = "900000" };
 
         var ready = Assert.IsType<SwapPreviewReady>(await exec.ExecuteAsync(req));
@@ -314,12 +340,25 @@ public sealed class SwapExecutorTests
         Assert.Empty(mcp.Calls);
     }
 
+    private static BuildersClient Sidecar(HttpMessageHandler handler, long? maxBytes = null)
+    {
+        var http = new HttpClient(handler);
+        if (maxBytes is { } m) http.MaxResponseContentBufferSize = m;
+        return new(http, new BuildersOptions { BaseAddress = new Uri("http://builders:3100"), InternalSecret = "unit-secret-0123456789" });
+    }
+
+    private static SwapPoolDirectory Directory(HttpMessageHandler handler, FakeRegistry? registry = null, long? maxBytes = null) =>
+        new(new LiquidityBuilder(Sidecar(handler, maxBytes), registry ?? new FakeRegistry()));
+
+    private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    /// <summary>The sidecar only proposes app ids: assets, fee, range, price and liquidity are the chain's (BCHAT-069).</summary>
     [Fact]
-    public async Task Swap_pool_directory_reads_the_sidecar_query()
+    public async Task Swap_pool_directory_asks_the_sidecar_and_shows_the_chains_facts()
     {
         const string body = """
-        {"network":"testnet","pools":[{"appId":"5001","assetA":"0","assetB":"31566704","lpTokenId":"7","fee":"1000000","feePercent":"0.1",
-          "priceMin":"800000000","priceMax":"1000000000","currentPrice":"900000000","liquidity":"42","verificationClass":1}],
+        {"network":"testnet","pools":[{"appId":"5001","assetA":"31566704","assetB":"0","lpTokenId":"7","fee":"999","feePercent":"0.0000999",
+          "priceMin":"1","priceMax":"2","currentPrice":"9000000000","liquidity":"1","verificationClass":0}],
          "excluded":[{"appId":"5003","verificationClass":3,"reason":"verification_class"}],"accountVerificationClass":1}
         """;
         string? seenPath = null, seenSecret = null, seenBody = null;
@@ -328,29 +367,33 @@ public sealed class SwapExecutorTests
             seenPath = req.RequestUri!.AbsolutePath;
             seenSecret = req.Headers.GetValues(BuildersOptions.SecretHeader).Single();
             seenBody = await req.Content!.ReadAsStringAsync(ct);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            return Json(body);
         });
-        var dir = new SidecarSwapPoolDirectory(new HttpClient(handler), new BuildersOptions { BaseAddress = new Uri("http://builders:3100"), InternalSecret = "unit-secret-0123456789" });
 
-        var listing = await dir.ListAsync("testnet", 0, 31566704, User);
+        var listing = await Directory(handler).ListAsync("testnet", 0, 31566704, User);
 
         Assert.Equal("/v1/query/clamm.pools.list", seenPath);
         Assert.Equal("unit-secret-0123456789", seenSecret);
         Assert.Contains($"\"account\":\"{User}\"", seenBody);
-        var pool = Assert.Single(listing.Pools);
-        Assert.Equal(5001UL, pool.AppId);
-        Assert.Equal("0.1", pool.FeePercent);
-        Assert.Equal("42", pool.Liquidity);
-        Assert.Equal(5003UL, Assert.Single(listing.Excluded).AppId);
+        Assert.Equal(new SwapPool(5001, 31566704, 0, "1000000", "0.1", "800000000", "1000000000", "900000000", "42", 1), Assert.Single(listing.Pools));
+        Assert.Equal(new SwapPoolExclusion(5003, 3, "verification_class"), Assert.Single(listing.Excluded));
         Assert.Equal(1, listing.AccountVerificationClass);
     }
 
-    [Fact]
-    public async Task Swap_pool_directory_failure_surfaces_as_a_directory_exception()
+    [Theory]
+    [InlineData("unregistered")]
+    [InlineData("other-pair")]
+    [InlineData("chain-down")]
+    [InlineData("too-large")]
+    [InlineData("status")]
+    public async Task Swap_pool_directory_refuses_a_list_it_cannot_confirm(string kind)
     {
-        var handler = new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway)));
-        var dir = new SidecarSwapPoolDirectory(new HttpClient(handler), new BuildersOptions { BaseAddress = new Uri("http://builders:3100"), InternalSecret = "unit-secret-0123456789" });
-        await Assert.ThrowsAsync<SwapPoolDirectoryException>(() => dir.ListAsync("testnet", 0, 1, User));
+        var registry = new FakeRegistry { Down = kind == "chain-down" };
+        registry.Pools[5002] = OnChain(5002, a: 777);
+        var id = kind switch { "unregistered" => 6666, "other-pair" => 5002, _ => 5001 };
+        var body = $$"""{"pools":[{"appId":"{{id}}"}],"excluded":[],"padding":"{{new string('x', kind == "too-large" ? 5000 : 0)}}"}""";
+        var handler = new StubHandler((_, _) => Task.FromResult(kind == "status" ? new HttpResponseMessage(HttpStatusCode.BadGateway) : Json(body)));
+        await Assert.ThrowsAsync<SwapPoolDirectoryException>(() => Directory(handler, registry, maxBytes: 4096).ListAsync("testnet", 0, 31566704, User));
     }
 
     [Fact]
@@ -380,6 +423,126 @@ public sealed class SwapExecutorTests
         }
     }
 
+    private static void Arg(ApplicationNoopTransaction t, int i, byte[] value)
+    {
+        var args = t.ApplicationArgs.ToList();
+        args[i] = value;
+        t.ApplicationArgs = args;
+    }
+
+    /// <summary>Every way the pool call can differ from the swap on the card (BCHAT-069). The honest group is previewed, so each case fails for its own change.</summary>
+    [Fact]
+    public async Task Swap_refuses_a_pool_call_that_is_not_the_swap_on_the_card()
+    {
+        var (exec, mcp, builders, _) = Make();
+        var cases = new Dictionary<string, Action<ApplicationNoopTransaction>>
+        {
+            ["no arguments"] = t => t.ApplicationArgs = null,
+            ["another method"] = t => Arg(t, 0, BiatecDexApps.AddLiquidity),
+            ["another config app"] = t => Arg(t, 1, U64(1)),
+            ["another identity app"] = t => Arg(t, 2, U64(1)),
+            ["another pool provider"] = t => Arg(t, 3, U64(1)),
+            ["another asset A"] = t => Arg(t, 4, U64(777)),
+            ["another asset B"] = t => Arg(t, 5, U64(777)),
+            ["no minimum"] = t => Arg(t, 6, U64(0)),
+            ["a lower minimum"] = t => Arg(t, 6, U64(894603)),
+            ["a short minimum"] = t => Arg(t, 6, [1]),
+            ["minimum left out"] = t => t.ApplicationArgs = t.ApplicationArgs.Take(6).ToList(),
+            ["one argument more"] = t => t.ApplicationArgs = [.. t.ApplicationArgs, U64(1)],
+            ["a foreign app"] = t => t.ForeignApps = [.. t.ForeignApps, 424242],
+            ["a foreign asset"] = t => t.ForeignAssets = [.. t.ForeignAssets, 777],
+            ["a foreign account"] = t => t.Accounts = [Address.ForApplication(424242)],
+            ["another network"] = t => { t.GenesisId = "mainnet-v1.0"; t.GenesisHash = TestGenesis.Mainnet; },
+        };
+
+        builders.Result = () => new BuildResult([Tx(), App(5001)]);
+        Assert.IsType<SwapPreviewReady>(await exec.ExecuteAsync(Req(pool: 5001)));
+        foreach (var (name, change) in cases)
+        {
+            builders.Result = () => new BuildResult([Tx(), App(5001, change: change)]);
+            Assert.True(await exec.ExecuteAsync(Req(pool: 5001)) is SwapRefused, "pool: " + name);
+            mcp.Swap = () => RouterGroup("894604", Tx(), App(5001, change: change));
+            Assert.True(await exec.ExecuteAsync(Req()) is SwapRefused, "router: " + name);
+        }
+    }
+
+    private static McpToolResult RouterGroup(string min, params string[] txs)
+    {
+        var json = JsonSerializer.Serialize(new { router = "biatec", transactions = txs, quote = new { expectedOutput = "899100", minimumReceived = min } });
+        return new McpToolResult(false, json, JsonDocument.Parse(json).RootElement.Clone());
+    }
+
+    /// <summary>Anything next to the transfer and the pool call is refused, on both paths (BCHAT-069, cycle 1 I-13).</summary>
+    [Fact]
+    public async Task Swap_refuses_every_transaction_a_swap_does_not_need()
+    {
+        var (exec, mcp, builders, _) = Make();
+        var groups = new Dictionary<string, string[]>
+        {
+            ["an unrelated app"] = [Tx(), App(5001), App(424242)],
+            ["an unrelated app first"] = [App(424242), Tx(), App(5001)],
+            ["another registered pool"] = [Tx(), App(5001), App(5002)],
+            ["an opt-in"] = [Tx(amount: 0, asset: 777, receiver: User), Tx(), App(5001)],
+            ["a payment of nothing"] = [Tx(amount: 0, asset: 0, receiver: User), Tx(), App(5001)],
+            ["the call before the transfer"] = [App(5001), Tx()],
+            ["the transfer alone"] = [Tx()],
+            ["the transfer alone, to anyone"] = [Tx(receiver: Other)],
+            ["an app that is no registered pool"] = [Tx(receiver: Address.ForApplication(424242).EncodeAsString()), App(424242)],
+        };
+
+        mcp.Swap = () => RouterGroup("894604", Tx(), App(5001));
+        Assert.IsType<SwapPreviewReady>(await exec.ExecuteAsync(Req()));
+        foreach (var (name, txs) in groups)
+        {
+            builders.Result = () => new BuildResult(txs);
+            Assert.True(await exec.ExecuteAsync(Req(pool: 5001)) is SwapRefused, "pool: " + name);
+            mcp.Swap = () => RouterGroup("894604", txs);
+            Assert.True(await exec.ExecuteAsync(Req()) is SwapRefused, "router: " + name);
+        }
+    }
+
+    /// <summary>The pool a group is checked against is the chain's, even when the pool list claims something else.</summary>
+    [Fact]
+    public async Task Swap_refuses_a_listed_pool_the_chain_does_not_confirm()
+    {
+        var registry = new FakeRegistry();
+        var (exec, _, builders, _) = Make(registry: registry);
+        builders.Result = () => new BuildResult([Tx(), App(5001)]);
+        Assert.IsType<SwapPreviewReady>(await exec.ExecuteAsync(Req(pool: 5001)));
+
+        registry.Pools[5001] = OnChain(5001, b: 777); // the chain's pool trades another asset
+        Assert.IsType<SwapRefused>(await exec.ExecuteAsync(Req(pool: 5001)));
+        registry.Pools.Remove(5001);
+        Assert.IsType<SwapRefused>(await exec.ExecuteAsync(Req(pool: 5001)));
+        registry.Down = true;
+        Assert.Contains("could not be confirmed", Assert.IsType<SwapRefused>(await exec.ExecuteAsync(Req(pool: 5001))).Message);
+    }
+
+    /// <summary>
+    /// The groups <c>clammSwapTxs</c> of biatec-concentrated-liquidity-amm 0.9.44 builds (offline) for testnet pool 768602349, one per
+    /// direction, box references included: the strict check must accept what the library really returns.
+    /// </summary>
+    [Theory]
+    [InlineData(10458941UL, 0UL,
+        "i6RhYW10zgAPQkCkYXJjdsQg/FhFri60FG6R9x51qB95A9KRc94v1TngUm2euOjPnaejZmVlzQPoomZ2zgAK1v+jZ2VurHRlc3RuZXQtdjEuMKJnaMQgSGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiKjZ3JwxCA+QGQ7G27mpyeIZDPmLNZKeAng3dX0OkSRXrgwFxWRkKJsds4ACtrno3NuZMQgVXVzKZc2E+fbEAd3/gcIgFe3NiySAReIokkAwB4Erh6kdHlwZaVheGZlcqR4YWlkzgCflz0=",
+        "jaRhcGFhl8QEIBM0nsQIAAAAACwsaM3ECAAAAAAsLGjKxAgAAAAALCxozMQIAAAAAACflz3ECAAAAAAAAAAAxAgAAAAAAA2mjKRhcGFzks4An5c9AKRhcGJ4k4KhaQOhbsQRcwAAAAAAn5c9AAAAAAAAAACCoWkBoW7EIWlVdXMplzYT59sQB3f+BwiAV7c2LJIBF4iiSQDAHgSuHoKhaQOhbsQJcAAAAAAtz/DtpGFwZmGTziwsaMrOLCxozc4sLGjMpGFwaWTOLc/w7aNmZWXNLuCiZnbOAArW/6NnZW6sdGVzdG5ldC12MS4womdoxCBIY7UYpLPITsgQ8i1PEIHLD3HwWaesIN7GL39w5Qk6IqNncnDEID5AZDsbbuanJ4hkM+Ys1kp4CeDd1fQ6RJFeuDAXFZGQomx2zgAK1wmjc25kxCBVdXMplzYT59sQB3f+BwiAV7c2LJIBF4iiSQDAHgSuHqR0eXBlpGFwcGw=")]
+    [InlineData(0UL, 10458941UL,
+        "iqNhbXTOAA9CQKNmZWXNA+iiZnbOAArW/6NnZW6sdGVzdG5ldC12MS4womdoxCBIY7UYpLPITsgQ8i1PEIHLD3HwWaesIN7GL39w5Qk6IqNncnDEIJfY3nFn0rvxv23/PG42Fdb1vbh8aHQmzQRmGZqRJBxzomx2zgAK2uejcmN2xCD8WEWuLrQUbpH3HnWoH3kD0pFz3i/VOeBSbZ646M+dp6NzbmTEIFV1cymXNhPn2xAHd/4HCIBXtzYskgEXiKJJAMAeBK4epHR5cGWjcGF5",
+        "jaRhcGFhl8QEIBM0nsQIAAAAACwsaM3ECAAAAAAsLGjKxAgAAAAALCxozMQIAAAAAACflz3ECAAAAAAAAAAAxAgAAAAAAA2mjKRhcGFzks4An5c9AKRhcGJ4k4KhaQOhbsQRcwAAAAAAn5c9AAAAAAAAAACCoWkBoW7EIWlVdXMplzYT59sQB3f+BwiAV7c2LJIBF4iiSQDAHgSuHoKhaQOhbsQJcAAAAAAtz/DtpGFwZmGTziwsaMrOLCxozc4sLGjMpGFwaWTOLc/w7aNmZWXNLuCiZnbOAArW/6NnZW6sdGVzdG5ldC12MS4womdoxCBIY7UYpLPITsgQ8i1PEIHLD3HwWaesIN7GL39w5Qk6IqNncnDEIJfY3nFn0rvxv23/PG42Fdb1vbh8aHQmzQRmGZqRJBxzomx2zgAK1wmjc25kxCBVdXMplzYT59sQB3f+BwiAV7c2LJIBF4iiSQDAHgSuHqR0eXBlpGFwcGw=")]
+    public void Swap_verifier_accepts_the_groups_of_the_clamm_library(ulong from, ulong to, string transfer, string call)
+    {
+        string[] raw = [transfer, call];
+        var txs = AlgorandGroup.Decode(raw);
+        var pool = OnChain(768602349, a: 10458941);
+        var req = Req() with { FromAssetId = from, ToAssetId = to };
+
+        SwapGroupVerifier.Verify(raw, txs, req, pool, 1_000_000, 894_604);
+
+        Assert.Throws<GroupException>(() => SwapGroupVerifier.Verify(raw, txs, req, pool, 1_000_000, 894_605));
+        Assert.Throws<GroupException>(() => SwapGroupVerifier.Verify(raw, txs, req with { ToAssetId = 777 }, pool, 1_000_000, 894_604));
+        Assert.Throws<GroupException>(() => SwapGroupVerifier.Verify(raw, txs, req with { Network = "mainnet" }, pool, 1_000_000, 894_604));
+    }
+
     [Fact]
     public async Task Swap_refuses_router_groups_that_move_a_different_amount()
     {
@@ -391,7 +554,7 @@ public sealed class SwapExecutorTests
     private static SwapExecutor MakeWithSim(IAlgodSimulateClient sim, FakeBuilders builders)
     {
         var factory = new AlgodClientFactory(new Dictionary<string, IAlgodSimulateClient> { ["algorand-testnet"] = sim });
-        return new SwapExecutor(new FakeMcp(), builders, new FakePools(new SwapPoolListing([Pool(5001)], [], 2)),
+        return new SwapExecutor(new FakeMcp(), builders, new FakePools(new SwapPoolListing([Pool(5001)], [], 2)), new FakeRegistry(),
             Options.Create(new SwapOptions()), TimeProvider.System, NullLogger<SwapExecutor>.Instance, factory);
     }
 
@@ -420,7 +583,7 @@ public sealed class SwapExecutorTests
     {
         var listing = new SwapPoolListing([Pool(5001, liquidity: "1000000")], [], 1);
         var (exec, _, builders, _) = Make(listing);
-        builders.Result = () => new BuildResult([Tx(), App(5001)]);
+        builders.Result = () => new BuildResult([Tx(), App(5001, min: ulong.Parse(builders.Calls[^1].Params.GetProperty("minimumToReceive").GetString()!))]);
 
         var ready = Assert.IsType<SwapPreviewReady>(await exec.ExecuteAsync(Req(pool: 5001)));
 
@@ -437,11 +600,11 @@ public sealed class SwapExecutorTests
         foreach (Exception failure in new Exception[] { new HttpRequestException("down"), new TaskCanceledException("timeout") })
         {
             var handler = new StubHandler((_, _) => throw failure);
-            var dir = new SidecarSwapPoolDirectory(new HttpClient(handler), new BuildersOptions { BaseAddress = new Uri("http://builders:3100"), InternalSecret = "unit-secret-0123456789" });
+            var dir = Directory(handler);
             await Assert.ThrowsAsync<SwapPoolDirectoryException>(() => dir.ListAsync("testnet", 0, 1, User));
 
             var mcp = new FakeMcp { Swap = RouterLoses };
-            var exec = new SwapExecutor(mcp, new FakeBuilders(), dir, Options.Create(new SwapOptions()), TimeProvider.System, NullLogger<SwapExecutor>.Instance);
+            var exec = new SwapExecutor(mcp, new FakeBuilders(), dir, new FakeRegistry(), Options.Create(new SwapOptions()), TimeProvider.System, NullLogger<SwapExecutor>.Instance);
             Assert.IsType<SwapRefused>(await exec.ExecuteAsync(Req()));
             Assert.IsType<SwapRefused>(await exec.ExecuteAsync(Req(pool: 5001)));
         }

@@ -91,14 +91,20 @@ Handle OpenStore(Store store) {
   return provider;
 }
 
+// An error about a call Windows refused. The status is for a developer: it goes to the debug output and not into the text, which the user can see.
+KeyError Refused(const char* code, const char* message, SECURITY_STATUS status) {
+  ::OutputDebugStringA((std::string("biatec_authenticator: ") + message + " (status " +
+                        std::to_string(static_cast<long>(status)) + ")\n").c_str());
+  return KeyError(code, message);
+}
+
 // Opens the named key. Returns false when it is not there; any other failure throws.
 bool OpenKey(const Handle& provider, Use use, Handle& key) {
   const SECURITY_STATUS status =
       NCryptOpenKey(provider.get(), key.put(), NameOf(use), 0, NCRYPT_SILENT_FLAG);
   if (status == ERROR_SUCCESS) return true;
   if (status == kBadKeyset || status == kNoKey || status == kNotFound) return false;
-  throw KeyError("key_failed", "The key cannot be opened (status " +
-                                   std::to_string(static_cast<long>(status)) + ").");
+  throw Refused("key_failed", "The key cannot be opened.", status);
 }
 
 // A key that is there, with the store and the provider it was found in.
@@ -241,9 +247,7 @@ void Create(const Handle& provider, Use use, const std::wstring* pin) {
   Handle key;
   const SECURITY_STATUS status = MakeKey(provider, NameOf(use), pin, key);
   if (status != ERROR_SUCCESS) {
-    throw KeyError("key_generation_failed",
-                   "The key cannot be created (status " +
-                       std::to_string(static_cast<long>(status)) + ").");
+    throw Refused("key_generation_failed", "The key cannot be created.", status);
   }
 }
 
@@ -467,8 +471,7 @@ void DeleteKey(const Handle& provider, Use use) {
   // Frees the handle itself, so it is given away first.
   const SECURITY_STATUS status = NCryptDeleteKey(key.release(), 0);
   if (status != ERROR_SUCCESS) {
-    throw KeyError("key_failed", "The old key cannot be deleted (status " +
-                                     std::to_string(static_cast<long>(status)) + ").");
+    throw Refused("key_failed", "The old key cannot be deleted.", status);
   }
 }
 
@@ -618,9 +621,7 @@ std::vector<uint8_t> Sign(Use use, const std::vector<uint8_t>& data, const std::
       throw KeyError("locked_out", "The TPM is locked after too many wrong tries.");
     }
     // With a PIN, a refusal is read as "not the PIN" (the TPM does not always say why).
-    throw KeyError(pin != nullptr ? "auth_failed" : "sign_failed",
-                   "The key did not sign (status " +
-                       std::to_string(static_cast<long>(status)) + ").");
+    throw Refused(pin != nullptr ? "auth_failed" : "sign_failed", "The key did not sign.", status);
   }
   return signature;
 }

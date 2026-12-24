@@ -38,6 +38,10 @@ _Build _branchOf(String condition) {
   return _Build.either;
 }
 
+/// C++ without its `//` comments.
+String cpp(String path) =>
+    read(path).replaceAll('\r', '').replaceAll(RegExp(r'//[^\n]*'), '');
+
 /// The Swift lines a release build compiles. A branch that holds only in a debug build is dropped: `#if DEBUG`, `#elseif DEBUG`, and the
 /// `#else` of `#if !DEBUG`. Everything else is kept (the `#else` of `#if DEBUG`, any other condition), and nested blocks are followed.
 String releaseOnly(String swift) {
@@ -347,6 +351,67 @@ void main() {
       expect(project,
           contains('PRODUCT_BUNDLE_IDENTIFIER = io.biatec.authenticator;'));
       expect(project, isNot(contains('biatecAuthenticator')));
+    });
+  });
+
+  // BCHAT-091, BCHAT-087. What these calls do is tested by the programs of windows/test, on a Windows machine in CI; this says that the app makes them.
+  group('Windows runner', () {
+    final window = cpp('windows/runner/flutter_window.cpp');
+    final keystore = cpp('windows/runner/keystore.cpp');
+    final channels = cpp('windows/runner/key_channels.cpp');
+
+    test('every window is protected from capture before it has content', () {
+      final from = window.indexOf('bool FlutterWindow::OnCreate()');
+      final body = window.substring(from, window.indexOf('\n}\n', from));
+      final protect = body.indexOf('capture_guard::Protect(GetHandle());');
+      expect(protect, greaterThan(-1));
+      for (final later in [
+        'std::make_unique<flutter::FlutterViewController>',
+        'SetChildContent(',
+        'Show()',
+      ]) {
+        expect(body.indexOf(later), greaterThan(protect), reason: later);
+      }
+      // Windows can drop the protection of a window that is hidden or minimized: every message goes through the guard.
+      expect(
+          window.substring(window.indexOf('FlutterWindow::MessageHandler(')),
+          contains(RegExp(
+              r'noexcept \{\s*capture_guard::KeepProtected\(hwnd, message, lparam\);')));
+      // Always, as on Android: not a choice of a build or of the Dart side.
+      expect(body.substring(0, protect), isNot(contains('#if')));
+      expect(read('windows/runner/CMakeLists.txt'),
+          contains('"capture_guard.cpp"'));
+    });
+
+    test('a refused protection is logged, and nothing takes it off again', () {
+      final guard = cpp('windows/runner/capture_guard.cpp');
+      expect(guard, contains('WDA_EXCLUDEFROMCAPTURE'));
+      expect(guard, contains('WDA_MONITOR'));
+      expect(guard, contains('NOT protected from screen capture'));
+      for (final f
+          in Directory('windows/runner').listSync().whereType<File>()) {
+        final name = f.uri.pathSegments.last;
+        if (!RegExp(r'\.(cpp|h)$').hasMatch(name)) continue;
+        if (name.startsWith('capture_guard')) continue;
+        expect(cpp(f.path), isNot(contains('SetWindowDisplayAffinity')),
+            reason: name);
+      }
+    });
+
+    test('a key store error owns its text and does not show a status', () {
+      // Every KeyError is made from fixed texts; a status goes through Refused(), to the debug output.
+      final made = RegExp(r'KeyError\(([^;]*);')
+          .allMatches('$keystore\n$channels')
+          .map((m) => m.group(1)!)
+          .toList();
+      expect(made.length, greaterThan(20));
+      for (final arguments in made) {
+        expect(arguments, isNot(contains('to_string')), reason: arguments);
+      }
+      expect(
+          cpp('windows/runner/keystore.h'), contains('std::string message_;'));
+      // With _HAS_EXCEPTIONS=0 this would not catch what the C++ runtime throws.
+      expect(channels, isNot(contains('catch (const std::')));
     });
   });
 

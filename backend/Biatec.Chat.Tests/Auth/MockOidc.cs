@@ -41,6 +41,9 @@ public sealed class MockOidc : HttpMessageHandler
     public string? IdTokenIssuer, IdTokenAudience, IdTokenNonceOverride;
     public bool IdTokenExpired, IdTokenSignedWithOtherKey;
 
+    /// <summary>The path that answers like an HttpClient timeout: a cancellation the caller did not ask for.</summary>
+    public string? TimesOut;
+
     public List<Dictionary<string, string>> TokenRequests { get; } = [];
 
     /// <summary>What the browser does at Biatec OIDC: validates the authorize request and returns (code, state) for the callback.</summary>
@@ -67,6 +70,8 @@ public sealed class MockOidc : HttpMessageHandler
     {
         var url = request.RequestUri!;
         Assert.Equal(Issuer, url.GetLeftPart(UriPartial.Authority));
+        ct.ThrowIfCancellationRequested();
+        if (url.AbsolutePath == TimesOut) throw new TaskCanceledException("timed out", new TimeoutException());
         return Task.FromResult(url.AbsolutePath switch
         {
             "/.well-known/openid-configuration" => Json(new
@@ -121,7 +126,7 @@ public sealed class MockOidc : HttpMessageHandler
         }
     }
 
-    private string IdToken(string nonce)
+    internal string IdToken(string nonce)
     {
         var now = Now.UtcDateTime;
         var d = new SecurityTokenDescriptor

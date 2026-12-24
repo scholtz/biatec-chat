@@ -29,7 +29,7 @@ import HoldingsCard from "../data/HoldingsCard.vue";
 import MarketCard from "../data/MarketCard.vue";
 import ActionPreviewCard from "../cards/ActionPreviewCard.vue";
 import ReceiptCard from "../cards/ReceiptCard.vue";
-import { RECEIPT_STATUSES } from "./previews";
+import { RECEIPT_STATUSES, type PreviewEntry } from "./previews";
 import { t } from "../../i18n";
 
 const props = withDefaults(
@@ -42,19 +42,23 @@ const props = withDefaults(
     busy: boolean;
     phase: SignInPhase;
     announcement: string;
+    /** Changes when the conversation was reset: the unsent draft belonged to it. */
+    resets?: number;
     /** The session's absolute expiry; the preview cards warn when it is close. */
     sessionExpiresAt?: string | null;
     agentMode?: AgentModeDisplay;
     /** The host page context, when the host set one. The chip only exists while this is set. */
     contextLabel?: string | null;
   }>(),
-  { agentMode: "analyze", contextLabel: null, sessionExpiresAt: null, tenantSuggestions: null },
+  { agentMode: "analyze", contextLabel: null, sessionExpiresAt: null, tenantSuggestions: null, resets: 0 },
 );
 const emit = defineEmits<{
-  send: [text: string, opts?: { includeContext?: boolean }];
+  send: [text: string, opts?: { includeContext?: boolean; retry?: boolean }];
   signIn: [scope: string | null];
   confirmPreview: [previewId: string];
   cancelPreview: [previewId: string];
+  /** Ask the backend again what became of an action whose outcome is not known. */
+  checkPreview: [previewId: string];
   authorizePreview: [previewId: string, scope: string];
 }>();
 
@@ -116,13 +120,21 @@ function retry(index: number) {
   for (let i = index - 1; i >= 0; i--) {
     const prev = props.messages[i]!;
     if (prev.role === "user") {
-      if (!props.busy) emit("send", prev.text);
+      if (!props.busy) emit("send", prev.text, { retry: !prev.unsent });
       return;
     }
   }
 }
 onBeforeUnmount(() => clearTimeout(copiedTimer));
 
+watch(
+  () => props.resets,
+  () => {
+    draft.value = "";
+    includeContext.value = true;
+    growInput();
+  },
+);
 // Keep the newest text in view while it streams.
 watch(
   () => props.messages.map((m) => m.text.length + m.tools.length + (m.safeCards?.length ?? 0) + (m.dataCards?.length ?? 0) + (m.previews?.length ?? 0)).join(","),
@@ -155,6 +167,8 @@ const TOOL_STATE_KEY: Record<string, string> = { Started: "chat.toolStarted", Su
 const toolState = (s: string) => (TOOL_STATE_KEY[s] ? t(TOOL_STATE_KEY[s]!) : "");
 const toolIcon = (s: string): Component => (s === "Succeeded" ? Check : s === "Failed" ? TriangleAlert : Loader);
 const cardText = (m: ChatMessage) => m.signIn?.description ?? t(m.signIn?.reason === "ElevateScope" ? "chat.elevateCard" : "chat.signInCard");
+/** The action was confirmed and it is not known (yet) whether it landed: the user can ask again. */
+const outcomeOpen = (pv: PreviewEntry) => pv.unknown != null || pv.preview.status === "Submitted" || pv.preview.steps.some((s) => s.status === "Submitted");
 const showThinking = (m: ChatMessage) => m.role === "assistant" && m.streaming && !m.text && !m.signIn && !m.error && !m.previews?.length;
 </script>
 
@@ -211,12 +225,18 @@ const showThinking = (m: ChatMessage) => m.role === "assistant" && m.streaming &
                 :prediction="pv.prediction"
                 :session-expires-at="sessionExpiresAt"
                 :submitting="pv.submitting"
+                :outcome-unknown="pv.unknown != null"
                 @confirm="emit('confirmPreview', $event)"
                 @cancel="emit('cancelPreview', $event)"
                 @authorize="(scope) => emit('authorizePreview', pv.preview.previewId, scope)"
               />
-              <div v-if="pv.note" class="bc-preview-note">
-                <p class="bc-error" role="alert">{{ pv.note }}</p>
+              <div v-if="pv.note || outcomeOpen(pv)" class="bc-preview-note">
+                <p v-if="pv.note" class="bc-error" role="alert">{{ pv.note }}</p>
+                <!-- Every "submitted" reads the same: sent, not confirmed, may still land (the backend's message is not relied on). -->
+                <p v-if="!pv.note && pv.preview.status === 'Submitted'" class="bc-muted" data-testid="submitted-note">{{ t("chat.previewSubmitted") }}</p>
+                <button v-if="outcomeOpen(pv)" type="button" class="bc-btn" data-variant="secondary" data-testid="check-outcome" :disabled="pv.checking" @click="emit('checkPreview', pv.preview.previewId)">
+                  {{ t(pv.checking ? "chat.previewChecking" : "chat.previewCheck") }}
+                </button>
                 <button v-if="pv.needsSignIn" type="button" class="bc-btn" data-variant="primary" :disabled="signingIn" @click="emit('signIn', null)">{{ t("chat.previewSignIn") }}</button>
               </div>
             </template>
@@ -259,7 +279,7 @@ const showThinking = (m: ChatMessage) => m.role === "assistant" && m.streaming &
                 <component :is="copiedId === m.id ? Check : Copy" :size="14" :stroke-width="2" aria-hidden="true" />
                 <span data-testid="copy-label">{{ copiedId === m.id ? t("chat.copied") : t("chat.copy") }}</span>
               </button>
-              <button type="button" class="bc-action" data-testid="retry" :aria-label="t('chat.retryLabel')" :disabled="busy" @click="retry(i)">
+              <button v-if="i" type="button" class="bc-action" data-testid="retry" :aria-label="t('chat.retryLabel')" :disabled="busy" @click="retry(i)">
                 <RotateCcw :size="14" :stroke-width="2" aria-hidden="true" />
                 <span>{{ t("chat.retry") }}</span>
               </button>

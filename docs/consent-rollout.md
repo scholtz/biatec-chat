@@ -60,7 +60,7 @@ deployment/biatec-chat-backend -n biatec-chat-stage` applies a ConfigMap change 
 
 | Order | Setting (environment key) | Today | Switch to | What changes | Rollback |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `Caps__OidcHonoursRequireConsent` (`Caps:OidcHonoursRequireConsent`) | `false` | `true` | A tenant soft cap or a Safe cap that would refuse now sends the user to the phone (the signing request carries `requireConsent`), because Biatec OIDC honours it. With `false` the cap is a hard stop ("can't be signed until the window frees up"). | Set `false` and restart. Pending approvals end as cancelled; nothing is signed that was not approved. |
+| 1 | `Caps__OidcHonoursRequireConsent` (`Caps:OidcHonoursRequireConsent`) | `false` | `true` | A tenant soft cap (also `soft_cap_unknown_value`) or a Safe cap that would refuse now sends the user to the phone (the signing request carries `requireConsent`), because Biatec OIDC honours it. With `false` the cap is a hard stop ("can't be signed until the window frees up"). | Set `false` and restart. Pending approvals end as cancelled; nothing is signed that was not approved. |
 | 2 | `Caps__NoDevice__Enabled` (`Caps:NoDevice:Enabled`) | `true` | `false` | The backend stops applying its own reduced daily cap (`Caps:NoDevice:DailyCapEur`, default as in code) and its refusal for users without an active device; Biatec OIDC enforces the rule itself (`403 consent_unavailable`, `daily_cap_exceeded`). | Set `true` and restart. The fallback applies again at once. |
 
 Rules for the order:

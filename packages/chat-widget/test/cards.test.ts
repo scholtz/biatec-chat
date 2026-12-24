@@ -338,6 +338,23 @@ describe("model", () => {
     f.steps[0]!.assets![0]!.fiatValue = null;
     expect(downside(f)).toBeNull();
   });
+  it.each([
+    [ActionPreviewCard, "Cancelled", "Cancelled", "Cancelled"],
+    [ActionPreviewCard, "Failed", "Failed", "Failed"],
+    [ActionPreviewCard, "Expired", "Expired", "Expired"],
+    [ReceiptCard, "Completed", "Failed", "Failed"],
+  ] as const)("an action with a done step and one that ended is completed in part, and the steps say which (%#)", (component, whole, step, label) => {
+    const f = fixture({ status: whole });
+    f.steps = [
+      { ...f.steps[0]!, stepId: "s1", index: 0, status: "Completed" },
+      { ...f.steps[0]!, stepId: "s2", index: 1, status: step },
+    ];
+    const w = mount(component as typeof ActionPreviewCard, { props: { preview: f, consent: { previewId: f.previewId, stepId: "s2", state: "Denied" } } });
+    expect(w.get("article").attributes("data-status")).toBe("partial");
+    expect(w.get(".bc-card-head").text()).toContain("Completed in part");
+    expect(w.findAll(".bc-step .bc-badge").map((b) => b.text())).toEqual(["Completed", label]);
+    expect(w.find("[data-test=countdown]").exists()).toBe(false);
+  });
   it("downside is null for a partially priced or mixed-currency multi-step action", () => {
     const step = (id: string, fiatValue: string | null, fiatCurrency: string | null) => ({
       ...fixture().steps[0]!,

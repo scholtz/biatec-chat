@@ -145,7 +145,7 @@ is `backendUrl` plus the route (`packages/chat-widget/test/path-mount.test.ts`).
 
 | Where | What |
 |---|---|
-| Ingress | Two hops, in two clusters (`beta.dex.biatec.io` and `stage.chat.biatec.io` resolve to different ingress controllers). **DEX cluster** (BiatecDEX `k8s/beta/deployment-beta.yaml`): an Ingress for `/(chat(?:/.*)?)$` with `rewrite-target: /$1` (the capture is the whole path, so the rewrite is the identity; the prefix is never stripped) to an ExternalName Service `stage.chat.biatec.io:443`, `backend-protocol: HTTPS`, keeping the `Host` header `beta.dex.biatec.io`; the DEX Ingress owns the host's certificate and the catch-all `/(.*)`. The `$` matters: without it `/chatty` matches as `/chat`. Server-sent events need `proxy-buffering: "off"` and a read timeout of about 300 s. The certificate of the chat side is not verified yet (BiatecDEX#87; ingress-nginx only verifies with a CA Secret, which the DEX deploy token cannot create). **Chat cluster** (this repo, `k8s/stage/dex-beta-ingress.yaml`): an Ingress for host `beta.dex.biatec.io`, the same path with the same identity rewrite, to the backend Service; it routes the request that arrives with that Host. `k8s/stage/dex-beta-ingress-test/run.sh` checks this rule, and BiatecDEX `k8s/beta/ingress-test/run.sh` the DEX rule, against a real ingress-nginx v1.12 in kind. History: T-115 assumed one cluster and an in-cluster ExternalName name (504 after 5 s: the name does not exist in the DEX cluster); T-116 and BiatecDEX#84 fixed it. |
+| Ingress | Two hops, in two clusters (`beta.dex.biatec.io` and `stage.chat.biatec.io` resolve to different ingress controllers). **DEX cluster** (BiatecDEX `k8s/beta/deployment-beta.yaml`): an Ingress for `/(chat(?:/.*)?)$` with `rewrite-target: /$1` (the capture is the whole path, so the rewrite is the identity; the prefix is never stripped) to an ExternalName Service `stage.chat.biatec.io:443`, `backend-protocol: HTTPS`, keeping the `Host` header `beta.dex.biatec.io`; the DEX Ingress owns the host's certificate and the catch-all `/(.*)`. The `$` matters: without it `/chatty` matches as `/chat`. Server-sent events need `proxy-buffering: "off"` and a read timeout of about 300 s. The certificate of the chat side must be verified, which the DEX side does not do yet (BiatecDEX#87): see "Verifying the hop" below. **Chat cluster** (this repo, `k8s/stage/dex-beta-ingress.yaml`): an Ingress for host `beta.dex.biatec.io`, the same path with the same identity rewrite, to the backend Service; it routes the request that arrives with that Host, over HTTPS only (plain HTTP gets a 308 to `https://beta.dex.biatec.io/...`, so the DEX side has to keep `backend-protocol: HTTPS`). `k8s/stage/dex-beta-ingress-test/run.sh` checks this rule, and BiatecDEX `k8s/beta/ingress-test/run.sh` the DEX rule, against a real ingress-nginx v1.12 in kind. History: T-115 assumed one cluster and an in-cluster ExternalName name (504 after 5 s: the name does not exist in the DEX cluster); T-116 and BiatecDEX#84 fixed it. |
 | Backend | `Hosting:Mounts` = host `beta.dex.biatec.io`, prefix `/chat` (`k8s/stage/backend-config.patch.yaml`, which also carries the client key `biatec-dex` for the deploy; the backend ignores it). The backend moves the prefix to the path base; the prefix is matched exactly (`/CHAT/...` is 404), the host answers only `/chat/session`, `/chat/chat`, `/chat/auth`, `/chat/public` and `/chat/.well-known` (the widget's calls and the evidence keys), so `/chat/health`, `/chat/onboarding/**` (tenant onboarding and the operator routes), `/chat/contracts`, `/chat/openapi` and anything added to the backend under a new first segment are 404 (the list is by first segment: a route added under one of those five is reachable), and so is any path with an empty segment (`/chat//x`); probes address the pod by IP, never through a mount, and the backend's own `POST /chat/messages` is reached at `/chat/chat/messages`. The URLs it hands to the browser (sign-in popup, cards) carry the prefix. |
 | Tenant | The stage deploy provisions tenant `mount-beta-dex-biatec-io` for the host from the overlay: copy of `biatec-chat` with redirect URI `https://beta.dex.biatec.io/chat/auth/callback` (it must be exactly that; otherwise the backend logs an error and refuses to start a sign-in with a 503), allowed origin `https://beta.dex.biatec.io`, client key `biatec-dex`. Later deploys only add the origin and key if missing. It starts with limits updates and x402 payments off (an operator enables what the DEX needs through the tenant policy API). |
 | Biatec OIDC | The client of the stage tenant must allow the redirect URI `https://beta.dex.biatec.io/chat/auth/callback` (operator step at `stage.oidc.biatec.io`). |
@@ -158,10 +158,60 @@ backend reads neither, by design (see PRODUCT-DESCRIPTION.md, "Path-mounted host
 
 ```bash
 curl -i https://beta.dex.biatec.io/chat/session/probe   # 200 and a Set-Cookie: __Host-biatec_session=...; path=/; secure; httponly; samesite=lax
+curl -i http://stage.chat.biatec.io/chat/session/probe -H 'Host: beta.dex.biatec.io'   # 308 to https: the chat cluster does not serve the host over plain http
 curl -i https://beta.dex.biatec.io/health               # the DEX app, not the chat backend
 curl -i https://beta.dex.biatec.io/chat/health          # 404: no probe route behind the mount
 curl -i https://stage.chat.biatec.io/health             # 200 Healthy: the backend itself
 ```
+
+#### Verifying the hop (to do by the owner of BiatecDEX, BiatecDEX#87)
+
+The DEX cluster forwards sessions to the chat cluster over the internet, so it has to check whom it talks to. The certificate to expect is the
+one of `stage.chat.biatec.io`. Verify it by **issuer chain and host name only**: cert-manager renews it every month or two **with a new private
+key**, so a pinned certificate, public key or fingerprint would take the chat down at the next renewal. Never pin one, and do not ask for
+`rotationPolicy: Never` on the chat side.
+
+1. **First the Secret, once, by a cluster admin** (the DEX deploy token cannot manage Secrets). It holds root certificates, which are public, and
+   no private key. Without the Secret ingress-nginx answers 503 on `/chat` as soon as the annotations are there, so the order matters. The roots
+   are those of [Let's Encrypt](https://letsencrypt.org/certificates/) (check the list there; the chat side's issuer is the cert-manager
+   `letsencrypt-dns` ClusterIssuer). Take all of them, not only the one in use today, so that a change of the default chain or of the key type
+   needs nothing here:
+
+   ```bash
+   for f in isrgrootx1 isrg-root-x2 gen-y/root-ye gen-y/root-yr; do curl -fsS "https://letsencrypt.org/certs/$f.pem"; echo; done > ca.crt
+   grep -c 'BEGIN CERTIFICATE' ca.crt   # 4
+   # must print "Verification: OK" before anything is applied
+   openssl s_client -connect stage.chat.biatec.io:443 -servername stage.chat.biatec.io -verify_hostname stage.chat.biatec.io \
+     -CAfile ca.crt -no-CApath -no-CAstore -verify_return_error </dev/null | grep 'Verif'
+   kubectl -n biatec create secret generic biatec-chat-upstream-ca --from-file=ca.crt=ca.crt
+   ```
+
+2. **Then the annotations** `proxy-ssl-secret`, `proxy-ssl-verify`, `proxy-ssl-verify-depth`, `proxy-ssl-name` and `proxy-ssl-server-name` on the
+   Ingress `biatec-dex-beta-chat`, exactly as in
+   [`k8s/stage/dex-beta-ingress-test/dex-side.yaml`](../k8s/stage/dex-beta-ingress-test/dex-side.yaml). Keep the depth of 3: the default
+   chains of Let's Encrypt have up to three intermediates, and ingress-nginx allows only one unless told otherwise.
+   `proxy-ssl-name` has the risk level High in ingress-nginx. A controller whose ConfigMap sets `annotations-risk-level` below High (the default
+   is High) refuses the whole Ingress: the apply fails with "annotation group ProxySSL contains risky annotation", or, without the admission
+   webhook, `/chat` is no longer routed. Check that setting first, and do not drop the annotation to get past it: it is the host name check.
+3. **Check that the verification is in effect.** A 200 on `/chat/session/probe` does not show it, because the answer is the same without the
+   verification. The configuration of the running controller does (its namespace and name may differ in your cluster):
+
+   ```bash
+   kubectl -n ingress-nginx exec deploy/ingress-nginx-controller -- nginx -T 2>/dev/null \
+     | sed -n '/## start server beta.dex.biatec.io/,/## end server/p' | grep -E 'proxy_ssl_(verify|verify_depth|name|server_name) '
+   # proxy_ssl_verify on;  proxy_ssl_verify_depth 3;  proxy_ssl_name stage.chat.biatec.io;  proxy_ssl_server_name on;
+   # no output: the annotations are not in effect
+   curl -i https://beta.dex.biatec.io/chat/session/probe   # and it still works: 200
+   ```
+
+   A 502 means that the certificate was refused; the log of the DEX ingress controller says why (`upstream SSL certificate ...`). Rollback:
+   remove the five annotations.
+
+After that nothing has to be done at a renewal. The Secret changes only when Let's Encrypt replaces its roots, or when the chat side moves to
+another certificate authority: add the new root first, change the issuer afterwards. The chat side needs no change and no particular order; it
+already presents the right certificate when it is asked for `stage.chat.biatec.io`. `k8s/stage/dex-beta-ingress-test/run.sh` proves the
+annotations with a second ingress-nginx: a certificate of the trusted root is accepted, also after a renewal with a new key and another
+intermediate, and one of another root or for another name is refused with a 502.
 
 ## Known limitations
 

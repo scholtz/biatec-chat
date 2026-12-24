@@ -11,6 +11,7 @@ using Biatec.Chat.Core.Data;
 using Biatec.Chat.Core.Previews;
 using Biatec.Chat.Tools.Algod;
 using Biatec.Chat.Tools.Mcp;
+using Biatec.Chat.Tools.Signing;
 using Biatec.Chat.Tools.Wallet.Transfer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -306,6 +307,27 @@ public sealed class TransferTests : IClassFixture<TransferTests.DbFixture>, IAsy
         Assert.Equal(["getCryptoBalance", "getCryptoBalance", "createOptInTransaction"], _mcp.Networks.Select(n => n.Split(':')[0]));
         Assert.All(_mcp.Networks, n => Assert.Equal(mcpCode, n.Split(':')[1]));
         Assert.Equal(network, r.Request!.Network); // the model-facing name is unchanged
+    }
+
+    /// <summary>T-260: what the soft cap counts for the group the executor really built and stored, read back as a confirm does.</summary>
+    [Fact]
+    public async Task The_group_of_a_mainnet_transfer_has_a_value_for_the_caps()
+    {
+        const ulong usdc = 31566704, eurs = 227855942;
+        FundMine();
+        _mcp.GenesisId = "mainnet-v1.0";
+        _mcp.GenesisHash = MainnetHash;
+        var (svc, _, db) = NewService();
+        var r = await svc.StartAsync(Ctx, _conversation, Req(Stranger, network: "mainnet"), default); // 1.5 ALGO
+        Assert.False(r.IsError, r.Message);
+
+        var preview = await db.ActionPreviews.AsNoTracking().SingleAsync(x => x.ConversationId == _conversation);
+        var step = await db.ActionSteps.AsNoTracking().SingleAsync(x => x.PreviewId == preview.Id);
+        var group = SignedGroupVerifier.VerifyUnsigned(JsonSerializer.Deserialize<string[]>(step.UnsignedGroup!)!, step.SubjectHash);
+        var market = Microsoft.Extensions.Options.Options.Create(new Biatec.Chat.Tools.Market.MarketOptions());
+        var prices = new Caps.FakePrices { AsOf = _clock.GetUtcNow(), Prices = { [(usdc, eurs)] = 0.9m, [(0, usdc)] = 0.2m } };
+        var valuer = new Biatec.Chat.Tools.Caps.Valuation.ActionValuer(new Biatec.Chat.Tools.Caps.Valuation.EurPrices(prices, market, _clock), null, null, market);
+        Assert.Equal(new Biatec.Chat.Tools.Caps.Valuation.ActionValue(0.27m, true, _clock.GetUtcNow()), await valuer.ValueAsync(preview, group));
     }
 
     [Fact]
@@ -615,7 +637,7 @@ public sealed class TransferTests : IClassFixture<TransferTests.DbFixture>, IAsy
         var card = TransferCard.Map(r);
         Assert.Equal("Send 2.5 USDC (ASA 10458941) from " + Mine.EncodeAsString()[..6] + "..." + Mine.EncodeAsString()[^6..] + " to " + Stranger.EncodeAsString()[..6] + "..." + Stranger.EncodeAsString()[^6..], card.Intent);
         Assert.Equal(r.Snapshot.Steps[0].SubjectHash, card.Steps[0].GroupHash);
-        Assert.Equal("1000", card.Steps[0].FeeAmount);
+        Assert.Equal("0.001 ALGO", card.Steps[0].FeeAmount);
     }
 
     [Fact]

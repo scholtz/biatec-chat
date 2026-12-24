@@ -28,13 +28,13 @@ public static class SafeAbi
 
     public static bool Calls(Transaction tx, byte[] selector) => Args(tx) is { Count: > 0 } a && a[0].AsSpan().SequenceEqual(selector);
 
-    /// <summary>The safe name a createApplication call encodes.</summary>
-    public static string DeployName(Transaction tx)
+    /// <summary>The safe name and the validator application a createApplication call encodes.</summary>
+    public static (string Name, ulong ValidatorAppId) DeployArgs(Transaction tx)
     {
         var a = Args(tx);
         if (a.Count != 3 || !a[0].AsSpan().SequenceEqual(CreateApplication) || a[2].Length != 8)
             throw new SafeBuildException("The deployment is not an algo-safe createApplication call.");
-        return Str(a[1], 0, whole: true);
+        return (Str(a[1], 0, whole: true), U64(a[2], 0));
     }
 
     public static EncodedSignerGroup BootstrapGroupArgs(Transaction tx)

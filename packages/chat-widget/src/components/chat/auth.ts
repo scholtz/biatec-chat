@@ -66,11 +66,14 @@ export class AuthClient {
     return this.start(AUTH_PATHS.elevatePopup, { scope });
   }
 
-  /** "Failed" also covers an unknown or expired request; a network error returns null so the caller keeps polling. */
-  async status(id: string): Promise<SignInStatus | null> {
+  /**
+   * "Failed" is the backend's own answer. "Unknown" is a 401 or 404: the request or its session is not known, which is also what the browser
+   * gets while a sign-in completes. A network error returns null so the caller keeps polling.
+   */
+  async status(id: string): Promise<SignInStatus | "Unknown" | null> {
     try {
       const res = await this.f(this.cfg.backendUrl + AUTH_PATHS.popupStatus(id), { credentials: "include", headers: this.headers() });
-      if (res.status === 401 || res.status === 404) return "Failed";
+      if (res.status === 401 || res.status === 404) return "Unknown";
       if (!res.ok) return null;
       return ((await res.json()) as { status?: SignInStatus }).status ?? null;
     } catch {

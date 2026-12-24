@@ -19,7 +19,7 @@ const GENESIS: Record<string, string> = { mainnet: "mainnet-v1.0", testnet: "tes
 export async function clammContext(ctx: BuildContext): Promise<ClammContext> {
   const expected = GENESIS[ctx.network];
   if (!expected) throw new Error(`no Biatec CLAMM deployment is known for network ${ctx.network}`);
-  const algod = new algosdk.Algodv2("", ctx.algodUrl, "");
+  const algod = new algosdk.Algodv2("", ctx.algodUrl);
   const params = await algod.getTransactionParams().do();
   // The app ids follow from the chain itself (genesis id), and the chain must be the one the caller named, so a
   // misconfigured algod URL can't build a group for another chain than the one the user is shown.

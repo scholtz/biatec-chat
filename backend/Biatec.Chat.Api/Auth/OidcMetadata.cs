@@ -70,7 +70,7 @@ public sealed class OidcMetadataProvider(IHttpClientFactory http, IOptions<OidcO
                     : new Uri(Issuer + "/connect/endsession"),
             };
         }
-        catch (Exception ex) when (ex is not OidcException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not OidcException && (ex is not OperationCanceledException || !ct.IsCancellationRequested)) // an HTTP timeout is an OperationCanceledException too; only the caller's own ends the request
         {
             throw new OidcException("OIDC discovery failed.", ex);
         }
@@ -99,7 +99,7 @@ public sealed class OidcMetadataProvider(IHttpClientFactory http, IOptions<OidcO
                 _keys = new JsonWebKeySet(json).GetSigningKeys().ToList();
                 _keysAt = clock.GetUtcNow();
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) // also a timeout
             {
                 throw new OidcException("Fetching the OIDC signing keys failed.", ex);
             }

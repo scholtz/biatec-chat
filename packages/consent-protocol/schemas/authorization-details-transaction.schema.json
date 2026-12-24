@@ -38,7 +38,7 @@
         "transfers": {
           "type": "array",
           "maxItems": 16,
-          "description": "Everything the sender sends out, one entry per payment or asset transfer, in group order. Transfers of other senders in the group are not listed. A group with a close-to address, a clawback or a rekey is not described here and is not consentable (spec section 3.1).",
+          "description": "Everything the sender sends out, one entry per payment or asset transfer, in group order. Transfers of other senders in the group are not listed. A group with a close-to address, a clawback, a rekey or fees above the ceiling is not described here and is not consentable (spec section 3.1); the fee is not part of the details.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -54,7 +54,7 @@
         "applications": {
           "type": "array",
           "maxItems": 16,
-          "description": "Every application the group calls. `trusted` is true only when the user trusted this application for this client on their own phone; there is no operator list.",
+          "description": "Every application the group calls, with a plain call or an opt-in: any other operation is not consentable (spec section 3.1). `trusted` is true only when the user trusted this application for this client on their own phone; there is no operator list.",
           "items": {
             "type": "object",
             "additionalProperties": false,

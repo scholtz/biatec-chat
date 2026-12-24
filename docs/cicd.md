@@ -15,15 +15,55 @@ production has none. See "Demo site" below and [demo-site.md](demo-site.md).
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | every pull request; called by `deploy-stage.yml`; manual run | backend `dotnet test` (with Postgres and Redis containers); build of `chat-protocol`, `chat-widget` and `builders`, typecheck of `chat-widget` and `builders`, tests of `chat-widget`, `builders`, `consent-protocol` and `mock-oidc`, plus the consent conformance suite and the `evidence-verifier` tests (`e2e` is not run in CI); the demo site (`pnpm --filter demo build`, `pnpm --filter demo test`); Flutter analyze + test of the authenticator (job `authenticator`, with the release build), and the job `authenticator-security`: the lockfile is committed and unchanged by `pub get`, an OSV scan of `pubspec.lock`, a CycloneDX SBOM artifact, the source gates (`tool/gates.dart`: no `print` or `debugPrint` in `lib/`, no secret-like strings), the MASVS matrix check (`tool/matrix_check.dart`, [AUTHENTICATOR-SECURITY.md](AUTHENTICATOR-SECURITY.md)) and the hardening and pinning tests by name; Docker builds (no push) of the backend, builders, mock OIDC and demo images, the demo with `BACKEND_URL=https://backend.invalid`; `kubectl kustomize` of both overlays; the deploy RBAC check (`k8s/rbac/check_role.py`, its self-test and the preflight test) |
+| [`ci.yml`](../.github/workflows/ci.yml) | every pull request; called by `deploy-stage.yml`; manual run | backend `dotnet test` (with Postgres and Redis containers); build of `chat-protocol`, `chat-widget` and `builders`, typecheck of `chat-widget`, `builders` and `e2e`, tests of `chat-widget`, `builders`, `consent-protocol` and `mock-oidc`, plus the consent conformance suite and the `evidence-verifier` tests, and the demo script (`e2e`) against the mock OIDC, which needs no AWS account, no real Biatec OIDC and no secret; the demo site (`pnpm --filter demo build`, `pnpm --filter demo test`); Flutter analyze + test of the authenticator (job `authenticator`, with the release build), and the job `authenticator-security`: the lockfile is committed and unchanged by `pub get`, an OSV scan of `pubspec.lock`, a CycloneDX SBOM artifact, the source gates (`tool/gates.dart`: no `print` or `debugPrint` in `lib/`, no secret-like strings), the MASVS matrix check (`tool/matrix_check.dart`, [AUTHENTICATOR-SECURITY.md](AUTHENTICATOR-SECURITY.md)) and the hardening and pinning tests by name; the job `authenticator-contract` (see "Authenticator contract tests"); the job `dependencies`: known advisories in the npm lockfile and the NuGet packages (`infra/ci/check_dependencies.py`, [security-notes-dependencies.md](security-notes-dependencies.md)); in a stage deploy an unreachable registry is only a warning; Docker builds (no push) of the backend, builders, mock OIDC and demo images, the demo with `BACKEND_URL=https://backend.invalid`; every npm install in a Dockerfile uses the repository's `.npmrc` (`infra/ci/check_dockerfile_installs.py`); the builders image holds exactly the npm packages of `builders/sidecar/runtime-packages.txt` (`infra/ci/check_sidecar_image.py`) and gives the same answers as its source (`builders/sidecar/test/image.test.ts`); `kubectl kustomize` of both overlays; the deploy RBAC check (`k8s/rbac/check_role.py`, its self-test and the preflight test) and the offline test of the AWS scripts (`infra/aws/test-scripts.sh`, with a fake `aws`) |
+| [`authenticator-windows.yml`](../.github/workflows/authenticator-windows.yml) | pull requests and pushes to `main` that change `apps/biatec_authenticator/windows/`, the `pubspec.yaml` or `pubspec.lock` of the app, or the workflow; manual run | the release build of the Windows app and the native tests of `apps/biatec_authenticator/windows/test`. No deploy waits for it: a failure on `main` shows only in its own run |
+| [`dependency-scan.yml`](../.github/workflows/dependency-scan.yml) | every day at 05:23 UTC on `main`; manual run | the check of the job `dependencies` (`infra/ci/check_dependencies.py`), with `contents: read` and no secrets, so that a new advisory does not first show up on an unrelated pull request. **Who sees a failing run:** GitHub notifies only the person who last changed the `cron` line, according to their own notification settings for Actions; everyone else sees it in the Actions tab. It opens no issue. GitHub turns scheduled workflows of a public repository off after 60 days without repository activity |
 | [`deploy-stage.yml`](../.github/workflows/deploy-stage.yml) | push to `main` (except `kanban/**`, `docs/**`, `*.md`) and manual run | runs `ci.yml`, builds and pushes `scholtz2/biatec-chat-backend`, `scholtz2/biatec-chat-builders` and `scholtz2/biatec-chat-demo` (built with `BACKEND_URL` from `STAGE_URL`) as `<version>-beta` and the moving `stage` tag, then `deploy.yml` to `Stage` with `url` = `STAGE_URL` |
-| [`promote-production.yml`](../.github/workflows/promote-production.yml) | manual only (Actions → promote-production → Run workflow) | takes a stage version (empty = what `stage` runs now), re-tags the backend and builders images `<version>-beta` → `<version>-main` without rebuilding (same digest, checked; the demo image is not re-tagged), then `deploy.yml` to `Production` with `url` `https://chat.biatec.io` |
-| [`publish-widget.yml`](../.github/workflows/publish-widget.yml) | push to `main` and pull requests touching `packages/chat-widget/**`, `packages/chat-protocol/**` or the workflow; `chat-widget-v<version>` tag push; manual run (publishes only with "dry_run" unticked) | **Releasing = merge a PR that bumps `version` in `packages/chat-widget/package.json` and adds its CHANGELOG.md section.** First checks whether the version changed in the push and whether it is already on npm (public registry, no auth). Push to `main` with a new, unpublished version: builds, typechecks and tests `@biatec/chat-widget`, packs it, publishes the tarball to npm with provenance in the `npm` environment, then (job `release`, the only one with `contents: write`) creates the tag `chat-widget-v<version>` and a GitHub release with that CHANGELOG section. Unchanged or already published version: publishes nothing, `::notice` says why (a `::warning` when the unchanged version is not on npm, i.e. an earlier release failed). Only a version greater than the highest published release (semver) is published; a lower or equal one fails the check. Prereleases (`x.y.z-<id>…`) go to the npm dist-tag `<id>` (`next` if it isn't a word), never `latest`, and get a GitHub prerelease. Tag push or manual non-dry run: the same publish, tag and release for the version in `package.json`, only for a commit on `main` (other refs fail), skipped if that version is on npm, so the workflow's own tag never publishes twice; the publish job re-checks npm right before publishing, so a tag and a merge racing for one version publish it once. Pull requests and dry runs: build, test, pack, `npm publish --dry-run` (skipped with a notice for a version already on npm, which npm rejects), and (for a PR into `main`) a notice saying whether merging would publish. Auth: npm trusted publishing (OIDC); fallback the `npm` environment secret `NPM_TOKEN` (0.1.0, the first publish, is done). See [packages/chat-widget/README.md, "Publishing"](../packages/chat-widget/README.md#publishing) |
-| [`deploy.yml`](../.github/workflows/deploy.yml) | called by the two above | in the given environment (namespace must already exist): verifies the cosign signature of each overlay image and pins its digest (see "Image signing"), syncs `biatec-chat-generated`, `biatec-chat-secrets` and `biatec-chat-aws`, pins the tag in the overlay, renders it with `kubectl kustomize` and applies the result, waits for Postgres and Redis, applies database migrations, upserts the tenant, registers the demo origin when the overlay has the demo (see "Demo site"), waits for builders, backend and, when present, the demo |
+| [`promote-production.yml`](../.github/workflows/promote-production.yml) | manual only (Actions → promote-production → Run workflow) | takes a stage version (empty = what `stage` runs now), re-tags the backend and builders images `<version>-beta` → `<version>-main` without rebuilding (same digest, checked; the demo image is not re-tagged), resolves the commit those images were built from (see "Promoting an older version"), then `deploy.yml` to `Production` with `url` `https://chat.biatec.io` |
+| [`publish-widget.yml`](../.github/workflows/publish-widget.yml) | push to `main` and pull requests touching `packages/chat-widget/**`, `packages/chat-protocol/**` or the workflow; `chat-widget-v<version>` tag push; manual run (publishes only with "dry_run" unticked) | **Releasing = merge a PR that bumps `version` in `packages/chat-widget/package.json` and adds its CHANGELOG.md section.** First checks whether the version changed in the push and whether it is already on npm (public registry, no auth). Push to `main` with a new, unpublished version: builds, typechecks and tests `@biatec/chat-widget`, packs it, publishes the tarball to npm with provenance in the `npm` environment, then (job `release`, the only one with `contents: write`) waits until npm serves the version with the same integrity as the tarball it packed, and only then creates the tag `chat-widget-v<version>` and a GitHub release with that CHANGELOG section. Unchanged or already published version: publishes nothing, `::notice` says why (a `::warning` when the unchanged version is not on npm, i.e. an earlier release failed). Only a version greater than the highest published release (semver) is published; a lower or equal one fails the check. Prereleases (`x.y.z-<id>…`) go to the npm dist-tag `<id>` (`next` if it isn't a word), never `latest`, and get a GitHub prerelease. Tag push or manual non-dry run: the same publish, tag and release for the version in `package.json`, only for a commit on `main` (other refs fail), skipped if that version is on npm and has its GitHub release, so the workflow's own tag never publishes twice (published but without a release: only the tag and the release are made); the publish job re-checks npm right before publishing, so a tag and a merge racing for one version publish it once. Pull requests and dry runs: build, test, pack, `npm publish --dry-run` (skipped with a notice for a version already on npm, which npm rejects), and (for a PR into `main`) a notice saying whether merging would publish. Auth: npm trusted publishing (OIDC); fallback the `npm` environment secret `NPM_TOKEN` (0.1.0, the first publish, is done). See [packages/chat-widget/README.md, "Publishing"](../packages/chat-widget/README.md#publishing) |
+| [`deploy.yml`](../.github/workflows/deploy.yml) | called by the two above | in the given environment (namespace must already exist): verifies the cosign signature of each overlay image and pins its digest (see "Image signing"), syncs `biatec-chat-generated`, `biatec-chat-secrets` and `biatec-chat-aws`, pins the tag in the overlay, renders it with `kubectl kustomize`, marks the pods with the versions of the secrets they read (see "Changing a secret") and applies the result, waits for Postgres and Redis, applies database migrations, upserts the tenant, registers the demo origin when the overlay has the demo (see "Demo site"), waits for builders, backend and, when present, the demo |
 | [`kanban-sync.yml`](../.github/workflows/kanban-sync.yml) | push to `main`; manual run | marks merged task PRs done on the kanban board, moves unblocked dependants to backlog and regenerates `kanban/BOARD.md` (commits to `main`) |
 
 Production is never deployed by a push. Production deploys need a human approval: the `Production` environment must have required
 reviewers (see "The deploy identity" below for the commands); the deploy job then waits for approval. A single reviewer who also starts the promotion can approve their own run; add a second reviewer and set `prevent_self_review` if the team wants a real second pair of eyes.
+
+**Order: backend first, then the widget.** Publish a new widget version only after the backend of the same commit runs in production: the
+promotion is done and "Wait for rollout" is green. Merging the version bump publishes at once, so merge it after that. A widget that is newer
+than its backend still pauses and lowers the agent mode (it falls back to the older request), but cannot raise the mode or resume. After a
+backend rollback the same holds until the backend is rolled forward.
+
+## Authenticator contract tests
+
+The job `authenticator-contract` runs the app's real clients against the mock Biatec OIDC of this repository
+(`infra/ci/authenticator_contract.mjs`, which can be run by hand the same way). A pass says nothing about the real Biatec OIDC. It runs when
+the app, `packages/consent-protocol/` (the protocol and the mock), the script or `ci.yml` changes, and always on `main`. A pull request
+that changes only `pnpm-lock.yaml` does not start it; the mock's own tests and the conformance suite in the job `js` run then.
+
+- **Contract tests:** the seven known files are listed by name in the script, and one that is missing is a failure. A new file is found by
+  itself when it is named `mock_oidc*_contract_test.dart` or contains the text `MOCK_OIDC_URL`. A skipped test or a file without a test that
+  ran is a failure.
+- **With device proofs required** (`MOCK_DEVICE_PROOF=1`): `device_proof_test.dart` must pass. The enrollment test cannot pass yet, because
+  the app sends no proof there (BCHAT-076, task T-279). It runs, and only the known failure (the mock refuses the recovery code with "device proof: missing")
+  is shown as a warning that starts with "NOT YET" in a green job; a failure for any other reason fails the job. When it passes, which needs
+  the fix in the app and the proof signer passed to the client in the test, the job fails until `ENROLLMENT_WITH_PROOF` in `ci.yml` is
+  changed from `not-yet` to `required`. The
+  other contract test files build their clients without a proof signer, so they run without proofs only.
+
+## Promoting an older version
+
+A promotion deploys one commit: the images of the version, and the overlay, database migrations and `k8s/rbac/preflight.sh` of the commit
+they were built from. Only the workflow steps themselves are those of `main` when the promotion is started, so it must be started from
+`main`; a version too old for today's steps fails instead of being adapted.
+
+- The commit is read from the revision label of the images, not from the seven digits in the version. All images must name the same
+  commit, it must match the version and be on `main`; otherwise nothing is re-tagged. `deploy.yml` checks the label again after the
+  approval, by digest, and against the commit in the signing certificate. The label check always stops a promotion; the certificate
+  check does so only when `IMAGE_SIGNING_REQUIRED` is `true` (next section).
+- **A version older than the database is refused.** Migrations are only ever added. If the production database has a migration that the
+  promoted commit does not contain, the deploy names it and stops before it writes anything to the cluster. Fix forward: promote a
+  version that has the migration. There is no override in the workflow; running older code on a newer schema is a decision for a cluster
+  admin (for the version that ran before, `kubectl rollout undo deployment/biatec-chat-backend`), after checking that the migrations named are compatible with it.
+- If Postgres has a volume but does not answer, its migrations are unknown and the promotion stops too: repair Postgres first.
 
 ## Image signing
 
@@ -39,11 +79,18 @@ verified digest into the overlay, so the cluster runs the digest that was checke
 re-pointing a tag at an older signed image fails too. While enforcement is off, a problem reading the registry also only warns and that
 image deploys by tag, as before.
 
-**Enforcement is off until you turn it on.** The signing steps only run on GitHub, so they could not be tried before they were merged.
-Until the repository variable `IMAGE_SIGNING_REQUIRED` is `true`, a signing failure or an unsigned image is a warning and the deploy
-continues (still by digest). After one stage deploy shows `Verified scholtz2/...` for all three images in its log, set the variable
-(Settings → Secrets and variables → Actions → Variables); from then on an unsigned image fails the build and the deploy. Promoting
-a version built before signing existed fails the same way once enforcement is on.
+**Enforcement is off until you turn it on.** Until the repository variable `IMAGE_SIGNING_REQUIRED` is `true`, a signing failure or an unsigned
+image is a warning and the deploy continues (still by digest). The condition for switching it on is met: the stage deploy of 2026-11-17 logged
+`Verified scholtz2/...` for all three images, and as long as that is so, each deploy says in a notice that only the variable is missing. The step, by a repository admin:
+
+```
+gh variable set IMAGE_SIGNING_REQUIRED --body true
+```
+
+Set it for the repository, not for one environment: the build that signs belongs to no environment and would go on treating a failure as a
+warning. From then on an unsigned image fails the build and the deploy, and so does an outage of Sigstore; a promotion of a version built before
+signing existed (2026-10-23) fails too. The value must be exactly `true` or `false`: a deploy stops at anything else instead of
+silently not enforcing. To undo it: `gh variable delete IMAGE_SIGNING_REQUIRED`.
 
 Verify an image by hand, and read its SBOM:
 
@@ -58,8 +105,10 @@ A manual run of `deploy-stage` from a branch other than `main` signs with that b
 
 Base images are pinned by digest in every Dockerfile (`FROM image:tag@sha256:...`); `infra/ci/check_dockerfile_pins.py` fails CI for an
 unpinned one, and Dependabot opens a weekly pull request when a pinned tag has a new digest. The runtime images `postgres:16` and
-`redis:7` in `k8s/base` and the compose file are still by tag: pinning them would roll the databases to the newest minor on the next
-deploy, so that is a separate, planned change.
+`redis:7` in `k8s/base` and the compose file are still by tag: a digest picked here could change the version, or the system libraries under
+the indexes, of a running database. Pin what runs instead: read it with
+`kubectl -n <ns> get pods -l 'app.kubernetes.io/name in (biatec-chat-postgres,biatec-chat-redis)' -o jsonpath='{range .items[*]}{.status.containerStatuses[0].imageID}{"\n"}{end}'`
+and write that digest behind the tag (`postgres:16@sha256:...`), first checking that stage and production run the same one.
 
 ## Secrets
 
@@ -75,25 +124,58 @@ Settings → Secrets and variables → Actions:
 | `AWS_ROLE_ARN` | `Stage` and `Production` | Bedrock role from `infra/aws/rolesanywhere.sh` (aws-setup.md §3), e.g. `arn:aws:iam::<account>:role/biatec-chat-bedrock-role` |
 | `AWS_TRUST_ANCHOR_ARN`, `AWS_PROFILE_ARN` | `Stage` and `Production` | IAM Roles Anywhere trust anchor and profile ARNs, printed by the same script |
 | `AWS_CLIENT_CERT`, `AWS_CLIENT_KEY` | `Stage` and `Production`, each its own | PEM client certificate and private key for that environment (`rolesanywhere-out/stage/…` for `Stage`, `…/main/…` for `Production`); expire after 90 days (`CERT_DAYS`), see aws-setup.md "Renewing" |
-| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `Stage` and `Production`, each its own | Passwords of the in-cluster Postgres and Redis: `openssl rand -hex 24`. **Never change `POSTGRES_PASSWORD` after the first deploy** (Postgres reads it only when its volume is first created) |
+| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `Stage` and `Production`, each its own | Passwords of the in-cluster Postgres and Redis: `openssl rand -hex 24`. **Never change `POSTGRES_PASSWORD` after the first deploy** (Postgres reads it only when its volume is first created; the new backend pods could not sign in to it and the deploy would fail) |
 | `BUILDERS_INTERNAL_SECRET` | `Stage` and `Production`, each its own | Shared secret between backend and builders: `openssl rand -hex 32` |
 | `VAULT_MASTER_KEY` | `Stage` and `Production`, each its own | Token-vault master key, base64 of 32 bytes: `openssl rand -base64 32`. Losing it signs every user out; GitHub never shows a secret again, so keep a copy in the team password manager |
 | `NPM_TOKEN` | `npm` environment only (optional) | **Fallback only** for `publish-widget.yml` when npm trusted publishing (GitHub OIDC, no secret) is not configured yet, and required for the very first publish of `@biatec/chat-widget` through the workflow (a trusted publisher needs an existing package): an npmjs.com granular access token with read and write on the `@biatec` packages and a short expiry. A repository admin adds it under Settings → Environments → `npm` of scholtz/biatec-chat, and deletes it once the trusted publisher is configured. See [packages/chat-widget/README.md, "Publishing"](../packages/chat-widget/README.md#publishing) |
-| `EVIDENCE_MASTER_KEY` | `Stage` and `Production`, each its own | Evidence-signing master key, base64 of at least 32 bytes: `openssl rand -base64 32`. All replicas derive the same ES256 keys from it; back it up and never change it |
+| `EVIDENCE_MASTER_KEY` | `Stage` and `Production`, each its own | Evidence-signing master key, base64 of at least 32 bytes: `openssl rand -base64 32`. All replicas derive the same ES256 keys from it; back it up and never change it: with another value the backend refuses payments and records no evidence ([k8s/README.md](../k8s/README.md), "Evidence key mismatch") |
 
 **Who creates which secret.** Credentials only a person can issue (`KUBE_CONFIG`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, the
 five `AWS_*`) are GitHub environment secrets and the deploy fails with a clear message if one is missing. The five random
 values (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `BUILDERS_INTERNAL_SECRET`, `VAULT_MASTER_KEY`, `EVIDENCE_MASTER_KEY`) are
 optional as GitHub secrets: each deploy uses the GitHub secret if it is set (to pin or rotate a value), otherwise the
-value already in the cluster, otherwise it generates one (`openssl rand`) and keeps it in the cluster, so a new
-environment needs none of them. The deploy log says per key where the value came from (never the value). Each deploy
+value already in the cluster; only when the cluster secret does not exist yet does it generate one (`openssl rand`) and keep
+it in the cluster, so a new environment needs none of them. If the cluster secret cannot be read (timeout, missing rights,
+unexpected output), or exists without one of the five keys, the deploy stops before it writes anything instead of replacing
+keys: fix the cause and run it again, or for a missing key restore it from the backup or set its GitHub secret. The deploy log says per key where the value came from (never the value). Each deploy
 writes three cluster secrets: `biatec-chat-generated` (those five; the backend builds its connection strings from them
 and the in-cluster service names), `biatec-chat-secrets` (`OIDC_CLIENT_SECRET`, and the optional `ADMINS`: emails separated by `;` who may open the
 [administrator dashboard](admin-dashboard.md), empty means off; `OIDC_CLIENT_ID` goes into the tenant row,
 see "Tenant") and `biatec-chat-aws` (certificate, key and the AWS config file; the five `AWS_*` secrets are validated:
-certificate matches key, expiry warning). Postgres is the exception to rotating by deploy (above). Generated values exist
+certificate matches key, expiry warning). Postgres is the exception to rotating by deploy (above and "Changing a secret"). Generated values exist
 only in the cluster secret, so back up `vault-master-key` and `evidence-master-key` from it
 (`kubectl get secret biatec-chat-generated -n <ns> -o jsonpath='{.data.vault-master-key}' | base64 -d`).
+
+### Changing a secret
+
+A changed GitHub secret does nothing until a deploy has run **and finished**: the deploy writes it into the cluster secret and restarts the
+pods that read it, also when it deploys the version that is already running. Until "Wait for rollout" is green, old pods can still
+answer with the old value: a removed administrator keeps access, a replaced secret stays in use.
+
+- **Stage:** run `deploy-stage` by hand from `main`.
+- **Production:** run `promote-production` with the version production runs now (the tag of its images without `-main`). An empty version
+  promotes what *stage* runs, which can be newer.
+
+| Workload | Reads | Restarted by a deploy when |
+|---|---|---|
+| backend | `biatec-chat-generated`, `biatec-chat-secrets`, `biatec-chat-aws` | one of the three changed; rolling, no interruption |
+| builders | `biatec-chat-generated` | that secret changed; rolling, no interruption. While `BUILDERS_INTERNAL_SECRET` is being replaced, calls between old and new pods are refused until both rollouts are done |
+| Redis | `biatec-chat-generated` | that secret changed, whichever of its values it was. One replica, so the chat is unavailable for some seconds, longer when `REDIS_PASSWORD` itself changed (until the new backend pods are ready). Sessions are on its volume and survive |
+| Postgres | `biatec-chat-generated` | never by a secret: it uses the password only to initialise an empty volume, so a restart would be an outage without an effect |
+
+(Any deploy that changes the pod template in `k8s/base` restarts the pod as well. The one that stops mounting the service account token into Postgres
+and Redis (BCHAT-021) does so once for each: the chat is unavailable for some seconds, the data stays on the volumes.)
+
+How it works: the apply step puts the annotation `checksum/secrets` on the pod templates of the rendered overlay, a hash of the `uid` and
+`resourceVersion` that the API server gave the secrets. It is not made from their values, so neither the annotation nor the log helps to
+guess one (a plain hash of `ADMINS` would). A deploy that changes no secret keeps the versions and restarts nothing. A secret that was
+edited directly in the cluster has a new version, so the next deploy restarts its readers, also when it writes the old value back.
+The step belongs to the workflow and not to `k8s/`, so a promoted older version gets the annotation too. The first deploy with
+this step adds the annotation and so restarts Redis once; a new `kubectl` release that writes the secrets' bookkeeping annotation differently
+can do the same. Tested by `infra/ci/test-secret-restart.sh`.
+
+Not covered: `biatec-chat-evidence-anchor`, which is created by hand and which the deploy may not read, and any edit made in the
+cluster that no deploy follows. Restart the pods yourself then: `kubectl rollout restart deployment/biatec-chat-backend -n <ns>`.
 
 ## Tenant
 
@@ -142,7 +224,7 @@ Ingress, so `demo_host` is empty: the production tenant is not touched and no de
 A site can serve this backend under a path prefix of its own origin (Biatec DEX beta: `https://beta.dex.biatec.io/chat`,
 [integration-biatec-dex.md](integration-biatec-dex.md) §7). The overlay lists it in the backend ConfigMap
 (`Hosting__Mounts__0__Host`, `__Prefix`, `__ClientKey` in `k8s/stage/backend-config.patch.yaml`); the backend serves that
-host only under the prefix. The route to it is `k8s/stage/dex-beta-ingress.yaml`, an Ingress for the DEX host on this cluster: the DEX cluster (another cluster) forwards `/chat` over HTTPS to `stage.chat.biatec.io` with the Host header kept, and this Ingress routes that Host to the backend. After the migration the step "Provision tenants of mounted hosts" reads those keys from the
+host only under the prefix. The route to it is `k8s/stage/dex-beta-ingress.yaml`, an Ingress for the DEX host on this cluster: the DEX cluster (another cluster) forwards `/chat` over HTTPS to `stage.chat.biatec.io` with the Host header kept, and this Ingress routes that Host to the backend, over HTTPS only (BCHAT-043). After the migration the step "Provision tenants of mounted hosts" reads those keys from the
 rendered overlay and upserts one tenant per mount, id `mount-<host with dashes>`: a copy of `biatec-chat` (same OIDC
 client and secret pointer, limits) with its own host, sign-in page and allowed origin (`https://<host>`), the mount's
 client key and the redirect URI `https://<host><prefix>/auth/callback`. The overlay stays the source of truth for host,
@@ -165,7 +247,7 @@ Production has no mount.
 
 The backend migrates on startup only in Development. Each deploy runs
 `dotnet ef migrations script --idempotent` and pipes it into `psql` in the Postgres pod, which applies just the
-migrations missing from `__EFMigrationsHistory`. A migration must therefore be compatible with the previous backend
+migrations missing from `__EFMigrationsHistory`; it never removes one (see "Promoting an older version"). A migration must therefore be compatible with the previous backend
 version for the few seconds both run.
 
 ## Namespaces

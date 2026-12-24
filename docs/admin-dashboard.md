@@ -18,9 +18,10 @@ alice@example.com;bob@example.com
 - Comparison is case-insensitive and ignores surrounding whitespace. Empty entries and entries without an `@` are ignored
   (and counted in a startup warning).
 - No admin configured means the dashboard does not exist: every `/admin/**` route answers 404.
-- The list is read at start. Changing the secret needs a deploy (a restart). An admin removed from the list loses access
-  at the next restart; their sessions are re-checked against the list on **every** request, so a restart is enough, no
-  session sweep is needed.
+- The list is read at start, so changing the GitHub secret alone changes nothing: run a deploy. It restarts the backend because the secret
+  changed, also when the version stays the same ([cicd.md, "Changing a secret"](cicd.md#changing-a-secret)). An admin removed from the
+  list has lost access once that deploy has **finished successfully**; until then, and if it fails, old pods may still let them in. Their sessions are
+  re-checked against the list on **every** request, so no session sweep is needed.
 - The email comes from the validated ID token. With `Admin:RequireVerifiedEmail` (default `true`) the token must also
   carry `email_verified: true`; set it to `false` only if Biatec OIDC does not issue that claim, and only after reading
   the note below.
@@ -39,34 +40,59 @@ Lists show at most 200 conversations per user (the newest) and a transcript the 
 ### Scope
 
 `Admin:Admins` is **platform-wide**, not per tenant: an admin sees the statistics, users and (through impersonation) conversations
-of every tenant on the deployment. The host an admin signs in on only decides which tenant's OIDC client and redirect URI
+of every tenant on the deployment. A tenant controls the DNS of its own host, so the dashboard exists only on the hosts named in
+`Admin:Hosts` (next section). Which of them an admin signs in on only decides which tenant's OIDC client and redirect URI
 perform the sign-in, and the session stays bound to it (it is refused on any other host).
+
+### Which hosts serve it
+
+`Admin:Hosts` lists the host names that serve `/admin/**` and the operator API `/onboarding/operator/**`
+([admin-api.md](admin-api.md)), one entry per index (`Admin__Hosts__0`, `Admin__Hosts__1`, …):
+
+| Environment | Host | Set in |
+|---|---|---|
+| stage | `stage.chat.biatec.io` | `k8s/stage/backend-config.patch.yaml` |
+| production | `chat.biatec.io` | `k8s/main/backend-config.patch.yaml` |
+| local development | `localhost` | `backend/Biatec.Chat.Api/appsettings.Development.json` |
+
+- Everywhere else those paths answer `404`, before a cookie or a bearer key is looked at. An admin sign-in that comes back on
+  `/auth/callback` of another host is refused without using up its state or exchanging its code (and logged as a warning).
+- **List only hosts whose DNS and certificate Biatec controls, never a tenant's.** Whoever controls the name can put a proxy in front
+  of it and read the admin's cookie or the operator's key.
+- The host must also resolve to a tenant (its OIDC client performs the sign-in) and be routed by the ingress.
+- An entry is a plain host name; case and a trailing dot do not matter. The list is compared with the `Host` header, without its
+  port. `X-Forwarded-Host` and similar headers are never read, so the ingress has to keep `Host`.
+- An entry with a scheme, port, path or wildcard, or one that is a mounted host (`Hosting:Mounts`, which serves the widget only), is ignored with an
+  error in the start log.
+- **No usable entry: closed.** When admins or operator keys are configured, the start log then has the error "Administrators or operator
+  keys are configured but Admin:Hosts names no usable host" and both surfaces answer `404` on every host. Otherwise the start log
+  names the hosts in use.
 
 ### Setting the GitHub secret
 
 1. Repository (or environment) secret `ADMINS`: `a@x.com;b@y.com`.
 2. `deploy.yml` writes it into the cluster secret `biatec-chat-secrets` (key `admins`); `k8s/base/backend.yaml` maps it to
    `Admin__Admins` (optional: when the secret has no value the dashboard is off).
-3. Redeploy. Local development: `dotnet user-secrets set Admin:Admins "me@example.com"` in `backend/Biatec.Chat.Api`.
+3. Deploy: `deploy-stage` for stage, `promote-production` with the version production already runs for production, and wait until it is green. The host the admins use has to be in `Admin:Hosts` (above; set for stage and production). Local development: `dotnet user-secrets set Admin:Admins "me@example.com"` in `backend/Biatec.Chat.Api`.
 
 ## Sign-in
 
 ```
-browser ──GET /admin/auth/login──────────────▶ backend  (tenant = Host header)
+browser ──GET /admin/auth/login──────────────▶ backend  (tenant = Host header, which must be in Admin:Hosts)
         ◀──302 Biatec OIDC authorize (PKCE S256, scope "openid profile email", state, nonce)
 browser ──────────────────────────────────────▶ Biatec OIDC (user signs in)
         ◀──302 /auth/callback?code&state
-browser ──GET /auth/callback──────────────────▶ backend: purpose "admin"
+browser ──GET /auth/callback──────────────────▶ backend: purpose "admin", again only on Admin:Hosts
 backend ──code + PKCE verifier───────────────▶ Biatec OIDC token endpoint
 backend: validates the ID token (signature, iss, aud, nonce, exp), checks the email against Admin:Admins,
-         DISCARDS every token, stores an admin session in Redis
+         revokes or parks a refresh token, DISCARDS every token, stores an admin session in Redis
         ◀──302 /admin/  + Set-Cookie: __Host-biatec_admin=<opaque>
 ```
 
 - It reuses the tenant's registered OIDC client and redirect URI `/auth/callback`; nothing changes at Biatec OIDC. The
   tenant is the one the host name resolves to (for example `chat.biatec.io`).
 - **The browser never receives an access, refresh or ID token, and the backend keeps none for admins.** The ID token is
-  read once to learn the email and subject, then dropped. The scope has no `sign`, no `offline_access`, so no refresh token is requested; Biatec OIDC has no revocation call in this client, and the access token it issues lapses on its own.
+  read once to learn the email and subject, then dropped. The scope has no `sign`, no `offline_access`, so no refresh token is requested. When Biatec OIDC issues one all the same, it is retired at once, whatever the outcome of the sign-in: revoked, or parked encrypted in `PendingRevocation` like that of any other session ([security notes](security-notes-logout-and-revocation.md)). The access token lapses on its own.
 - The login state is bound to a short-lived `__Host-biatec_admin_login` cookie (login CSRF defence), is single use and
   expires after 10 minutes. An unknown, replayed or foreign state is refused.
 - A failed sign-in redirects to `/admin/?error=<code>` with one of `not_admin`, `email_not_verified` (checked first, so someone who cannot prove an email learns nothing about the list), `login_failed`,
@@ -190,6 +216,7 @@ Errors: `400 {"error"}` for bad input, `401` no/invalid session, `403` missing C
 | Key | Default | Meaning |
 |---|---|---|
 | `Admin:Admins` | empty | Admin emails separated by `;`. Empty: the dashboard is off. |
+| `Admin:Hosts` | empty (`localhost` in Development) | Host names that serve the dashboard and the operator API. Empty: both answer 404 on every host. |
 | `Admin:RequireVerifiedEmail` | `true` | Demand `email_verified: true` in the ID token. |
 | `Admin:SessionHours` | `8` | Absolute session lifetime. |
 | `Admin:SessionIdleMinutes` | `30` | Idle timeout. |
@@ -213,6 +240,7 @@ The backend image builds the app in a Node stage (`backend/Dockerfile`) and copi
 | Threat | Control |
 |---|---|
 | Someone signs in with an email that is not an admin | allow-list check after ID token validation; `401` everywhere; sessions re-checked per request |
+| A tenant (or whoever takes over its DNS) proxies its own host and captures an admin's cookie or an operator's key | dashboard, admin callback and operator API exist only on `Admin:Hosts`, never on a tenant's host; empty list: nowhere. An operator key sent to a tenant's host anyway is exposed to its proxy whatever the answer is: replace it |
 | Login CSRF / forced login | state bound to a `__Host-` login cookie, single use, 10 minute TTL, PKCE |
 | Cross-site or same-site-other-origin request using the admin cookie | `SameSite=Strict`, no CORS, `Sec-Fetch-Site: same-origin`, custom header, exact `Origin` |
 | Token theft from the browser | no token ever reaches the browser; the backend keeps none for admins |

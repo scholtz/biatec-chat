@@ -18,9 +18,18 @@ public sealed record ConfirmRequest
     public string? GroupHash { get; init; }
 }
 
+public sealed record ReconcileRequest
+{
+    /// <summary>The group hash of the step to ask about. Without it only a submitted or completed preview has an answer; a blank one is refused.</summary>
+    public string? GroupHash { get; init; }
+}
+
 public sealed record ConfirmResponse
 {
-    /// <summary>landed, submitted, consent_pending, sign_in_unavailable, scope_required, sign_in_required or failed.</summary>
+    /// <summary>
+    /// landed, submitted, consent_pending, sign_in_unavailable, scope_required, sign_in_required or failed; reconcile also answers
+    /// awaiting_confirmation (never confirmed, nothing submitted) and in_progress (the outcome is not known yet).
+    /// </summary>
     public required string Status { get; init; }
     public required string Message { get; init; }
     public IReadOnlyList<string> TxIds { get; init; } = [];
@@ -32,7 +41,7 @@ public sealed record ConfirmResponse
     public string? ResourceContent { get; init; }
     /// <summary>
     /// Machine-readable reason the widget has its own text for (no_active_device, no_device_daily_cap, client_paused, unproven_client_blocked,
-    /// consent_unsupported, too_many_pending, code_failed, preview_expired, resume_failed, receipt_missing, receipt_invalid, ...); null on success.
+    /// consent_unsupported, too_many_pending, code_failed, preview_expired, resume_failed, receipt_missing, receipt_invalid, action_cancelled, action_failed, ...); null on success.
     /// The message stays the fallback.
     /// </summary>
     public string? ErrorCode { get; init; }
@@ -95,15 +104,18 @@ public static class ConfirmEndpoints
             return ToHttp(r);
         }).WithName("ConfirmPreview");
 
-        // POST /chat/previews/{previewId}/reconcile: re-checks a Submitted step on chain (lazy reconciliation).
-        app.MapPost("/chat/previews/{previewId:guid}/reconcile", async (Guid previewId, HttpContext ctx,
+        // POST /chat/previews/{previewId}/reconcile: re-checks a Submitted step on chain (lazy reconciliation). With the group hash of a step it
+        // says what became of that step whatever its state, for a caller that lost the answer to its confirm. It never signs or submits.
+        app.MapPost("/chat/previews/{previewId:guid}/reconcile", async (Guid previewId, ReconcileRequest? body, HttpContext ctx,
             Biatec.Chat.Core.Data.ChatDbContext db, ConfirmService confirm, TimeProvider clock) =>
         {
             ctx.Response.Headers.CacheControl = "no-store";
             var tenant = ctx.GetTenant()!;
             var session = await AuthEndpoints.FindLiveAsync(db, tenant, SessionEndpoints.ReadCookie(ctx.Request), clock.GetUtcNow(), ctx.RequestAborted);
             if (session is null || session.Tier == SessionTier.Anonymous) return Results.Unauthorized();
-            try { return ToHttp(await confirm.ReconcileAsync(session, previewId, ctx.RequestAborted)); }
+            // A planned step has no hash yet, so nobody can have confirmed it: refused rather than answered for another step.
+            if (body?.GroupHash is { } asked && string.IsNullOrWhiteSpace(asked)) return Results.Problem("groupHash must not be blank.", statusCode: StatusCodes.Status400BadRequest);
+            try { return ToHttp(await confirm.ReconcileAsync(session, previewId, ctx.RequestAborted, body?.GroupHash)); }
             catch (PreviewException ex)
             {
                 var status = ex.Error == PreviewError.NotFound ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;
@@ -122,15 +134,14 @@ public static class ConfirmEndpoints
             ConfirmOutcome.Landed => StatusCodes.Status200OK,
             ConfirmOutcome.Submitted => StatusCodes.Status202Accepted,
             ConfirmOutcome.ConsentPending => StatusCodes.Status202Accepted,
+            ConfirmOutcome.AwaitingConfirmation => StatusCodes.Status200OK,
+            ConfirmOutcome.InProgress => StatusCodes.Status202Accepted,
             ConfirmOutcome.SignInUnavailable => StatusCodes.Status503ServiceUnavailable,
             ConfirmOutcome.ScopeRequired => StatusCodes.Status403Forbidden,
             ConfirmOutcome.SignInRequired => StatusCodes.Status401Unauthorized,
             _ => StatusCodes.Status422UnprocessableEntity,
         };
         // The body is the one the consent stream sends too (status label, message, errorCode, ...).
-        return Results.Json(Consent.ConsentEndpoints.ToResponse(r), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
-        {
-            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase) },
-        }, statusCode: code);
+        return Results.Json(Consent.ConsentEndpoints.ToResponse(r), Consent.ConsentEndpoints.Json, statusCode: code);
     }
 }

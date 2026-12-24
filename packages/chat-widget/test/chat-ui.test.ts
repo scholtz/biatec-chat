@@ -6,6 +6,7 @@ import { resolveOptions } from "../src/options";
 import type { ChatServices } from "../src/components/chat/useChat";
 import { AuthClient } from "../src/components/chat/auth";
 import { promptsFor } from "../src/components/chat/suggestions";
+import { en, sk, setLocale } from "../src/i18n";
 
 const opts = resolveOptions({ backendUrl: "https://chat.biatec.io", clientKey: "k" });
 
@@ -135,6 +136,33 @@ describe("streaming", () => {
     await flushPromises();
     expect(w.get("[role=alert]").text()).toBe("Rate limited");
     w.unmount();
+  });
+
+  it.each([
+    ["reply_truncated", "replyTruncated"],
+    ["reply_blocked", "replyBlocked"],
+    ["reply_incomplete", "replyIncomplete"],
+    ["model_unavailable", "errorGeneric"],
+  ] as const)("says in the user's language why a reply did not finish: %s", async (code, key) => {
+    const svc = services();
+    svc.transport.send = vi.fn(async function* () {
+      yield { type: "text_delta", text: "Partial" } as ChatEvent;
+      yield { type: "error", code, message: "backend text", retryable: false } as ChatEvent;
+    });
+    const w = await open(svc);
+    try {
+      for (const [locale, catalog] of [["en", en], ["sk", sk]] as const) {
+        setLocale(locale);
+        await w.get("textarea").setValue("x");
+        await w.get("form").trigger("submit");
+        await flushPromises();
+        expect(w.findAll("[role=alert]").at(-1)!.text()).toBe(catalog.chat[key]);
+      }
+      expect(w.text()).toContain("Partial");
+    } finally {
+      setLocale("en");
+      w.unmount();
+    }
   });
 });
 
@@ -327,7 +355,9 @@ describe("AuthClient", () => {
   it("maps status codes", async () => {
     const mk = (r: () => Response) => new AuthClient(cfg((async () => r()) as unknown as typeof fetch));
     expect(await mk(() => new Response('{"status":"Complete"}')).status("x")).toBe("Complete");
-    expect(await mk(() => new Response("", { status: 404 })).status("x")).toBe("Failed");
+    expect(await mk(() => new Response("", { status: 404 })).status("x")).toBe("Unknown");
+    expect(await mk(() => new Response("", { status: 401 })).status("x")).toBe("Unknown");
+    expect(await mk(() => new Response('{"status":"Failed"}')).status("x")).toBe("Failed");
     expect(await mk(() => new Response("", { status: 500 })).status("x")).toBeNull();
   });
 });
@@ -383,6 +413,40 @@ describe("sign out", () => {
     w.unmount();
   });
 
+  it.each([
+    ["Cancel", 10_000],
+    ["the timeout", 20],
+  ])("a sign-out that could not be checked at %s is not reported as signed out and keeps the chat (BCHAT-073)", async (end, timeoutMs) => {
+    const svc = services({ sessions: [authed], openPopup: () => fakePopup() });
+    svc.timeoutMs = timeoutMs;
+    const w = await open(svc);
+    await w.get("textarea").setValue("hello");
+    await w.get("textarea").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    svc.auth.session = vi.fn(async () => null); // the backend is out of reach
+    await w.get("[data-testid=sign-out]").trigger("click");
+    if (end === "Cancel") {
+      await vi.waitFor(() => expect(w.find("[data-testid=cancel-sign-in]").exists()).toBe(true));
+      await w.get("[data-testid=cancel-sign-in]").trigger("click");
+    }
+    await vi.waitFor(() => expect(w.text()).toContain("Sign-out did not complete. You may still be signed in"));
+    expect(w.get("[data-testid=announcer]").text()).not.toContain("Signed out");
+    expect(w.text()).toContain("hello");
+    expect(w.find("[data-testid=sign-out]").exists()).toBe(true); // still offered
+    w.unmount();
+  });
+
+  it("a sign-out that completed just before the time ran out is reported as signed out", async () => {
+    const svc = services({ openPopup: () => fakePopup() });
+    svc.auth.session = vi.fn(async () => (vi.mocked(svc.auth.session).mock.calls.length > 1 ? anon : authed));
+    svc.timeoutMs = 0; // no poll at all: only the last read sees it
+    const w = await open(svc);
+    await w.get("[data-testid=sign-out]").trigger("click");
+    await vi.waitFor(() => expect(w.get("[data-testid=announcer]").text()).toBe("Signed out"));
+    expect(w.find("[data-testid=sign-in]").exists()).toBe(true);
+    w.unmount();
+  });
+
   it("a sign-out that times out is still reported as not completed", async () => {
     const popup = fakePopup();
     const svc = services({ sessions: [authed], openPopup: () => popup });
@@ -404,6 +468,20 @@ describe("sign-in transport and announcements", () => {
     const w = await open(svc);
     await w.get("[data-testid=sign-in]").trigger("click");
     await vi.waitFor(() => expect(w.text()).toContain("blocking third-party cookies"));
+    w.unmount();
+  });
+
+  it("announces the text and the error of a reply that was cut off", async () => {
+    const svc = services();
+    svc.transport.send = vi.fn(async function* () {
+      yield { type: "text_delta", text: "Your balance is 5." } as ChatEvent;
+      yield { type: "error", code: "x", message: "Boom" } as ChatEvent;
+    });
+    const w = await open(svc);
+    await w.get("textarea").setValue("hi");
+    await w.get("textarea").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(w.get("[data-testid=announcer]").text()).toBe("Your balance is 5. Boom");
     w.unmount();
   });
 

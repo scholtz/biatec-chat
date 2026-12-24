@@ -5,6 +5,11 @@ name: ci
 on:
   pull_request:
   workflow_call:
+    inputs:
+      deploy:
+        description: "The run is the first stage of a deploy: an npm or NuGet registry that cannot be reached is a warning there"
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -37,8 +42,9 @@ jobs:
           fi
           CHANGED="$(git diff --name-only HEAD^1 HEAD)"
           echo "$CHANGED"
-          # The app, the consent protocol and mock Biatec OIDC its tests talk to, the documents the MASVS matrix check reads, and this workflow.
-          if echo "$CHANGED" | grep -Eq '^(apps/biatec_authenticator/|packages/consent-protocol/|docs/(AUTHENTICATOR-|threat-model\.md|required-changes-biatec-oidc\.md)|\.github/workflows/ci\.yml)'; then
+          # The app, the consent protocol and mock Biatec OIDC its tests talk to, the documents the MASVS matrix check reads, the runner of the
+          # contract tests, this workflow, and the Windows build's, which the app's tests check.
+          if echo "$CHANGED" | grep -Eq '^(apps/biatec_authenticator/|packages/consent-protocol/|docs/(AUTHENTICATOR-|threat-model\.md|required-changes-biatec-oidc\.md)|infra/ci/authenticator_contract\.mjs|\.github/workflows/(ci|authenticator-windows)\.yml)'; then
             echo "authenticator=true" >> "$GITHUB_OUTPUT"
           else
             echo "authenticator=false" >> "$GITHUB_OUTPUT"
@@ -97,6 +103,7 @@ jobs:
         run: |
           pnpm --filter @biatec/chat-widget typecheck
           pnpm --filter builders typecheck
+          pnpm --filter e2e typecheck
       - name: Test
         run: |
           pnpm --filter @biatec/chat-widget test
@@ -104,7 +111,8 @@ jobs:
           pnpm --filter @biatec/consent-protocol test
           pnpm --filter mock-oidc test
           pnpm --filter @biatec/consent-protocol conformance
-          pnpm --filter @biatec/evidence-verifier test
+          pnpm --filter evidence-verifier test
+          pnpm --filter e2e test
       - name: Build builders
         run: pnpm --filter builders build
       # The demo site (apps/demo) typechecks and builds against the widget's dist; its tests run axe on the page.
@@ -118,6 +126,26 @@ jobs:
           pnpm --filter @biatec/admin typecheck
           pnpm --filter @biatec/admin test
           pnpm --filter @biatec/admin build
+
+  # Known advisories in the locked npm packages and the restored NuGet packages (BCHAT-046). Fails when an advisory is published, too, without
+  # a change here: update the package, or add it to infra/ci/dependency-allowlist.json (docs/security-notes-dependencies.md). Its own job, so
+  # the other results do not depend on it. In a stage deploy an unreachable registry is a warning, an advisory still blocks. The script decides
+  # that, not the step, so a crash or an unreadable answer fails there too. dependency-scan.yml runs the same check every day.
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Self-test of the check
+        run: python3 infra/ci/check_dependencies.py --self-test
+      - name: Scan npm and NuGet dependencies
+        run: python3 infra/ci/check_dependencies.py ${{ inputs.deploy && '--unreachable-warns' || '' }}
 
   authenticator:
     needs: changes
@@ -203,6 +231,43 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # The app's contract tests against the mock Biatec OIDC of this repository (BCHAT-090). Its own job, so it does not wait for the release
+  # build. The script starts the mock, prints its log on a failure, and fails when a test was skipped or none ran.
+  authenticator-contract:
+    needs: changes
+    if: needs.changes.outputs.authenticator == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MOCK_OIDC_URL: http://127.0.0.1:8089
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      # No pnpm cache: this job installs a few packages only and must not save that store under the key the other jobs share.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - name: Install the mock and the app's packages
+        run: |
+          pnpm install --frozen-lockfile --filter mock-oidc...
+          cd apps/biatec_authenticator && flutter pub get
+      - name: Self-test of the runner
+        run: node infra/ci/authenticator_contract.mjs --self-test
+      - name: Contract tests
+        run: node infra/ci/authenticator_contract.mjs
+      # Enrollment does not send the proof yet (BCHAT-076): the mock's refusal "device proof: missing" of the recovery code is reported as
+      # "not yet"; any other failure fails this step. So does a pass: then the value here must become "required" (T-279).
+      - name: Contract tests with device proofs required
+        if: ${{ !cancelled() }}
+        env:
+          MOCK_DEVICE_PROOF: "1"
+          ENROLLMENT_WITH_PROOF: not-yet
+        run: node infra/ci/authenticator_contract.mjs
+
   # The checks that keep docs/AUTHENTICATOR-SECURITY.md true (T-230). Separate from the build job so a failing release build still reports them.
   authenticator-security:
     needs: changes
@@ -265,6 +330,11 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml)
           python3 infra/ci/check_dockerfile_pins.py
           python3 infra/ci/check_dockerfile_pins.py --self-test
+      # Every npm install in an image runs with the repository's .npmrc: no dependency install scripts (BCHAT-044).
+      - name: Check Dockerfile npm installs
+        run: |
+          python3 infra/ci/check_dockerfile_installs.py --self-test
+          python3 infra/ci/check_dockerfile_installs.py
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build backend image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -280,8 +350,27 @@ jobs:
           context: .
           file: builders/sidecar/Dockerfile
           push: false
+          load: true
+          tags: builders:ci
           cache-from: type=gha,scope=builders
           cache-to: type=gha,scope=builders,mode=max
+      # The image holds exactly the packages of builders/sidecar/runtime-packages.txt (BCHAT-070) ...
+      - name: Check the packages in the builders image
+        run: |
+          python3 infra/ci/check_sidecar_image.py --self-test
+          python3 infra/ci/check_sidecar_image.py builders:ci
+      # ... and with those it starts and builds the same transactions as the source, against a fake algod.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Compare the builders image with its source
+        env:
+          SIDECAR_IMAGE: builders:ci
+        run: |
+          pnpm install --frozen-lockfile --filter builders...
+          pnpm --filter builders exec vitest run test/image.test.ts
       - name: Build mock OIDC image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -305,6 +394,8 @@ jobs:
         run: |
           kubectl kustomize k8s/stage > /dev/null
           kubectl kustomize k8s/main > /dev/null
+          # No Ingress answers over plain http (BCHAT-043). The full script needs a kind cluster and is run by hand.
+          RENDER_ONLY=1 bash k8s/stage/dex-beta-ingress-test/run.sh
 
   # The deploy identity's Role must cover exactly what the overlays and deploy.yml do and grant nothing wider (BCHAT-020, k8s/rbac).
   # Its own job, so a failed image build does not hide RBAC drift. kubectl and jq are on the runner image; PyYAML is installed if missing.
@@ -318,3 +409,26 @@ jobs:
           python3 k8s/rbac/check_role.py
           python3 k8s/rbac/check_role.py --self-test
           bash k8s/rbac/test-preflight.sh
+      # What the configuration connects to is what the network policies allow, no pod mounts a token, every overlay has its public evidence address
+      # (BCHAT-005, 015, 016, 021). The policies themselves are tried in a kind cluster by k8s/networkpolicy-test/run.sh, by hand.
+      - name: Check the rendered overlays
+        if: ${{ !cancelled() }}
+        run: |
+          python3 k8s/check_overlays.py
+          python3 k8s/check_overlays.py --self-test
+      # The deploy generates keys only when the cluster secret does not exist (BCHAT-053): the committed step against a fake kubectl.
+      - name: Check the generated-secret step of the deploy
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-generated-secret.sh
+      # A promotion deploys the files of the promoted commit (BCHAT-088): the committed steps against fake docker, cosign, yq and kubectl.
+      - name: Check the promotion steps
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-promotion.sh
+      # A changed secret restarts the pods that read it (BCHAT-054): the committed apply step with the real kustomize and yq, fake cluster.
+      - name: Check the restart after a secret change
+        if: ${{ !cancelled() }}
+        run: bash infra/ci/test-secret-restart.sh
+      # The AWS scripts (Roles Anywhere certificates and revocation, teardown) against a fake aws: no AWS account, no credentials (BCHAT-044).
+      - name: Check the AWS scripts
+        if: ${{ !cancelled() }}
+        run: bash infra/aws/test-scripts.sh

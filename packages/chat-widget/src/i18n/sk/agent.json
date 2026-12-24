@@ -42,6 +42,7 @@
     "revokeText": "Zruší všetky otvorené náhľady a odhlási vás z Biatec AI na tejto stránke. Prihlásiť sa môžete kedykoľvek znova.",
     "revokeOpen": "Otvorené náhľady na zrušenie: {count}",
     "revokeConfirm": "Odvolať a odhlásiť",
+    "changed": "Oprávnenia sa medzitým zmenili inde, preto sa vaša zmena neuložila. Toto je aktuálny stav.",
     "saveFailed": "Zmena sa neuložila. Skontrolujte pripojenie a skúste to znova.",
     "pausedBanner": "Biatec AI je pozastavený. Odpovede stále fungujú; náhľady a potvrdenia čakajú.",
     "refusalPaused": "Biatec AI je pozastavený, preto sa táto akcia nepotvrdila. Pokračujte jeho obnovením.",

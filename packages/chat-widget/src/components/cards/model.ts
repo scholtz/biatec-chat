@@ -26,8 +26,26 @@ export function statusKey(status: ActionPreviewStatus, consent?: ConsentState | 
   return PREVIEW_STATUS[status];
 }
 
+/** Statuses of a step that ended without being done, the most serious first. */
+export const ENDED_UNDONE = ["Failed", "Expired", "Cancelled"] as const satisfies readonly ActionPreviewStatus[];
+
+/** The action is over with some of its steps done and others not: as a whole it is neither completed nor cancelled or failed. */
+export function isPartial(p: ActionPreview): boolean {
+  const done = p.steps.filter((s) => s.status === "Completed").length;
+  return done > 0 && done < p.steps.length && ["Completed", ...ENDED_UNDONE].includes(p.status);
+}
+
+/** The status of the whole card. */
+export function cardStatusKey(preview: ActionPreview, consent?: ConsentState | null): StatusKey {
+  return isPartial(preview) ? "partial" : statusKey(preview.status, consent);
+}
+
+/** The consent the card shows: one of this preview, and not of an earlier step when the user is already on the next one (each step is approved on its own). */
 export function consentFor(preview: ActionPreview, consent?: ConsentStatus | null): ConsentStatus | null {
-  return consent && consent.previewId === preview.previewId ? consent : null;
+  if (!consent || consent.previewId !== preview.previewId) return null;
+  const next = preview.steps.find((s) => s.status === "AwaitingConfirmation" || s.status === "AwaitingScope" || s.status === "AwaitingApproval");
+  const ofAnotherStep = next && next.stepId !== consent.stepId && preview.steps.some((s) => s.stepId === consent.stepId);
+  return ofAnotherStep ? null : consent;
 }
 
 /** Seconds left of the smaller of the group's validity and the session's absolute lifetime (never negative). */
@@ -98,6 +116,17 @@ export function downside(p: ActionPreview): { amount: string; currency: string }
     total += v;
   }
   return currency && total > 0 ? { amount: (total * 0.1).toFixed(2), currency } : null;
+}
+
+/** A later step of a multi-step action that is only planned: the backend builds it after the previous one has landed. Until then it has no group hash, so there is nothing to confirm. */
+export function isPlannedStep(step: ActionStep): boolean {
+  return step.status === "AwaitingConfirmation" && !step.groupHash?.trim();
+}
+
+/** The next step the user would decide on is only planned. */
+export function nextStepIsPlanned(preview: ActionPreview): boolean {
+  const next = preview.steps.find((s) => s.status === "AwaitingConfirmation");
+  return preview.status === "AwaitingConfirmation" && !!next && isPlannedStep(next);
 }
 
 export function stepStatusKey(step: ActionStep): StatusKey {

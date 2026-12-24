@@ -44,11 +44,18 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         public readonly Dictionary<string, TokenVaultEntry> Items = new();
         public bool RefreshFails;
         public bool Explodes;
+        public bool ReadFails;
         public Task PutAsync(string id, TokenVaultEntry e, CancellationToken ct = default) { Items[id] = e; return Task.CompletedTask; }
-        public Task<TokenVaultEntry?> GetAsync(string id, CancellationToken ct = default) => Task.FromResult(Items.GetValueOrDefault(id));
+        public Task<TokenVaultEntry?> GetAsync(string id, CancellationToken ct = default) =>
+            ReadFails ? throw new InvalidOperationException("redis is down") : Task.FromResult(Items.GetValueOrDefault(id));
         public Task DeleteAsync(string id, CancellationToken ct = default) { Items.Remove(id); return Task.CompletedTask; }
-        public Task<string?> GetAccessTokenAsync(string id, CancellationToken ct = default) =>
-            Explodes ? throw new InvalidOperationException("boom") : RefreshFails ? throw new VaultRefreshException("down") : Task.FromResult(Items.GetValueOrDefault(id)?.AccessToken);
+        public Action? OnToken;
+        public Task<string?> GetAccessTokenAsync(string id, CancellationToken ct = default) => Token(id, OnToken);
+        private Task<string?> Token(string id, Action? seen)
+        {
+            seen?.Invoke();
+            return Explodes ? throw new InvalidOperationException("boom") : RefreshFails ? throw new VaultRefreshException("down") : Task.FromResult(Items.GetValueOrDefault(id)?.AccessToken);
+        }
     }
 
     /// <summary>Biatec OIDC: signs what it is handed with the user's account, unless told otherwise.</summary>
@@ -72,13 +79,13 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         public readonly List<(McpCallContext Ctx, string Network, string Blob)> Submits = [];
         public bool SubmitFails;
         public bool SubmitThrows;
-        public bool SubmitCancels;
-        public Task<McpToolResult> SubmitTransactionToBlockchainAsync(McpCallContext ctx, string network, string signedTransactionBase64, CancellationToken ct = default)
+        public Func<Task>? DuringSubmit;
+        public async Task<McpToolResult> SubmitTransactionToBlockchainAsync(McpCallContext ctx, string network, string signedTransactionBase64, CancellationToken ct = default)
         {
             Submits.Add((ctx, network, signedTransactionBase64));
-            if (SubmitCancels) throw new OperationCanceledException("request aborted");
+            if (DuringSubmit is not null) await DuringSubmit();
             if (SubmitThrows) throw new TimeoutException("submit timed out");
-            return Task.FromResult(new McpToolResult(SubmitFails, "", null));
+            return (new McpToolResult(SubmitFails, "", null));
         }
         public Task<IReadOnlyList<McpToolInfo>> GetToolsAsync(McpCallContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<McpToolResult> ListAlgorandAddressesAsync(McpCallContext ctx, CancellationToken ct = default) => throw new NotSupportedException();
@@ -93,15 +100,24 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
     private sealed class FakeConfirmer : ITransactionConfirmer
     {
         public TxConfirmation Result = new(TxConfirmationState.Confirmed, 4242);
-        public Task<TxConfirmation> WaitAsync(string network, string txId, ulong lastValid, CancellationToken ct = default) { LastValidSeen = lastValid; return Task.FromResult(Result); }
+        public Func<Task>? DuringWait;
+        public async Task<TxConfirmation> WaitAsync(string network, string txId, ulong lastValid, CancellationToken ct = default)
+        {
+            LastValidSeen = lastValid;
+            if (DuringWait is not null) await DuringWait();
+            return Result;
+        }
         public ulong LastValidSeen;
     }
 
     private sealed class FakeEvidence : IEvidenceLog
     {
         public readonly List<(string Kind, JsonObject Payload)> Entries = [];
+        public Action<string>? BeforeAppend;
         public Task<EvidenceEntry> AppendAsync(Guid conversationId, string kind, JsonObject payload, string? anchorRef = null, CancellationToken ct = default)
         {
+            BeforeAppend?.Invoke(kind);
+            ct.ThrowIfCancellationRequested();
             Entries.Add((kind, payload));
             return Task.FromResult(new EvidenceEntry());
         }
@@ -215,6 +231,19 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Saves the request's own context, as the real evidence log does: a stale tracked status must not be written over another request's change.</summary>
+    private sealed class SavingRecorder(ChatDbContext db) : IEvidenceRecorder
+    {
+        public Task RecordAsync(Guid conversationId, string kind, JsonObject payload, CancellationToken ct = default) => db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>A change made by another request: on its own context, so only the database sees it.</summary>
+    private async Task InAnotherRequestAsync(Func<ChatDbContext, Task> change)
+    {
+        await using var db = NewContext();
+        await change(db);
+    }
+
     private async Task<(ActionPreview Preview, ActionStep Step)> LoadAsync(Guid previewId)
     {
         await using var db = NewContext();
@@ -266,6 +295,7 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
     private async Task<Built> BuildX402PreviewAsync()
     {
         _tenant.X402Enabled = true;
+        await InAnotherRequestAsync(db => db.Tenants.ExecuteUpdateAsync(u => u.SetProperty(t => t.X402Enabled, true)));
         var group = AlgorandGroup.Ensure([Pay(_user.Address, 250_000)]);
         await using var db = NewContext();
         var canonical = new JsonObject
@@ -404,15 +434,18 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
     [Fact]
     public async Task CancelledDuringSubmit_LeavesTheStepSubmittedWithTxIds_SoReconcileCanResolveIt()
     {
-        _mcp.SubmitCancels = true;
+        using var cts = new CancellationTokenSource();
+        _mcp.DuringSubmit = () => { cts.Cancel(); throw new OperationCanceledException(cts.Token); };
         var b = await BuildPreviewAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ConfirmAsync(b.PreviewId, b.Group.GroupHash));
+        await using (var aborted = NewContext())
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                NewService(aborted).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), cts.Token));
 
         var (preview, step) = await LoadAsync(b.PreviewId);
         Assert.Equal(StepStatus.Submitted, step.Status);
         Assert.Equal(b.Group.TxIds, step.TxIds);
         Assert.Equal(ActionPreviewStatus.InProgress, preview.Status);
-        Assert.Contains(_evidence.Entries, e => e.Kind == "submission_unknown");
+        Assert.Equal("cancelled", Assert.Single(_evidence.Entries, e => e.Kind == "submission_unknown").Payload["error"]!.GetValue<string>());
 
         // Reconcile finds it on chain.
         await using var db = NewContext();
@@ -480,6 +513,9 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal("group_mismatch", r.ErrorCode);
         Assert.Empty(_oidc.Calls);
         Assert.Empty(_mcp.Submits);
+        // Refused before the preview was confirmed: the preview ends with its step, so it is not offered again.
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal((StepStatus.Failed, ActionPreviewStatus.Failed), (step.Status, preview.Status));
     }
 
     [Fact]
@@ -622,6 +658,39 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Empty(_mcp.Submits);
     }
 
+    // Review of #490: the vault is read before the step is stored as Submitted, so its failure never leaves a step waiting for a group nobody sent.
+    [Fact]
+    public async Task VaultReadFailure_OnConfirm_SignsNothing_AndThePreviewStaysConfirmable()
+    {
+        var b = await BuildPreviewAsync();
+        _vault.OnToken = () => _vault.ReadFails = true; // the scope check still worked
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ConfirmAsync(b.PreviewId, b.Group.GroupHash));
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal((ActionPreviewStatus.Proposed, StepStatus.Pending), (preview.Status, step.Status));
+        Assert.Empty(step.TxIds);
+        Assert.Empty(_oidc.Calls);
+
+        (_vault.OnToken, _vault.ReadFails) = (null, false);
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        Assert.Equal(["openid", "sign"], Assert.Single(_mcp.Submits).Ctx.Scopes);
+    }
+
+    [Fact]
+    public async Task VaultReadFailure_AfterConsent_EndsTheStepWithNothingSigned()
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_vault", "4821", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _oidc.Override = null;
+        _oidc.Calls.Clear();
+        _vault.ReadFails = true;
+        await using (var db = NewContext())
+            Assert.Equal("resume_failed", (await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)).ErrorCode);
+        Assert.Equal(StepStatus.Expired, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.Empty(_oidc.Calls);
+        Assert.Empty(_mcp.Submits);
+    }
+
     // BCHAT-011: the gates ConfirmAsync enforces are enforced again when an approved consent resumes.
     [Theory]
     [InlineData("paused")]
@@ -634,7 +703,10 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         _oidc.Override = null;
         var signsBefore = _oidc.Calls.Count;
 
-        if (restriction == "paused") _session.Paused = true; else _session.AgentMode = AgentMode.Analyze;
+        // Set by PUT /session/agent in another request: only the row changes, never the copy the resume was called with (BCHAT-057).
+        await InAnotherRequestAsync(db => restriction == "paused"
+            ? db.ChatSessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.Paused, true))
+            : db.ChatSessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.AgentMode, AgentMode.Analyze)));
         ConfirmResult r;
         await using (var db = NewContext())
             r = await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None);
@@ -647,6 +719,157 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal(ActionPreviewStatus.Cancelled, preview.Status);
     }
 
+    // BCHAT-057: a logout deletes the session row, the sweeper and the absolute lifetime end it; the approval is then not used.
+    [Theory]
+    [InlineData("logout")]
+    [InlineData("absolute_expiry")]
+    public async Task ResumeAfterConsent_WhenTheSessionEndedDuringThePhoneWait_SignsNothing(string how)
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_out", "4821", 300, 2);
+        Assert.Equal(ConfirmOutcome.ConsentPending, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        _oidc.Override = null;
+        var signsBefore = _oidc.Calls.Count;
+        await InAnotherRequestAsync(db => how == "logout"
+            ? db.ChatSessions.ExecuteDeleteAsync()
+            : db.ChatSessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.AbsoluteExpiresAt, _clock.Now)));
+
+        ConfirmResult r;
+        await using (var db = NewContext())
+            r = await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None);
+
+        Assert.Equal(ConfirmOutcome.SignInRequired, r.Outcome);
+        Assert.Equal(signsBefore, _oidc.Calls.Count);
+        Assert.Empty(_mcp.Submits);
+        Assert.Equal(StepStatus.Cancelled, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.Equal("session_ended", (string?)Assert.Single(_evidence.Entries, e => e.Kind == "signing_refused").Payload["reason"]);
+    }
+
+    /// <summary>A gate that awaits (Bitcoin asks a node); something else happens in another request meanwhile.</summary>
+    private sealed class SlowGate(Func<Task> meanwhile) : IPreviewFreshnessGate
+    {
+        public async Task<string?> CheckAsync(ActionPreview preview, ActionStep pendingStep, CancellationToken ct) { await meanwhile(); return null; }
+    }
+
+    // BCHAT-057: the re-read is the last thing before the claim, so a pause set while a freshness gate waits is still seen.
+    [Fact]
+    public async Task ResumeAfterConsent_WhenPausedWhileAFreshnessGateWaits_SignsNothing()
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_slow", "4821", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _oidc.Override = null;
+        var signsBefore = _oidc.Calls.Count;
+        await using var db = NewContext();
+        var gate = new SlowGate(() => InAnotherRequestAsync(o => o.ChatSessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.Paused, true))));
+        var svc = new ConfirmService(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp, _confirmer, _evidence, _clock,
+            NullLogger<ConfirmService>.Instance, freshnessGates: [gate]);
+        Assert.Equal(ConfirmOutcome.AgentRestricted, (await svc.ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)).Outcome);
+        Assert.Equal(signsBefore, _oidc.Calls.Count);
+        Assert.Empty(_mcp.Submits);
+    }
+
+    // BCHAT-048: a context that still remembers AwaitingConsent never overwrites what another request made of the step.
+    [Theory]
+    [InlineData(StepStatus.Signed, ActionPreviewStatus.Confirmed)]
+    [InlineData(StepStatus.Submitted, ActionPreviewStatus.InProgress)]
+    [InlineData(StepStatus.Confirmed, ActionPreviewStatus.Completed)]
+    [InlineData(StepStatus.Cancelled, ActionPreviewStatus.Cancelled)]
+    public async Task EndConsent_OnAStaleContext_NeverOverwritesAStepThatMovedOn(StepStatus moved, ActionPreviewStatus previewMoved)
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_stale2", "4821", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        await using var stale = NewContext();
+        await stale.ActionPreviews.ToListAsync();
+        await stale.ActionSteps.ToListAsync(); // tracked as AwaitingConsent
+        await InAnotherRequestAsync(async db =>
+        {
+            await db.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, moved));
+            await db.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, previewMoved));
+        });
+        var recorded = _evidence.Entries.Count;
+
+        foreach (var denied in new[] { false, true })
+            await Assert.ThrowsAsync<PreviewException>(() => NewService(stale).EndConsentAsync(_session, b.PreviewId, denied, "window_elapsed", CancellationToken.None));
+        await stale.SaveChangesAsync(); // what the evidence log does on the same context: nothing stale is flushed
+
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(moved, step.Status);
+        Assert.Equal(previewMoved, preview.Status);
+        Assert.Equal(recorded, _evidence.Entries.Count);
+    }
+
+    // The same overwrite one step earlier: a parallel /reconcile saw the group land while the submit call was out, and the call then answers with an error.
+    [Fact]
+    public async Task ASubmitError_NeverOverwritesALandingAnotherRequestRecorded()
+    {
+        var b = await BuildPreviewAsync();
+        _mcp.SubmitFails = true;
+        _mcp.DuringSubmit = () => InAnotherRequestAsync(async o =>
+        {
+            await o.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Confirmed));
+            await o.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.Completed));
+        });
+        var r = await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+
+        Assert.Equal(ConfirmOutcome.Landed, r.Outcome);
+        Assert.Equal(b.Group.TxIds, r.TxIds);
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(StepStatus.Confirmed, step.Status);
+        Assert.Equal(b.Group.TxIds, step.TxIds);
+        Assert.Equal(ActionPreviewStatus.Completed, preview.Status);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "submission_failed");
+    }
+
+    // The caller goes away right after the new round is stored: the round stays open, because the phone is asked for it.
+    [Fact]
+    public async Task ACallerThatDisconnectsWhileANewConsentRoundIsRecorded_DoesNotAbortTheRound()
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_first", "482193", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _oidc.Override = r => r.RequireConsent
+            ? new WalletSignOutcome.StepUp("ar_second", "193820", 300, 2)
+            : new WalletSignOutcome.Rejected(401, WalletSigningClient.ConsentNotUsableError);
+        using var caller = new CancellationTokenSource();
+        _evidence.BeforeAppend = kind => { if (kind == "consent_requested") caller.Cancel(); };
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmOutcome.ConsentPending, (await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", caller.Token)).Outcome);
+        Assert.Equal(StepStatus.AwaitingConsent, (await LoadAsync(b.PreviewId)).Step.Status);
+        Assert.Equal(2, _evidence.Entries.Count(e => e.Kind == "consent_requested"));
+    }
+
+    /// <summary>A follower whose node lags: while it waits, another request sees the group land and settles the step.</summary>
+    private sealed class LaggingConfirmer(TxConfirmationState state, Func<Task> meanwhile) : ITransactionConfirmer
+    {
+        public async Task<TxConfirmation> WaitAsync(string network, string txId, ulong lastValid, CancellationToken ct = default) { await meanwhile(); return new TxConfirmation(state, 0); }
+    }
+
+    // BCHAT-048, the same overwrite one step later: two requests follow one submitted step.
+    [Theory]
+    [InlineData(TxConfirmationState.Expired)]
+    [InlineData(TxConfirmationState.Rejected)]
+    public async Task AStepAnotherRequestSawLand_IsNeverOverwrittenAsFailed(TxConfirmationState late)
+    {
+        var b = await BuildPreviewAsync();
+        await using var db = NewContext();
+        var confirmer = new LaggingConfirmer(late, () => InAnotherRequestAsync(async o =>
+        {
+            await o.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, StepStatus.Confirmed));
+            await o.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.Completed));
+        }));
+        var r = await new ConfirmService(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp, confirmer, _evidence, _clock, NullLogger<ConfirmService>.Instance)
+            .ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None);
+
+        Assert.Equal(ConfirmOutcome.Landed, r.Outcome);
+        Assert.Equal(b.Group.TxIds, r.TxIds);
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(StepStatus.Confirmed, step.Status);
+        Assert.Equal(ActionPreviewStatus.Completed, preview.Status);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "submission_failed");
+    }
+
     [Fact]
     public async Task ResumeAfterConsent_WhenX402WasDisabledDuringThePhoneWait_SignsNothing()
     {
@@ -657,7 +880,7 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         _oidc.Override = null;
         var signsBefore = _oidc.Calls.Count;
 
-        _tenant.X402Enabled = false;
+        await InAnotherRequestAsync(db => db.Tenants.ExecuteUpdateAsync(u => u.SetProperty(t => t.X402Enabled, false)));
         ConfirmResult r;
         await using (var db = NewContext())
             r = await NewService(db, handlers: [handler]).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None);
@@ -670,6 +893,60 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         var (preview, step) = await LoadAsync(b.PreviewId);
         Assert.Equal(StepStatus.Failed, step.Status);
         Assert.Equal(ActionPreviewStatus.Failed, preview.Status);
+    }
+
+    /// <summary>An evidence key store whose check of the active key ends the given way (BCHAT-053).</summary>
+    private sealed class CheckedKeys(Exception? error) : IEvidenceKeyStore
+    {
+        public Task EnsureActiveKeyMatchesAsync(CancellationToken ct) => error is null ? Task.CompletedTask : Task.FromException(error);
+        public Task<string> GetActiveKidAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<byte[]> SignAsync(string kid, byte[] data, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<EvidencePublicKey>> GetPublicKeysAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<string> RotateAsync(CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private ConfirmService WithKeys(ChatDbContext db, Exception? error, bool knownMismatch = false) => new(db, new ActionPreviewService(db, _clock), new ScopeGuard(_vault, _clock), _vault, _oidc, _mcp,
+        _confirmer, _evidence, _clock, NullLogger<ConfirmService>.Instance, evidenceKeys: new CheckedKeys(error),
+        evidenceKeyStatus: new Biatec.Chat.Api.Evidence.Keys.EvidenceKeyStatus { Mismatched = knownMismatch });
+
+    [Fact]
+    public async Task Confirm_WithAMismatchedEvidenceKey_SignsNothing_AndThePreviewCanBeConfirmedLater()
+    {
+        var b = await BuildPreviewAsync();
+        await using (var db = NewContext())
+        {
+            var r = await WithKeys(db, new EvidenceKeyMismatchException("ev-1", "test")).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, "https://chat.biatec.io", CancellationToken.None);
+            Assert.Equal(ConfirmOutcome.Failed, r.Outcome);
+            Assert.Equal(ConfirmService.EvidenceUnavailableCode, r.ErrorCode);
+        }
+        Assert.Empty(_oidc.Calls);
+        Assert.Equal(ActionPreviewStatus.Proposed, (await LoadAsync(b.PreviewId)).Preview.Status);
+
+        // Known to be wrong, and the comparison cannot be made now: still refused.
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmService.EvidenceUnavailableCode, (await WithKeys(db, new TimeoutException(), knownMismatch: true).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, "https://chat.biatec.io", CancellationToken.None)).ErrorCode);
+        Assert.Empty(_oidc.Calls);
+
+        // A check that could not be made is not a mismatch: evidence stays best effort, as for every other failure.
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmOutcome.Landed, (await WithKeys(db, new TimeoutException()).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, "https://chat.biatec.io", CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public async Task ResumeAfterConsent_WithAMismatchedEvidenceKey_SignsNothing()
+    {
+        var b = await BuildPreviewAsync();
+        _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_key", "4821", 300, 2);
+        await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        _oidc.Override = null;
+        var signsBefore = _oidc.Calls.Count;
+
+        await using (var db = NewContext())
+            Assert.Equal(ConfirmService.EvidenceUnavailableCode, (await WithKeys(db, new EvidenceKeyMismatchException("ev-1", "test"))
+                .ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)).ErrorCode);
+        Assert.Equal(signsBefore, _oidc.Calls.Count);
+        Assert.Empty(_mcp.Submits);
+        Assert.Equal(StepStatus.Failed, (await LoadAsync(b.PreviewId)).Step.Status);
     }
 
     private sealed class StaleGate : IPreviewFreshnessGate
@@ -710,7 +987,7 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         await using (var db = NewContext())
             Assert.Equal(CancelOutcome.Cancelled, (await new CancelService(db, _clock, NullLogger<CancelService>.Instance).CancelAsync(_session, b.PreviewId, b.Group.GroupHash, CancellationToken.None)).Outcome);
 
-        _tenant.X402Enabled = false;
+        await InAnotherRequestAsync(db => db.Tenants.ExecuteUpdateAsync(u => u.SetProperty(t => t.X402Enabled, false)));
         await using (var db = NewContext())
             await Assert.ThrowsAsync<PreviewException>(() => NewService(db, handlers: [handler]).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None));
         Assert.Equal(StepStatus.Cancelled, (await LoadAsync(b.PreviewId)).Step.Status);
@@ -869,6 +1146,61 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal(ActionPreviewStatus.Completed, (await LoadAsync(b.PreviewId)).Preview.Status);
     }
 
+    // HttpClient reports its own timeout as a cancellation, although the caller is still waiting: the group may have been broadcast.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SubmitThatTimesOut_IsReportedAsSubmittedWithAnUnknownOutcome(bool afterPhoneApproval)
+    {
+        _mcp.DuringSubmit = () => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Pending);
+        var b = await BuildPreviewAsync();
+        if (afterPhoneApproval) _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_timeout", "4821", 300, 2);
+        var r = await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        if (afterPhoneApproval)
+        {
+            Assert.Equal(ConfirmOutcome.ConsentPending, r.Outcome);
+            _oidc.Override = null;
+            await using var db = NewContext();
+            r = await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None);
+        }
+
+        Assert.Equal(ConfirmOutcome.Submitted, r.Outcome);
+        Assert.Equal(b.Group.TxIds, r.TxIds);
+        Assert.Equal("TaskCanceledException", Assert.Single(_evidence.Entries, e => e.Kind == "submission_unknown").Payload["error"]!.GetValue<string>());
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(StepStatus.Submitted, step.Status);
+        Assert.Equal(b.Group.TxIds, step.TxIds);
+        Assert.Equal(ActionPreviewStatus.InProgress, preview.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATimeoutBeforeAnythingIsHandedOver_StaysAPlainFailure(bool afterPhoneApproval)
+    {
+        var b = await BuildPreviewAsync();
+        if (afterPhoneApproval)
+        {
+            _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_early", "4821", 300, 2);
+            await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        }
+        _oidc.Override = _ => throw new TaskCanceledException("timeout", new TimeoutException());
+        if (afterPhoneApproval)
+        {
+            await using var db = NewContext();
+            Assert.Equal("resume_failed", (await NewService(db).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)).ErrorCode);
+        }
+        else await Assert.ThrowsAsync<TaskCanceledException>(() => ConfirmAsync(b.PreviewId, b.Group.GroupHash));
+
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal(afterPhoneApproval ? StepStatus.Expired : StepStatus.Pending, step.Status);
+        Assert.Equal(afterPhoneApproval ? ActionPreviewStatus.Expired : ActionPreviewStatus.Proposed, preview.Status);
+        Assert.Empty(step.TxIds);
+        Assert.Empty(_mcp.Submits);
+        Assert.DoesNotContain(_evidence.Entries, e => e.Kind == "submission_unknown");
+    }
+
     [Fact]
     public async Task SubmitThatThrows_AndNotSeenOnChain_StaysSubmitted_NeverFailed_ThenReconcileLandsIt()
     {
@@ -895,6 +1227,201 @@ public sealed class ConfirmServiceTests : IAsyncLifetime
         Assert.Equal(StepStatus.Confirmed, step.Status);
         Assert.Equal(ActionPreviewStatus.Completed, preview.Status);
         Assert.Contains(_evidence.Entries, e => e.Kind == "action_receipt" && e.Payload["confirmedRound"]!.GetValue<string>() == "777");
+    }
+
+    // BCHAT-059, BCHAT-060: a caller that lost the answer asks about the step it confirmed and gets what is stored, never a guess.
+    [Theory]
+    [InlineData(StepStatus.Pending, ActionPreviewStatus.Proposed, null, ConfirmOutcome.AwaitingConfirmation, null)]
+    [InlineData(StepStatus.Pending, ActionPreviewStatus.Confirmed, null, ConfirmOutcome.InProgress, null)]
+    [InlineData(StepStatus.AwaitingConsent, ActionPreviewStatus.Confirmed, ConsentStatus.Approved, ConfirmOutcome.InProgress, null)]
+    [InlineData(StepStatus.Signed, ActionPreviewStatus.Confirmed, ConsentStatus.Approved, ConfirmOutcome.InProgress, null)]
+    [InlineData(StepStatus.Confirmed, ActionPreviewStatus.InProgress, null, ConfirmOutcome.Landed, null)] // a landed step of a longer action
+    [InlineData(StepStatus.Failed, ActionPreviewStatus.Failed, null, ConfirmOutcome.Failed, "action_failed")]
+    [InlineData(StepStatus.Cancelled, ActionPreviewStatus.Cancelled, null, ConfirmOutcome.Failed, "action_cancelled")]
+    [InlineData(StepStatus.Cancelled, ActionPreviewStatus.Cancelled, ConsentStatus.Denied, ConfirmOutcome.Failed, "consent_denied")]
+    [InlineData(StepStatus.Expired, ActionPreviewStatus.Expired, null, ConfirmOutcome.Failed, "preview_expired")]
+    [InlineData(StepStatus.Expired, ActionPreviewStatus.Expired, ConsentStatus.Expired, ConfirmOutcome.Failed, "consent_expired")]
+    public async Task ReconcileWithAGroupHash_ReportsWhatIsStoredOnThatStep(StepStatus step, ActionPreviewStatus preview, ConsentStatus? consent, ConfirmOutcome outcome, string? code)
+    {
+        var b = await BuildPreviewAsync();
+        await using var db = NewContext();
+        if (consent is { } c)
+        {
+            var stepId = (await LoadAsync(b.PreviewId)).Step.Id;
+            db.ConsentRequests.Add(new ConsentRequest { Id = Guid.NewGuid(), StepId = stepId, SubjectHash = b.Group.GroupHash, AuthReqId = "ar_1", BindingCode = "4821", ExpiresAt = _clock.Now.AddMinutes(5), Status = c });
+            await db.SaveChangesAsync();
+        }
+        await db.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, step));
+        await db.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, preview));
+
+        var r = await NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash.ToUpperInvariant());
+
+        Assert.Equal((outcome, code), (r.Outcome, r.ErrorCode));
+        Assert.Empty(_oidc.Calls);
+        Assert.Empty(_mcp.Submits);
+        Assert.Empty(_evidence.Entries);
+        var after = await LoadAsync(b.PreviewId);
+        Assert.Equal((step, preview), (after.Step.Status, after.Preview.Status));
+    }
+
+    // "Submitted" is stored before the broadcast: past the expiry (and a margin) an unfinished confirm can never land, and says so instead of "in progress" for ever.
+    [Theory]
+    [InlineData(StepStatus.Pending, null)]
+    [InlineData(StepStatus.Signed, ConsentStatus.Approved)]
+    [InlineData(StepStatus.AwaitingConsent, ConsentStatus.Approved)]
+    public async Task ReconcileOfAConfirmThatNeverFinished_IsExpired_OnlyWellAfterTheExpiry(StepStatus stuck, ConsentStatus? consent)
+    {
+        var b = await BuildPreviewAsync(expiresInSeconds: 1500);
+        await using (var seed = NewContext())
+        {
+            if (consent is { } c)
+                seed.ConsentRequests.Add(new ConsentRequest { Id = Guid.NewGuid(), StepId = (await LoadAsync(b.PreviewId)).Step.Id, SubjectHash = b.Group.GroupHash, AuthReqId = "ar_1", BindingCode = "4821", ExpiresAt = _clock.Now.AddMinutes(5), Status = c });
+            await seed.SaveChangesAsync();
+            await seed.ActionSteps.ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, stuck));
+            await seed.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, ActionPreviewStatus.Confirmed));
+        }
+        async Task<ConfirmResult> AskAsync()
+        {
+            await using var db = NewContext();
+            return await NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash);
+        }
+
+        _clock.Now = _clock.Now.AddSeconds(1500) + ConfirmService.LapsedAfter - TimeSpan.FromSeconds(1);
+        Assert.Equal(ConfirmOutcome.InProgress, (await AskAsync()).Outcome);
+        Assert.Equal(stuck, (await LoadAsync(b.PreviewId)).Step.Status);
+
+        _clock.Now = _clock.Now.AddSeconds(1);
+        var r = await AskAsync();
+        Assert.Equal((ConfirmOutcome.Failed, "preview_expired"), (r.Outcome, r.ErrorCode));
+        var after = await LoadAsync(b.PreviewId);
+        Assert.Equal((StepStatus.Expired, ActionPreviewStatus.Expired), (after.Step.Status, after.Preview.Status));
+        Assert.Single(_evidence.Entries, e => e.Kind == "confirm_aborted");
+        Assert.Equal(ConfirmOutcome.Failed, (await AskAsync()).Outcome); // and it stays an end
+        Assert.Empty(_mcp.Submits);
+    }
+
+    // The answer "nothing was submitted" holds even against a request that is still running after all.
+    [Theory]
+    [InlineData(false, "signed")]
+    [InlineData(true, "signed")]
+    [InlineData(false, "step_up")]
+    [InlineData(true, "step_up")]
+    [InlineData(true, "new_round")]
+    [InlineData(false, "unavailable")]
+    [InlineData(true, "unavailable")]
+    [InlineData(false, "rejected")]
+    [InlineData(true, "rejected")]
+    [InlineData(false, "invalid_token")]
+    [InlineData(false, "throws")]
+    [InlineData(true, "throws")]
+    public async Task AStepGivenUpAsExpiredWhileItIsBeingSigned_IsNeverSubmitted_WhateverBiatecOidcAnswers(bool afterPhoneApproval, string answer)
+    {
+        var b = await BuildPreviewAsync();
+        if (afterPhoneApproval)
+        {
+            _oidc.Override = _ => new WalletSignOutcome.StepUp("ar_late", "4821", 300, 2);
+            await ConfirmAsync(b.PreviewId, b.Group.GroupHash);
+        }
+        var signing = new FakeOidc(_user);
+        signing.Override = request =>
+        {
+            _clock.Now = _clock.Now.AddHours(1);
+            using (var other = NewContext())
+                Assert.Equal("preview_expired", NewService(other).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash).GetAwaiter().GetResult().ErrorCode);
+            signing.Override = answer == "new_round" ? _ => new WalletSignOutcome.StepUp("ar_round2", "1111", 300, 2) : null;
+            return answer switch
+            {
+                "signed" => signing.SignAsync("x", request).GetAwaiter().GetResult(),
+                "step_up" => new WalletSignOutcome.StepUp("ar_again", "1111", 300, 2),
+                "new_round" => new WalletSignOutcome.Rejected(403, WalletSigningClient.ConsentNotUsableError),
+                "unavailable" => new WalletSignOutcome.Unavailable("down"),
+                "throws" => throw new InvalidOperationException("boom"),
+                _ => new WalletSignOutcome.Rejected(403, answer),
+            };
+        };
+
+        await using var db = NewContext();
+        var svc = NewService(db, signing, recorder: new SavingRecorder(db));
+        Task<ConfirmResult> RunAsync() => afterPhoneApproval
+            ? svc.ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None)
+            : svc.ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None);
+        if (answer == "throws") await Assert.ThrowsAsync<InvalidOperationException>(RunAsync);
+        else
+        {
+            var r = await RunAsync();
+            Assert.DoesNotContain(r.Outcome, new[] { ConfirmOutcome.Landed, ConfirmOutcome.Submitted, ConfirmOutcome.ConsentPending });
+            if (answer is "signed" or "new_round") Assert.Equal("preview_expired", r.ErrorCode);
+        }
+        await db.SaveChangesAsync(); // nothing stale is left on the context either
+
+        // Neither a second confirm nor a second approval brings the step back.
+        await using var later = NewContext();
+        await Assert.ThrowsAsync<PreviewException>(() => NewService(later).ConfirmAsync(_tenant, _session, b.PreviewId, b.Group.GroupHash, ConfirmService.BackendOrigin(_tenant), CancellationToken.None));
+        await Assert.ThrowsAsync<PreviewException>(() => NewService(later).ResumeAfterConsentAsync(_tenant, _session, b.PreviewId, "ELEVATED", CancellationToken.None));
+        Assert.Empty(_mcp.Submits);
+        var (preview, step) = await LoadAsync(b.PreviewId);
+        Assert.Equal((StepStatus.Expired, ActionPreviewStatus.Expired), (step.Status, preview.Status));
+        Assert.Empty(step.TxIds);
+    }
+
+    // The second step of a two-step action is planned, not built: its hash on the card is blank. Asking about it must not be answered with step 1's landing.
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ReconcileWithABlankHash_IsRefused_NeverAnsweredForAnotherStep(string blank)
+    {
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Pending);
+        var b = await BuildPreviewAsync();
+        await using var db = NewContext();
+        await db.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.CanonicalJson, "{\"intent\":\"send\",\"totalSteps\":2}"));
+        Assert.Equal(ConfirmOutcome.Submitted, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Confirmed, 777);
+        var ex = await Assert.ThrowsAsync<PreviewException>(() => NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, blank));
+        Assert.Equal(PreviewError.HashMismatch, ex.Error);
+        Assert.Equal(StepStatus.Submitted, (await LoadAsync(b.PreviewId)).Step.Status);
+    }
+
+    [Fact]
+    public async Task ReconcileWithABlankHash_AfterStepOneLanded_IsRefused_NotReportedAsLanded()
+    {
+        var b = await BuildPreviewAsync();
+        await using var db = NewContext();
+        await db.ActionPreviews.ExecuteUpdateAsync(u => u.SetProperty(p => p.CanonicalJson, "{\"intent\":\"send\",\"totalSteps\":2}"));
+        Assert.Equal(ConfirmOutcome.Landed, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        Assert.Equal(ActionPreviewStatus.InProgress, (await LoadAsync(b.PreviewId)).Preview.Status); // step 2 is planned, not built
+        var ex = await Assert.ThrowsAsync<PreviewException>(() => NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, ""));
+        Assert.Equal(PreviewError.HashMismatch, ex.Error);
+    }
+
+    [Fact]
+    public async Task ReconcileWithTheHashOfNoStep_IsRefused()
+    {
+        var b = await BuildPreviewAsync();
+        await using var db = NewContext();
+        var ex = await Assert.ThrowsAsync<PreviewException>(() => NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, new string('b', 64)));
+        Assert.Equal(PreviewError.HashMismatch, ex.Error);
+    }
+
+    // The widget reconciles while the confirm may still be following the same transaction: both see it land, one receipt is recorded.
+    [Fact]
+    public async Task AReconcileThatSeesALandingAlreadyRecorded_ReportsIt_AndRecordsNoSecondReceipt()
+    {
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Pending);
+        var b = await BuildPreviewAsync();
+        Assert.Equal(ConfirmOutcome.Submitted, (await ConfirmAsync(b.PreviewId, b.Group.GroupHash)).Outcome);
+        _confirmer.Result = new TxConfirmation(TxConfirmationState.Confirmed, 777);
+        _confirmer.DuringWait = async () =>
+        {
+            _confirmer.DuringWait = null;
+            await using var other = NewContext();
+            Assert.Equal(ConfirmOutcome.Landed, (await NewService(other).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash)).Outcome);
+        };
+        await using var db = NewContext();
+        var r = await NewService(db).ReconcileAsync(_session, b.PreviewId, CancellationToken.None, b.Group.GroupHash);
+
+        Assert.Equal(ConfirmOutcome.Landed, r.Outcome);
+        Assert.Equal(b.Group.TxIds, r.TxIds);
+        Assert.Single(_evidence.Entries, e => e.Kind == "action_receipt");
     }
 
     [Fact]

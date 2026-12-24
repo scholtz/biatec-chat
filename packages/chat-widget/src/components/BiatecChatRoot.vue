@@ -296,6 +296,7 @@ onBeforeUnmount(() => {
         :busy="chat.busy.value"
         :phase="chat.phase.value"
         :announcement="chat.announcement.value"
+        :resets="chat.resets.value"
         :session-expires-at="chat.session.value?.expiresAt ?? null"
         :agent-mode="agentMode"
         :context-label="pageContext(options)?.product ?? null"
@@ -303,6 +304,7 @@ onBeforeUnmount(() => {
         @sign-in="chat.signIn({ scope: $event })"
         @confirm-preview="chat.confirmPreview($event)"
         @cancel-preview="chat.cancelPreview($event)"
+        @check-preview="chat.checkPreview($event)"
         @authorize-preview="(id, scope) => chat.authorizePreview(id, scope)"
       />
       <template #banner>
@@ -320,6 +322,7 @@ onBeforeUnmount(() => {
         <!-- T-094: the export view and erasure. After an erase the cookie session is on the returned conversation. -->
         <ExportView
           v-if="core.retention && chat.session.value"
+          :key="chat.session.value.userKey ?? 'guest'"
           :api="core.retention"
           :signed-in="chat.session.value.tier === 'Authenticated'"
           :revision="activity.entries.length"

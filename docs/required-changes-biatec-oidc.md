@@ -67,7 +67,7 @@ against the mock and cannot be enabled against real Biatec OIDC until the row sh
 | 8 | Group-hash binding in the signing endpoint | #26 (recomputed group id), #28 (binding, reserve and spend) | None. The backend also recomputes the group ID before calling, as defence in depth, not a substitute |
 | 9 | Confidential-client registration for tenants | none | Operator adds the tenant client to the static client list (section 9) |
 | 10 | Reduced per-client daily cap without an active device | #27 (policy), #28 (the refusal) | Backend enforces the 100 EUR per-client daily cap and blocks above-threshold signing for users with no active device (T-061, `Caps:NoDevice`). "No active device" is known only through the backend's own enrollment record or row 20; where neither exists, the backend cannot tell and relies on OIDC's step-up challenge. Set `Caps:NoDevice:Enabled` to false once Biatec OIDC enforces the rule itself |
-| 11 | `valuedEur` in every signing response | #28 | Backend counts its own predicted value in the soft cap; only as good as its price feed |
+| 11 | `valuedEur` in every signing response | #28 | Backend counts its own predicted value in the soft cap (T-260, section 11); only as good as its price feed. An unknown value counts as the default consent threshold, never as zero |
 | 12 | Client identity for consent: a fingerprint and a proven domain (`/.well-known/biatec-client.json`); no verified flag, no operator-set name, no federation | #25 | The backend serves the well-known file for the tenant bound to the request host; until Biatec OIDC checks it the card says "Unproven application" |
 | 13 | Forced fresh consent on scope elevation | none | Not needed: every authorization shows the consent screen |
 | 14 | RFC 7009 revocation of exactly the presented refresh token | none | Destroy the vault entry and let the token age out; deployment security notes say so. Residual risk: a refresh token stolen earlier stays valid at the IdP until expiry (see row 18) |
@@ -83,6 +83,7 @@ against the mock and cannot be enabled against real Biatec OIDC until the row sh
 | 24 | Minimum authenticator build: every answer carries `X-Biatec-Min-App-Build` | #30 | An optional build expiry date compiled into the app (`--dart-define=BUILD_EXPIRES`); without either an old build keeps running. The authenticator reads the header on every call it makes, against the mock only until Biatec OIDC sends it (T-232) |
 | 25 | Platform attestation at enrollment: a challenge endpoint, and Play Integrity and App Attest tokens verified (`POST /devices/challenge`, `attestation_challenge` and `platform_attestation` on `POST /devices`, `PUT /devices/attestation`) | #36 (verification), #31 (the challenge endpoint) | Enroll without an attestation and flag the device; the authenticator sends one when the platform offers it and the mock checks its shape (T-234) |
 | 27 | The first device of an account is active at once: `POST /devices` answers `active: true` when the account has no other device, active or pending (T-252) | none filed yet | None. The delay is Biatec OIDC's (`DevicesController`: `ActiveAt = now + ActivationSeconds`, for every device). Until it changes, a first device waits 24 hours on stage and production; the authenticator shows whatever `active` and `active_at` the server answers, and the mock has the new rule |
+| 28 | Refuse what the details cannot show: group fees above 0.3 ALGO, application calls other than a plain call or an opt-in, and a `binding_message` that breaks the text rules (T-272, BCHAT-049, BCHAT-071, BCHAT-072) | none filed yet; belongs to #26 (describing the group), #28 (the signing endpoint) and #34 (direct entry) | Only for groups this backend builds: its verifiers cap the fees (`GroupFees`, `SafeProposalBuilder`) and refuse other operations before signing. Nothing here can stop another linked client: **that needs Biatec OIDC** |
 
 ## Status on Biatec OIDC (T-243, as of 2026-11-14)
 
@@ -165,7 +166,7 @@ scope=sign&resource=https%3A%2F%2Fmcp.biatec.io%2Ftools
 ```
 
 The binding code is six digits everywhere (`schemas/binding-code.schema.json`). `binding_message` is rendered, and so signed, only when the client's domain is proven
-(row 12); otherwise the signed value is the empty string. A request that carries `authorization_details` is `400`.
+(row 12); otherwise the signed value is the empty string. A text that breaks the text rules is `400 invalid_request` for every client (section 28). A request that carries `authorization_details` is `400`.
 
 - **Token grant** (poll mode only; ping and push delivery are out of scope and need a separately specified, authenticated callback). The mock serves it at `POST /token`;
   the real server's token endpoint is its own (AlgorandGoogleDriveAccount#28):
@@ -249,7 +250,7 @@ after the grant succeeds; if it still gets a 401 it starts a new request instead
 (`schemas/authorization-details-transaction.schema.json` and `authorization-details-limits-change.schema.json` are normative; the 1.0 shape with a `sha256:` hash, `transactions[]` and a
 single `value_eur` is gone.) `transfers` lists every payment and asset transfer of the sender, in group order, at most 16; `applications` lists every application the group calls, at most 16, with
 `trusted` true only when the user trusted it for this client on their own phone; `value_known` is false when a transfer could not be priced or an application is not trusted, and then there is no
-`fiat_value`. A group that sends value where `transfers` cannot name it (a close-to or clawback address, a rekey, a transaction type other than payment, asset transfer and application call) is
+`fiat_value`. A group that sends value where `transfers` cannot name it (a close-to or clawback address, a rekey, a transaction type other than payment, asset transfer and application call), pays more than 300,000 microalgos in fees, or updates, deletes, closes out of or clears an application (section 28) is
 refused with `403 consent_unsupported_operation`. A limits change carries no `origin`.
 
 `group_hash` is the Algorand group id recomputed by Biatec OIDC from the handed transactions: base32, 52 characters; for one ungrouped transaction its transaction id. `grp` in the signing request is
@@ -308,7 +309,7 @@ The mock returns this exact body so the backend is tested against the real shape
 | `401 insufficient_user_authentication`, `error_description: "consent not usable"`, no `auth_req_id` | The elevated token's consent is missing, expired, reserved, spent, for another network, sender, client or account | none: the client starts over with its ordinary token |
 | `400 group_hash_mismatch` | `grp` or the group ids of the transactions do not match the handed transactions; a partial group | |
 | `403 consent_hash_mismatch` | The elevated token is bound to a different group; the consent stays usable for the right one | |
-| `403 consent_unsupported_operation` | Rekey, close-to, clawback, another transaction type, multisig sender | |
+| `403 consent_unsupported_operation` | Rekey, close-to, clawback, another transaction type, multisig sender, fees above 300,000 microalgos in total, an application update, delete, close-out or clear-state (section 28) | |
 | `403 consent_unsupported_network` | The network has no consent support and the action needs consent | |
 | `403 consent_unavailable` | The action needs the phone and the user has no active device (rule 8) | `reason: "no_active_device"` |
 | `403 client_paused` | The user paused this client (rule 10) | `paused_until` |
@@ -499,12 +500,23 @@ this request is processed by hand.
 
 - **Purpose:** the soft cap counts what OIDC valued. **Fallback:** the backend counts its predicted value (recording
   `valueSource`), documented as only as good as the backend's price feed.
+- **How the backend predicts it** (T-260, `backend/Biatec.Chat.Tools/Caps/Valuation/`): when the user confirms a step, from the group that is about to be
+  signed, so each step of an action counts what that step moves. All payments and asset transfers that leave the sender are added up; an opt-in and a transfer
+  to oneself are zero; fees are not counted; LP tokens given back to a registered pool are worth their share of what the pool holds; `safe.approve` is worth its payload.
+  - *Prices* are the median hourly close of the last week or of the last 24 hours, whichever is higher, on Biatec DEX (`Market:BaseUrl`, the source of `market.snapshot`), against USDC and through ALGO; the higher one counts. The euro is EURS
+    (`Market:EurAssetId`), the dollar USDC (`Market:UsdAssetId`); while EURS/USDC has no usable price a dollar counts as one euro. A price older than `Market:MaxPriceAge` (7 days)
+    is no price; until then the last known one bridges an outage. When one of the two routes did not answer and has no last known price, the value is unknown: the other route alone is not enough. A token without a real market can have a known price that is not its worth, and then counts too little.
+    Last known prices are kept in memory: after a pod restart during an outage of the market service there are none, so ALGO payments count as unknown until it answers. All lookups together get 5 seconds.
+  - *Unknown value* (an asset without a price, a failed price lookup without a last known price, a close-out, an unknown transaction type): `valueSource` is `unknown` and the action counts as the
+    default consent threshold (1000 EUR), or as its priced part when that is more. So one such action still fits into an empty hour, and the next needs the phone or, while
+    `Caps:OidcHonoursRequireConsent` is false, is refused with `soft_cap_unknown_value`. For a user without an active device an unknown value still needs the phone.
+  - *Test networks* have no market price: the action counts as zero with `valueSource` `test_network`. Whether the phone is asked there is Biatec OIDC's setting (section 7).
 
 ```json
 { "signedTransactions": ["<base64>", "..."], "valuedEur": "10000.00" }
 ```
 
-`"0.00"` for zero-valued calls and `null` when the value is unknown (an unpriced asset, an untrusted application, a network that cannot be priced); the backend then falls back and records it.
+`"0.00"` for zero-valued calls and `null` when the value is unknown (an unpriced asset, an untrusted application, a network that cannot be priced); the backend then falls back to its own prediction and records it.
 AlgorandGoogleDriveAccount#28 adds the member; two decimals, rounded half up, one helper everywhere.
 
 ## 12. Client identity for consent: fingerprint and proven domain (changed by protocol 1.1)
@@ -831,6 +843,20 @@ X-Biatec-Min-App-Build: 7
 - **Mock:** `enroll` in `packages/consent-protocol/mock-oidc/src/app.ts`; tests "rule 7" in `mock-oidc/test/mock-oidc.test.ts`. The mock cannot reach an account whose only device is pending or cancelled (no device is ever removed, and a first device is never pending), so those two halves of the rule are not tested there: test them in Biatec OIDC.
 - **When it ships:** `docs/kb/phone-approval-authenticator.md` and `docs/kb/getting-started.md` still tell users that a first device becomes active after 24 hours, which is what the real server does today. Change them with the server.
 - **Known in the app:** it reads `active_at` against its own clock and not `active`, so a first device on a phone whose clock is behind shows the waiting step until the next poll (a few seconds).
+
+## 28. Refuse what the details cannot show (T-272)
+
+- **Purpose:** the signed `authorization_details` name neither the fee nor what an application call does. A linked client could burn the user's ALGO as a fee without the phone (BCHAT-049), and delete or replace an application the user administers and trusted (BCHAT-072); its `binding_message` could imitate rows of the card (BCHAT-071). The specification refuses these instead of adding signed members, because an authenticator already installed signs a member it does not show.
+- **Today:** treat all three as not enforced until the conformance kit says otherwise (`conformance/tests/refusals.conformance.test.ts`); no run against a real server is recorded.
+- **Needed:**
+  1. In `POST /wallet/{network}/{address}/sign` and `POST /connect/ciba`, for a client under consent enforcement: `403 {"error":"consent_unsupported_operation"}` when the fees of the group add up to more than **300,000 microalgos**, or when an application call has an on-completion other than `NoOp` (0) or `OptIn` (1). Check it while decoding the group, before the threshold, the trusted applications and an elevated token, so that nothing (value, trust, approval) lets such a group through. Sum the fees without overflow (a fee is a `uint64`).
+  2. In `POST /connect/ciba`: `400 {"error":"invalid_request"}` when a `binding_message` that is not empty breaks the relying-party profile of the text rules (specification, section 15; at most 140 code points), whether or not the client's domain is proven. Refuse, never strip.
+  3. Recommended: count the fees, unrounded, toward the user's spending limits, also for a group whose transfers are worth 0. The ceiling bounds one call, not many. The mock does not do this.
+  4. Bitcoin: keep a ceiling on the implicit fee (inputs minus outputs) in the signing endpoint. The specification names no figure for it.
+- **The fee limit does not have to wait for the consent architecture:** it is safe in the signing endpoint for every client, with or without enforcement. The operation check can break a client that updates or deletes its applications through the wallet endpoint, so without enforcement it is the owner's choice.
+- **Fallback:** for the groups this backend builds only. `GroupFees` (200,000 microalgos a group) and `SafeProposalBuilder.MaxExecuteFeeMicroAlgo` (250,000) are below the ceiling, and a test keeps them there. Other linked clients are not covered.
+- **Effect on installed authenticators:** none. The request, the details and the receipt keep their shape, and receipts already issued stay valid.
+- **Mock and tests:** `describeAlgorandGroup` and `ciba` in `packages/consent-protocol/mock-oidc/src`; `vectors/group-rules.json` has real unsigned groups with the verdict for each, `vectors/text-rules.json` the strings (profile `relying_party`); the conformance kit checks every refusal.
 
 ## Administrator dashboard sign-in (T-126)
 
