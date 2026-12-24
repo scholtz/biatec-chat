@@ -6,10 +6,26 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Where the browser may return after the in-app login. The one place for these values on Android: the intent filters of LoginRedirectActivity (AndroidManifest.xml, by the
+// placeholders below) and the check in that activity (BuildConfig.LOGIN_REDIRECTS) both come from here. test/platform_hardening_test.dart compares them with the Dart side (AppConfig).
+val loginHost = "oidc.biatec.io"
+val loginStageHost = "stage.oidc.biatec.io"
+val loginPath = "/app/authenticator/callback"
+val loginLinks = listOf(loginHost, loginStageHost).map { "https://$it$loginPath" }
+// A debug build returns through this custom scheme as well.
+val loginDebugScheme = "io.biatec.authenticator"
+val loginDebugLink = "$loginDebugScheme:/oauth2redirect"
+
+fun javaArray(values: List<String>) = values.joinToString(", ", "{", "}") { "\"$it\"" }
+
 android {
     namespace = "io.biatec.authenticator"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     compileOptions {
         // flutter_local_notifications relies on core library desugaring (its README, "Gradle setup").
@@ -39,6 +55,10 @@ android {
         // flutter_appauth (AppAuth) wants a redirect scheme placeholder. The manifest replaces AppAuth's own filter (AndroidManifest.xml, the app link; the debug manifest adds
         // the custom scheme), so this value registers nothing; it only has to exist.
         manifestPlaceholders["appAuthRedirectScheme"] = "io.biatec.authenticator"
+        manifestPlaceholders["loginHost"] = loginHost
+        manifestPlaceholders["loginStageHost"] = loginStageHost
+        manifestPlaceholders["loginPath"] = loginPath
+        buildConfigField("String[]", "LOGIN_REDIRECTS", javaArray(loginLinks))
     }
 
     // Release signing material is never in the repository: android/key.properties (git-ignored) names the keystore, see the README, "Release
@@ -58,6 +78,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            manifestPlaceholders["loginDebugScheme"] = loginDebugScheme
+            buildConfigField("String[]", "LOGIN_REDIRECTS", javaArray(loginLinks + loginDebugLink))
+        }
         release {
             // The release defaults, written out so that turning either on is a reviewed change here. They do not override a
             // debuggable flag injected another way; the hardening test checks the merged release manifest for that.
@@ -84,6 +108,7 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     // Play Integrity, for the platform attestation at enrollment (AttestationChannel).
     implementation("com.google.android.play:integrity:1.4.0")
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
 }

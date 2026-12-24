@@ -199,6 +199,10 @@ jobs:
         env:
           REQUIRE_MERGED_MANIFEST: "1"
         run: flutter test test/platform_hardening_test.dart
+      # The Kotlin checks that need no device (android/app/src/test). After the Flutter build, which writes android/local.properties and the Gradle wrapper.
+      - name: Android unit tests
+        working-directory: apps/biatec_authenticator/android
+        run: ./gradlew :app:testDebugUnitTest
       # Also when the build failed: the throwaway key and its password must not stay in the workspace.
       - name: Remove the throwaway signing key
         if: always()
