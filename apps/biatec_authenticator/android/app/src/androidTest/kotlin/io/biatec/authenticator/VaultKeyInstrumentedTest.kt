@@ -157,7 +157,11 @@ class VaultKeyInstrumentedTest {
         val info = BiometricPrompt.PromptInfo.Builder().setTitle("t").setNegativeButtonText("c")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).build()
         var closed = 0
-        fun show(asked: Int) = OpenPrompt.show(activity, BiometricPrompt(activity, object : BiometricPrompt.AuthenticationCallback() {}), info, null, asked) { closed++ }
+        lateinit var prompt: BiometricPrompt
+        fun show(asked: Int): Boolean {
+            prompt = BiometricPrompt(activity, object : BiometricPrompt.AuthenticationCallback() {})
+            return OpenPrompt.show(activity, prompt, info, null, asked) { closed++ }
+        }
         try {
             instrumentation.runOnMainSync {
                 assertTrue(show(OpenPrompt.cancels))
@@ -170,11 +174,14 @@ class VaultKeyInstrumentedTest {
                 OpenPrompt.passed()
                 OpenPrompt.cancel()
                 assertEquals("a lock does not take back what was confirmed", 1, closed)
+                prompt.cancelAuthentication()
                 // In the background BiometricPrompt drops the request without a word.
                 instrumentation.callActivityOnSaveInstanceState(activity, Bundle())
                 assertFalse(show(OpenPrompt.cancels))
             }
         } finally {
+            // Android 10 fails when an activity ends while it is still closing the prompt.
+            Thread.sleep(2000)
             instrumentation.runOnMainSync { activity.finish() }
         }
     }
