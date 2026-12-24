@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
 import axe from "axe-core";
+import { createI18n } from "vue-i18n";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ActionPreview, AgentMode, ChatEvent, SessionState } from "@biatec/chat-protocol";
@@ -44,6 +45,18 @@ describe("i18n catalogs", () => {
     for (const [key, value] of Object.entries(skFlat)) {
       expect(value.trim(), key).not.toBe("");
       expect(placeholders(value), key).toEqual(placeholders(enFlat[key]!));
+    }
+  });
+
+  it("every message reads as with the full message compiler of vue-i18n, which the standalone build leaves out", () => {
+    const full = createI18n({ legacy: false, locale: "en", messages: { en, sk } }).global;
+    for (const locale of ["en", "sk"] as const) {
+      full.locale.value = locale;
+      setLocale(locale);
+      for (const [key, value] of Object.entries(locale === "en" ? enFlat : skFlat)) {
+        const named = Object.fromEntries((value.match(/\{\w+\}/g) ?? []).map((p, i) => [p.slice(1, -1), i % 2 ? `<${p}> $&` : i]));
+        expect(t(key, named), key).toBe(full.t(key, named));
+      }
     }
   });
 
@@ -169,7 +182,7 @@ function services(session: SessionState, events: ChatEvent[] = []): WidgetServic
       logoutUrl: vi.fn(() => "https://chat.biatec.io/auth/logout"),
     },
     agent: {
-      setAgent: vi.fn(async (mode: AgentMode, paused: boolean) => ({ agentMode: mode, paused })),
+      setAgent: vi.fn(async () => ({ agentMode: "prepare" as const, paused: false })),
       cancelPreview: vi.fn(async () => true),
     },
     // The export view (T-094) in the Activity sheet: one conversation with evidence.

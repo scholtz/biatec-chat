@@ -1,4 +1,4 @@
-import { createI18n } from "vue-i18n";
+import { createI18n, type MessageContext } from "vue-i18n";
 import ui from "./en/ui.json";
 import cards from "./en/cards.json";
 import chat from "./en/chat.json";
@@ -21,12 +21,21 @@ export const en = { ...ui, ...cards, ...chat, ...agent, ...activity, ...safe, ..
 /** Slovak catalog with exactly the keys of `en` (a test enforces the parity). */
 export const sk = { ...skUi, ...skCards, ...skChat, ...skAgent, ...skActivity, ...skSafe, ...skData, ...skExportView };
 
+/**
+ * The one piece of the message syntax the catalogs use: `{name}`. The standalone build leaves the full message compiler of vue-i18n out (about
+ * 5 kB of gzip); a test compares every text with that compiler, so any other syntax in a catalog fails there.
+ */
+export function compileMessage(message: string) {
+  const parts = message.split(/\{(\w+)\}/);
+  return (ctx: MessageContext): string => parts.map((p, i) => (i % 2 ? String(ctx.named(p) ?? "") : p)).join("");
+}
 
 export const i18n = createI18n({
   legacy: false,
   locale: "en",
   fallbackLocale: "en",
   messages: { en, sk },
+  messageCompiler: (message) => compileMessage(message as string),
   missingWarn: false,
   fallbackWarn: false,
 });

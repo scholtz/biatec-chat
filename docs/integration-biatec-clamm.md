@@ -220,5 +220,5 @@ The scratch site from the steps above, a docs page with the panel open, in both 
 ## Size
 
 The standalone ES module the site imports is code-split into its own chunk, loaded after the first render. Its IIFE
-equivalent is about 300 kB minified, under the **110 kB gzip budget** enforced by
+equivalent is about 340 kB minified, under the **110 kB gzip budget** enforced by
 `packages/chat-widget/test/standalone.test.ts` (Vue, vue-i18n, icons and CSS included).

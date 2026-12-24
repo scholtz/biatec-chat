@@ -364,6 +364,11 @@ describe.skipIf(!existsSync(IIFE))("built standalone bundle (dist)", () => {
       expect(find("article.bc-card")).toBeTruthy();
     });
     expect(find(".bc-text strong")!.textContent).toBe("Hotovo");
+    // Texts with a parameter: the build has no message compiler of vue-i18n, only the widget's own.
+    expect(find("[data-test=confirm]")!.textContent).toContain("Potvrdiť send · 5 ALGO");
+    (window as unknown as { BiatecChat: { useBiatecChat(): { setLocale(l: string): void } } }).BiatecChat.useBiatecChat().setLocale("en");
+    await vi.waitFor(() => expect(find("[data-test=confirm]")!.textContent).toContain("Confirm send · 5 ALGO"));
+    expect(window.document.querySelector("[data-biatec-chat-host]")!.shadowRoot!.textContent).not.toMatch(/\{\w+\}|\b(chat|cards|status)\.\w+/);
     find<HTMLButtonElement>("[data-test=review]")!.click();
     await vi.waitFor(() => expect(find(".bc-check input") ?? window.document.querySelector(".bc-check input")).toBeTruthy());
     window.close();

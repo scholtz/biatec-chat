@@ -42,6 +42,7 @@
     "revokeText": "This cancels every open preview and signs you out of Biatec AI on this site. You can sign in again at any time.",
     "revokeOpen": "Open previews to cancel: {count}",
     "revokeConfirm": "Revoke and sign out",
+    "changed": "The permissions were changed elsewhere meanwhile, so your change was not made. This is the current state.",
     "saveFailed": "The change was not saved. Check your connection and try again.",
     "pausedBanner": "Biatec AI is paused. Answers still work; previews and confirmations are on hold.",
     "refusalPaused": "Biatec AI is paused, so this action was not confirmed. Resume it to continue.",

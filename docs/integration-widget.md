@@ -204,7 +204,7 @@ A host that is not a Vue app cannot `app.use()` the plugin. `@biatec/chat-widget
 same widget root (no second copy of the component code) with one call or one script tag. It is an ES module
 (`dist/standalone/biatec-chat.standalone.js`, for bundlers) and a minified IIFE
 (`dist/standalone/biatec-chat.standalone.iife.js`, global `window.BiatecChat`, also the package's `unpkg`/`jsdelivr`
-file). The IIFE is about 300 kB minified, under a 110 kB gzip budget enforced by `test/standalone.test.ts`.
+file). The IIFE is about 340 kB minified, under a 110 kB gzip budget enforced by `test/standalone.test.ts`.
 
 One script tag (it mounts on `DOMContentLoaded`, or at once if the page has loaded):
 

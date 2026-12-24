@@ -3,7 +3,7 @@ import type { ActionPreview } from "@biatec/chat-protocol";
 import { computed } from "vue";
 import { t } from "../../i18n";
 import { StatusBadge } from "../../ui";
-import { amountText, networkLabel, safeUrl, statusKey, stepStatusKey } from "./model";
+import { amountText, cardStatusKey, networkLabel, safeUrl, stepStatusKey } from "./model";
 
 const props = defineProps<{
   preview: ActionPreview;
@@ -11,7 +11,7 @@ const props = defineProps<{
   evidenceUrl?: string | null;
 }>();
 
-const key = computed(() => statusKey(props.preview.status));
+const key = computed(() => cardStatusKey(props.preview));
 const net = computed(() => networkLabel(props.preview));
 const evidence = computed(() => safeUrl(props.evidenceUrl));
 </script>

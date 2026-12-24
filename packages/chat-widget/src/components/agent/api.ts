@@ -28,9 +28,12 @@ export class AgentApiError extends Error {
   }
 }
 
+/** One change by the user. What is left out stays as the server has it: this tab may show an old state (a pause made in another one). */
+export type AgentChange = { mode: AgentMode } | { paused: boolean };
+
 export interface AgentApi {
-  /** PUT /session/agent; the response is the state the server now enforces. */
-  setAgent(mode: AgentMode, paused: boolean): Promise<AgentSettings>;
+  /** PUT /session/agent with only what the user changed; the response is the whole state the server now enforces. */
+  setAgent(change: AgentChange): Promise<AgentSettings>;
   /** True when the backend accepted the cancel. */
   cancelPreview(previewId: string, groupHash: string): Promise<boolean>;
 }
@@ -51,8 +54,8 @@ export class AgentClient implements AgentApi {
     };
   }
 
-  async setAgent(mode: AgentMode, paused: boolean): Promise<AgentSettings> {
-    const res = await this.f(this.cfg.backendUrl + AGENT_PATHS.agent, this.init("PUT", { mode, paused }));
+  async setAgent(change: AgentChange): Promise<AgentSettings> {
+    const res = await this.f(this.cfg.backendUrl + AGENT_PATHS.agent, this.init("PUT", change));
     const j = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) throw new AgentApiError(res.status, typeof j?.error === "string" ? j.error : null);
     if ((j?.agentMode !== "analyze" && j?.agentMode !== "prepare") || typeof j.paused !== "boolean")

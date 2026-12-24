@@ -2,7 +2,7 @@ import { computed, reactive, ref, type Ref } from "vue";
 import type { AgentMode, SessionState } from "@biatec/chat-protocol";
 import type { ToastMessage } from "../../ui/Toast.vue";
 import type { Activity } from "../activity/model";
-import { refusalCode, type AgentApi, type RefusalCode } from "./api";
+import { AgentApiError, refusalCode, type AgentApi, type AgentChange, type RefusalCode } from "./api";
 
 /** A change that gives Biatec AI more power: it always goes through the confirm step. */
 export type Raise = "prepare" | "resume";
@@ -12,6 +12,8 @@ interface ChatLike {
   session: Ref<SessionState | null>;
   /** See useChat: true to go ahead, false when another user turned out to be signed in, null when that is not known. */
   settled(): Promise<boolean | null>;
+  /** Reads the session again; null (and nothing changes) when there is no answer. */
+  rereadSession(): Promise<SessionState | null>;
   signOut(): Promise<boolean>;
   send(text: string): Promise<void>;
 }
@@ -75,8 +77,8 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
     dialog.ack = false;
   }
 
-  /** Sends the new state; on success the session (and so the status pill) shows what the server enforces. */
-  async function apply(nextMode: AgentMode, nextPaused: boolean): Promise<boolean> {
+  /** Sends the change; on success the session (and so the status pill) shows what the server enforces. */
+  async function apply(change: AgentChange): Promise<boolean> {
     if (saving.value || !signedIn.value) return false;
     const before = { mode: mode.value, paused: paused.value };
     saving.value = true;
@@ -88,17 +90,23 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
         return false;
       }
       if (!mine || !signedIn.value) throw new Error("not signed in");
-      const r = await api.setAgent(nextMode, nextPaused);
+      const r = await api.setAgent(change);
       const s = chat.session.value;
       if (s) chat.session.value = { ...s, agentMode: r.agentMode, paused: r.paused };
-      if (r.agentMode !== before.mode)
+      // Only what was changed here is the user's entry; the answer may also bring what another tab changed.
+      if ("mode" in change && r.agentMode !== before.mode)
         activity.log({ kind: "permission", title: r.agentMode === "analyze" ? "modeLowered" : "modeRaised", by: "you" });
-      if (r.paused !== before.paused) activity.log({ kind: "permission", title: r.paused ? "paused" : "resumed", by: "you" });
+      if ("paused" in change && r.paused !== before.paused) activity.log({ kind: "permission", title: r.paused ? "paused" : "resumed", by: "you" });
       if (!r.paused && refusal.value === "agent_paused") refusal.value = null;
       if (r.agentMode === "prepare" && refusal.value === "agent_analyze_only") refusal.value = null;
       return true;
-    } catch {
-      error.value = "agent.saveFailed";
+    } catch (e) {
+      // Changed elsewhere meanwhile: show what holds now, and let the user decide again from there.
+      if (e instanceof AgentApiError && e.code === "agent_changed" && (await chat.rereadSession())) {
+        back();
+        dialog.draft = mode.value;
+        error.value = "agent.changed";
+      } else error.value = "agent.saveFailed";
       return false;
     } finally {
       saving.value = false;
@@ -106,13 +114,13 @@ export function useAgent(chat: ChatLike, api: AgentApi, activity: Activity, ui: 
   }
 
   /** Lowering is instant: no confirm step. */
-  const lower = () => apply("analyze", paused.value);
-  const pause = () => apply(mode.value, true);
+  const lower = () => apply({ mode: "analyze" });
+  const pause = () => apply({ paused: true });
 
   /** Applies the raise the user confirmed in the confirm step. */
   async function confirmRaise(): Promise<boolean> {
     if (!dialog.ack || !dialog.raise) return false;
-    const ok = dialog.raise === "resume" ? await apply(mode.value, false) : await apply("prepare", paused.value);
+    const ok = dialog.raise === "resume" ? await apply({ paused: false }) : await apply({ mode: "prepare" });
     if (ok) {
       toast(dialog.raise === "resume" ? "agent.toastResumed" : "agent.toastRaised");
       close();

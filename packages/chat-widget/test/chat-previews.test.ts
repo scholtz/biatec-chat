@@ -537,7 +537,8 @@ describe("preview cards in the conversation", () => {
     await cancel.trigger("click");
     await flushPromises();
     expect(cancelPreview).toHaveBeenCalledWith("p1", "H2");
-    expect(w.get("article.bc-card").attributes("data-status")).toBe("completed");
+    expect(w.get("article.bc-card").attributes("data-status")).toBe("partial");
+    expect(w.findAll(".bc-step").map((s) => s.attributes("data-status"))).toEqual(["completed", "cancelled"]);
     expect(w.text()).toContain("TX1");
   });
 
@@ -844,6 +845,61 @@ describe("another user signs in (BCHAT-065)", () => {
       await flushPromises();
       expect(list).toHaveBeenCalledTimes(1); // by the view of the new user only
       expect(w.html()).not.toContain("ALICEADDRESS");
+    });
+  });
+
+  describe("the session cannot be read right after the completed sign-in", () => {
+    /** The sign-in is Complete; the reads after it answer in this order, and the last one stays. `first`: what Alice's confirm answers. */
+    async function completed(reads: (SessionState | null)[], first: ConfirmResult) {
+      const { svc } = setup([{ type: "text_delta", text: "Balance of ALICEADDRESS" }, card(preview())], [first]);
+      let started = false;
+      svc.auth.session = vi.fn(async () => (!started ? alice : reads.length > 1 ? reads.shift()! : reads[0]!));
+      svc.previews!.reconcile = vi.fn(async () => result("in_progress"));
+      const w = await chat(svc);
+      await confirmClick(w);
+      svc.auth.startLogin = vi.fn(async () => ({ authRequestId: "r1", loginUrl: "https://chat.biatec.io/auth/login" }));
+      svc.auth.status = vi.fn(async () => ((started = true), "Complete" as const));
+      const ok = await sharedCore()!.chat.signIn();
+      await flushPromises();
+      return { w, ok, svc };
+    }
+    const lost = () => result("unknown");
+
+    it("one failed read: the same user keeps the card whose outcome is not known", async () => {
+      const { w, ok } = await completed([null, null, { ...alice, sessionId: "s-new" }], lost());
+      expect(ok).toBe(true);
+      expect(w.get("article.bc-card").attributes("data-status")).toBe("unknown");
+      expect(w.html()).toContain("ALICEADDRESS");
+      expect(w.get("[data-testid=announcer]").text()).toContain("Signed in as");
+    });
+
+    it("one failed read, then another user: the chat is cleared without a word about the previous user's action", async () => {
+      const { w } = await completed([null, bob], lost());
+      expect(w.findAll(".bc-msg")).toHaveLength(0);
+      expect(w.html()).toContain("bob@example.com");
+    });
+
+    it.each([
+      ["whose outcome is not known", lost()],
+      ["that was submitted and is not confirmed", result("submitted", { txIds: ["TXALICE"] })],
+      ["that waits for the phone", result("consent_pending")],
+    ])("no answer at all: the chat is cleared and the user hears about the action %s", async (_name, first) => {
+      const { w, svc } = await completed([null], first);
+      expect(w.findAll("article.bc-card")).toHaveLength(0);
+      for (const secret of ["ALICEADDRESS", "alice@example.com", "TXALICE", "100 USDC"]) expect(w.html()).not.toContain(secret);
+      expect(w.findAll(".bc-msg")).toHaveLength(1);
+      expect(w.get(".bc-msg").text()).toContain("it is not known whether it went through");
+      expect(w.get(".bc-msg").text()).toContain("Look at the latest transactions in your wallet");
+      expect(w.get("[data-testid=announcer]").text()).toContain("it is not known whether it went through");
+      expect(w.find("[data-testid=retry]").exists()).toBe(false); // there is no message to send again
+      expect(vi.mocked(svc.auth.session).mock.calls.length).toBeGreaterThan(3);
+    });
+
+    it("no answer at all, and nothing was confirmed: the chat is cleared, and nothing is said about an action", async () => {
+      const { w } = await completed([null], result("sign_in_required"));
+      expect(w.findAll(".bc-msg")).toHaveLength(0);
+      expect(w.html()).not.toContain("ALICEADDRESS");
+      expect(w.get("[data-testid=announcer]").text()).toBe("Signed in");
     });
   });
 

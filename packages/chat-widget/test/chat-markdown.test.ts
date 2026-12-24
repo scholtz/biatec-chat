@@ -52,6 +52,21 @@ describe("inline Markdown", () => {
     expect(plain(parseInline("[https://biatec.io](https://biatec.io)"))).toBe("https://biatec.io");
   });
 
+  it.each([
+    ["https://chat.biatec.io", "https://tec.io/x", "tec.io"], // the host is a part of the label's own host (BCHAT-074)
+    ["https://chat.biatec.io@tec.io/x", "https://tec.io/x", "tec.io"],
+    ["https://chat.biatec.io/tec.io", "https://tec.io/x", "tec.io"],
+    ["tec.io.biatec.io", "https://tec.io/", "tec.io"],
+    ["Sign in at chat.biatec.io (not tec.io)", "https://tec.io/", "tec.io"],
+    ["biatec.io", "https://biatec.io:8443/", "biatec.io:8443"],
+  ])("a label that only contains the host does not hide it: [%s](%s)", (label, href, host) => {
+    expect(plain(parseInline(`[${label}](${href})`))).toBe(`${label} (${host})`);
+  });
+
+  it.each(["tec.io", "TEC.io", "https://tec.io", "https://tec.io/", "**tec.io**"])("the label %s is the host itself: it is not repeated", (label) => {
+    expect(plain(parseInline(`[${label}](https://tec.io/x)`))).not.toContain("(");
+  });
+
   it("drops non-http(s) link targets and keeps the label as text", () => {
     expect(parseInline("[x](javascript:alert(1))")).toEqual([{ kind: "text", text: "x" }]);
     expect(parseInline("[x](data:text/html,hi)")).toEqual([{ kind: "text", text: "x" }]);

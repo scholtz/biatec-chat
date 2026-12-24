@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import { SESSION_EXPIRED, TransportError, type TransportManager } from "../../transport";
 import type { AuthClient } from "./auth";
 import type { ConsentApi, ConsentStreamEvent } from "./consent";
-import { stepStatusKey } from "../cards/model";
+import { ENDED_UNDONE, stepStatusKey } from "../cards/model";
 import { OPEN_STEP_STATUSES, PENDING_STATUSES, decisionHash, previewValueEur, type ConfirmResult, type PreviewApi, type PreviewEntry } from "./previews";
 
 export interface ToolLine {
@@ -82,6 +82,9 @@ export interface ChatServices {
  * SignInEvidenceLimit.Total in the backend's SessionService.cs (5 seconds, when the evidence key service hangs).
  */
 const SIGN_IN_SETTLE_MS = 20_000;
+
+/** How often the session is read again, one poll interval apart, when it cannot be read right after a completed sign-in. */
+const SESSION_REREADS = 3;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -241,6 +244,13 @@ export function useChat(svc: ChatServices) {
 
   async function refreshSession(): Promise<void> {
     show(await svc.auth.session());
+  }
+
+  /** Reads the session again. Without an answer nothing changes: a read that failed does not mean that the user is signed out. */
+  async function rereadSession(): Promise<SessionState | null> {
+    const next = await svc.auth.session();
+    if (next && !disposed) show(next);
+    return next;
   }
 
   function show(next: SessionState | null): void {
@@ -523,6 +533,11 @@ export function useChat(svc: ChatServices) {
     if (hash && svc.previews?.reconcile) markUnknown(entry, hash, t("chat.previewOutcomeUnknown"));
   }
 
+  /** Confirmed, and what became of it is not known yet. */
+  function isUnderWay(e: PreviewEntry): boolean {
+    return e.submitting || openOutcome(e) != null || ["AwaitingApproval", "Signing", "Submitted"].includes(e.preview.status);
+  }
+
   function isPending(e: PreviewEntry): boolean {
     if (e.unknown != null) return false; // nothing here waits for the user, and it may never be known
     return e.submitting || PENDING_STATUSES.includes(e.preview.status) || e.consent?.state === "Pending";
@@ -539,15 +554,16 @@ export function useChat(svc: ChatServices) {
   }
 
 
-  /**
-   * Cancel closes only the steps still open; steps that already landed or were submitted keep their status. The
-   * preview as a whole is Cancelled only when nothing settled, otherwise it reflects the partial completion.
-   */
+  /** The status of the action as a whole once no step waits for the user: Completed only when every step is, as in the backend. `otherwise` when the steps do not say. */
+  function wholeStatus(steps: ActionStep[], otherwise: ActionPreview["status"]): ActionPreview["status"] {
+    const has = (status: ActionStep["status"]) => steps.some((s) => s.status === status);
+    return has("Submitted") ? "Submitted" : (ENDED_UNDONE.find(has) ?? otherwise);
+  }
+
+  /** Closes only the steps still open; steps that already landed or were submitted keep their status. */
   function cancelOpenSteps(e: PreviewEntry, to: "Cancelled" | "Expired" | "Failed" = "Cancelled"): void {
     const steps = e.preview.steps.map((s) => (OPEN_STEP_STATUSES.includes(s.status) ? { ...s, status: to } : s));
-    const settled = steps.filter((s) => s.status === "Completed" || s.status === "Submitted");
-    const status: ActionPreview["status"] = settled.length === 0 ? to : settled.some((s) => s.status === "Submitted") ? "Submitted" : "Completed";
-    e.preview = { ...e.preview, steps, status };
+    e.preview = { ...e.preview, steps, status: wholeStatus(steps, to) };
   }
 
   /** Changes the step with this group hash only. */
@@ -565,7 +581,7 @@ export function useChat(svc: ChatServices) {
     changeStep(e, groupHash, { status, ...(txIds[0] ? { transactionId: txIds[0] } : {}) });
     e.consent = null; // it was for this step: the next one is approved on its own
     const stillOpen = e.preview.steps.some((s) => OPEN_STEP_STATUSES.includes(s.status));
-    e.preview = { ...e.preview, status: stillOpen ? "AwaitingConfirmation" : status };
+    e.preview = { ...e.preview, status: stillOpen ? "AwaitingConfirmation" : wholeStatus(e.preview.steps, status) };
     if (stillOpen) refreshPrediction(e); // the one made for the whole action no longer applies
   }
 
@@ -969,7 +985,8 @@ export function useChat(svc: ChatServices) {
     const shown = noCodeUnlessPending(c);
     entry.consent = shown;
     syncKeepalive(entry);
-    svc.onEvent?.({ type: "consent_status", consent: shown });
+    // An end without an approval is logged by finishConsent, which knows the reason: a cancel in another tab reads "Denied" here too.
+    if (!consentEnded(shown)) svc.onEvent?.({ type: "consent_status", consent: shown });
     return true;
   }
 
@@ -997,8 +1014,8 @@ export function useChat(svc: ChatServices) {
     syncKeepalive(entry);
     // Denied on the phone is the user's own action: Activity records it as theirs, before the card's change is logged.
     if (to === "Cancelled" && byUser && !earlierSigned) svc.onCancelled?.(entry.preview.previewId);
-    // With earlier steps signed the preview's status is theirs ("Completed"): that is not an event of this close.
-    if (!earlierSigned) svc.onEvent?.({ type: "preview_card", preview: entry.preview });
+    // With an earlier step still on its way the preview's status is that step's: not an event of this close.
+    if (entry.preview.status !== "Submitted") svc.onEvent?.({ type: "preview_card", preview: entry.preview });
   }
 
   /** The card goes back to where Confirm would leave it (a refusal that is not about the action, a lost sign-in). */
@@ -1027,6 +1044,7 @@ export function useChat(svc: ChatServices) {
   /** The consent ended: apply the backend's outcome (or the bare consent state when no outcome came with it). */
   function finishConsent(entry: PreviewEntry, consent: ConsentStatus, result: ConfirmResult | null): void {
     if (result?.status === "unknown") return abandonConsent(entry); // an outcome that cannot be read is not a failure
+    if (consentEnded(consent) && result?.errorCode !== "action_cancelled") svc.onEvent?.({ type: "consent_status", consent: noCodeUnlessPending(consent) });
     if (result) {
       svc.onConfirmResponse?.(result.raw);
       const hash = consentHash(entry, consent.stepId);
@@ -1442,12 +1460,31 @@ export function useChat(svc: ChatServices) {
         } catch {
           /* ignore */
         }
-        await refreshSession();
-        // Who signed in could not be read: it may be another user, so the previous one's conversation goes.
-        if (!opts.scope && !session.value && shownFor) resetConversation();
+        const gen = generation;
+        let next = await rereadSession();
+        for (let i = 0; !next && !disposed && i < SESSION_REREADS; i++) {
+          await sleep(pollMs);
+          next = await rereadSession();
+        }
+        if (disposed) return false;
+        let lost = false;
+        // Who signed in could not be read: it may be another user, so the previous one's conversation goes (unless an action found another
+        // user meanwhile, and it is gone already).
+        if (!next && !opts.scope && gen === generation) {
+          if (shownFor) {
+            lost = messages.some((m) => m.previews?.some(isUnderWay));
+            resetConversation();
+          }
+          session.value = null;
+        }
         if (!opts.scope) unsettled = false;
         phase.value = "idle";
-        announceSignedIn();
+        if (lost) {
+          // The card went with the conversation, but not the payment. No details: this may be read by somebody else.
+          const text = t("chat.outcomeCleared");
+          messages.push({ id: nextId++, role: "assistant", text, tools: [], streaming: false });
+          announce(text);
+        } else announceSignedIn();
         return true;
       }
       if (status === "Failed") return finishFailed();
@@ -1463,7 +1500,8 @@ export function useChat(svc: ChatServices) {
 
   /**
    * Sign out through a popup navigation to the backend's /auth/logout (a fetch would be refused). The visible
-   * conversation is only cleared once the session is really gone; otherwise the state is left as it was.
+   * conversation is only cleared, and "Signed out" only said, once the backend has answered with an anonymous session;
+   * otherwise (also when it does not answer) the state is left as it was.
    */
   async function signOut(): Promise<boolean> {
     if (phase.value === "opening" || phase.value === "waiting") return false;
@@ -1479,6 +1517,14 @@ export function useChat(svc: ChatServices) {
         /* already closed */
       }
     };
+    const signedOut = (s: SessionState): true => {
+      session.value = s;
+      closePopup();
+      resetConversation();
+      phase.value = "idle";
+      announce(t("chat.signedOut"));
+      return true;
+    };
     const mine = (waiting = { cancelled: false });
     phase.value = "waiting";
     popup.location.href = svc.auth.logoutUrl();
@@ -1488,33 +1534,19 @@ export function useChat(svc: ChatServices) {
       await sleep(pollMs);
       if (mine.cancelled) break;
       const s = await svc.auth.session();
-      if (s && s.tier === "Anonymous") {
-        session.value = s;
-        closePopup();
-        resetConversation();
-        phase.value = "idle";
-        announce(t("chat.signedOut"));
-        return true;
-      }
+      if (s?.tier === "Anonymous") return signedOut(s);
     }
     closePopup();
-    if (!disposed) {
-      await refreshSession();
-      if (disposed) return false;
-      if (mine.cancelled) {
-        // Cancel is not a failure; the logout may have completed a moment before the press.
-        if (tier.value === "Anonymous") {
-          resetConversation();
-          phase.value = "idle";
-          announce(t("chat.signedOut"));
-          return true;
-        }
-        phase.value = "idle";
-        announce(t("chat.signOutCancelled"));
-        return false;
-      }
-      phase.value = "signout-failed";
-    }
+    if (disposed) return false;
+    // The logout may have completed a moment before the press, or before the time ran out.
+    const last = await rereadSession();
+    if (disposed) return false;
+    if (last?.tier === "Anonymous") return signedOut(last);
+    if (last && mine.cancelled) {
+      // Cancel is not a failure.
+      phase.value = "idle";
+      announce(t("chat.signOutCancelled"));
+    } else phase.value = "signout-failed";
     return false;
   }
 
@@ -1548,5 +1580,5 @@ export function useChat(svc: ChatServices) {
     held.clear();
   });
 
-  return { confirmPreview, authorizePreview, cancelPreview, checkPreview, messages, session, tier, busy, phase, announcement, resets, start, send, signIn, cancelSignIn, signOut, refreshSession, settled, resetConversation };
+  return { confirmPreview, authorizePreview, cancelPreview, checkPreview, messages, session, tier, busy, phase, announcement, resets, start, send, signIn, cancelSignIn, signOut, refreshSession, rereadSession, settled, resetConversation };
 }

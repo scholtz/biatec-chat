@@ -10,6 +10,7 @@ import {
   SESSION_WARN_SECONDS,
   actionWord,
   amountText,
+  cardStatusKey,
   consentFor,
   downside,
   formatClock,
@@ -20,7 +21,6 @@ import {
   remainingSeconds,
   safeUrl,
   sessionSecondsLeft,
-  statusKey,
   stepStatusKey,
 } from "./model";
 
@@ -65,7 +65,7 @@ const expanded = ref(false);
 /** The prediction was made for a card still awaiting confirmation; once the card moves on it no longer applies. */
 const shownPrediction = computed(() => (props.preview.status === "AwaitingConfirmation" ? props.prediction : null));
 const activeConsent = computed(() => consentFor(props.preview, props.consent));
-const key = computed(() => props.outcomeUnknown ? "unknown" : statusKey(props.preview.status, activeConsent.value?.state));
+const key = computed(() => props.outcomeUnknown ? "unknown" : cardStatusKey(props.preview, activeConsent.value?.state));
 const waitingForPhone = computed(
   () => !props.outcomeUnknown && (activeConsent.value?.state === "Pending" || (!activeConsent.value && props.preview.status === "AwaitingApproval")),
 );
@@ -90,7 +90,7 @@ const dashed = computed(() => !confirmed.value && ["awaitingConfirmation", "awai
 const net = computed(() => networkLabel(props.preview));
 const fall = computed(() => downside(props.preview));
 const multi = computed(() => props.preview.steps.length > 1);
-const live = computed(() => !["completed", "failed", "cancelled", "expired", "rejected", "timedOut", "unknown"].includes(key.value));
+const live = computed(() => !["completed", "partial", "failed", "cancelled", "expired", "rejected", "timedOut", "unknown"].includes(key.value));
 const countdownShown = computed(() => live.value && !waitingForPhone.value && !planned.value);
 
 const confirmLabel = computed(() => {

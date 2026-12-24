@@ -34,6 +34,7 @@
       "confirmed": "Potvrdené",
       "submitted": "Odoslané do siete",
       "receipt": "Dokončené · potvrdenka",
+      "partial": "Dokončené čiastočne",
       "failed": "Akcia zlyhala",
       "consentApproved": "Schválené v telefóne",
       "consentDenied": "Zamietnuté v telefóne",

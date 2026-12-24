@@ -26,6 +26,20 @@ export function statusKey(status: ActionPreviewStatus, consent?: ConsentState | 
   return PREVIEW_STATUS[status];
 }
 
+/** Statuses of a step that ended without being done, the most serious first. */
+export const ENDED_UNDONE = ["Failed", "Expired", "Cancelled"] as const satisfies readonly ActionPreviewStatus[];
+
+/** The action is over with some of its steps done and others not: as a whole it is neither completed nor cancelled or failed. */
+export function isPartial(p: ActionPreview): boolean {
+  const done = p.steps.filter((s) => s.status === "Completed").length;
+  return done > 0 && done < p.steps.length && ["Completed", ...ENDED_UNDONE].includes(p.status);
+}
+
+/** The status of the whole card. */
+export function cardStatusKey(preview: ActionPreview, consent?: ConsentState | null): StatusKey {
+  return isPartial(preview) ? "partial" : statusKey(preview.status, consent);
+}
+
 /** The consent the card shows: one of this preview, and not of an earlier step when the user is already on the next one (each step is approved on its own). */
 export function consentFor(preview: ActionPreview, consent?: ConsentStatus | null): ConsentStatus | null {
   if (!consent || consent.previewId !== preview.previewId) return null;

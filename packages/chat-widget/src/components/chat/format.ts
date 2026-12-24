@@ -197,10 +197,11 @@ export function parseInline(text: string): Inline[] {
         const href = safeHttpUrl(m[2]);
         if (!href) push(...label); // a link to anything but http(s) keeps only its label, as text
         else {
-          // The destination host is always visible, so a label can't pass off one site as another.
+          // The destination host is always visible, so a label can't pass off one site as another. It is left out only when the label is
+          // that host and nothing else: a longer label may contain it and still name another site first.
           const host = new URL(href).host;
           push({ kind: "link", href, children: label });
-          if (!inlineText(label).toLowerCase().includes(host.toLowerCase())) plain += ` (${host})`;
+          if (inlineText(label).toLowerCase().replace(/^https?:\/\/|\/$/g, "") !== host) plain += ` (${host})`;
         }
         i += m[0].length;
         continue;

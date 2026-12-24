@@ -287,7 +287,7 @@ public sealed class AgentModeTests : IAsyncLifetime
     {
         Assert.Equal(HttpStatusCode.Unauthorized, (await PutAgentAsync(new string('A', 43), "analyze", false)).StatusCode);
         var (cookie, _) = await NewSessionAsync(true);
-        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(Req(HttpMethod.Put, "/session/agent", cookie, body: new { mode = "analyze" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(Req(HttpMethod.Put, "/session/agent", cookie, body: new { }))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(Req(HttpMethod.Put, "/session/agent", cookie, body: new { mode = "root", paused = false }))).StatusCode);
     }
 
@@ -304,6 +304,27 @@ public sealed class AgentModeTests : IAsyncLifetime
         s = await SessionAsync(cookie);
         Assert.Equal("analyze", s.GetProperty("agentMode").GetString());
         Assert.True(s.GetProperty("paused").GetBoolean());
+    }
+
+    // A page with an old state sends only what its user changed: a pause or a mode set in another tab is not undone.
+    [Fact]
+    public async Task WhatIsNotSent_StaysAsItIsStored()
+    {
+        var (cookie, _) = await NewSessionAsync(true);
+        foreach (var (body, mode, paused) in new (object, string, bool)[]
+        {
+            (new { mode = "analyze" }, "analyze", false),
+            (new { paused = true }, "analyze", true),
+            (new { mode = "prepare" }, "prepare", true),
+            (new { mode = "analyze" }, "analyze", true),
+            (new { paused = false }, "analyze", false),
+        })
+        {
+            var r = await SendAsync(Req(HttpMethod.Put, "/session/agent", cookie, body: body));
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            foreach (var s in new[] { JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement, await SessionAsync(cookie) })
+                Assert.Equal((mode, paused), (s.GetProperty("agentMode").GetString(), s.GetProperty("paused").GetBoolean()));
+        }
     }
 
     [Fact]

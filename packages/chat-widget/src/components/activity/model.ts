@@ -1,5 +1,6 @@
 import { computed, reactive } from "vue";
 import type { ActionPreview, ActionPreviewStatus, ChatEvent, ConsentState } from "@biatec/chat-protocol";
+import { isPartial } from "../cards/model";
 import { OPEN_STEP_STATUSES, decisionHash } from "../chat/previews";
 
 /** Filter groups of the timeline (User Experience 9). */
@@ -84,7 +85,7 @@ export function useActivity(now: () => number = Date.now) {
       const detail = clip(p.intent);
       if (!before && OPEN_STEP_STATUSES.includes(p.status)) log({ kind: "preview", title: "previewPrepared", detail, by: "ai" });
       if (before && CONFIRMED.includes(p.status)) recordConfirm(p.previewId);
-      const ev = PREVIEW_EVENT[p.status];
+      const ev = isPartial(p) ? { kind: "execution" as const, title: "partial" } : PREVIEW_EVENT[p.status];
       if (ev) log({ ...ev, detail, by: "ai" });
     } else if (e.type === "consent_status") {
       const key = `${e.consent.previewId}:${e.consent.stepId}`;

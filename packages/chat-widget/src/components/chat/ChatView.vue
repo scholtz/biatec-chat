@@ -279,7 +279,7 @@ const showThinking = (m: ChatMessage) => m.role === "assistant" && m.streaming &
                 <component :is="copiedId === m.id ? Check : Copy" :size="14" :stroke-width="2" aria-hidden="true" />
                 <span data-testid="copy-label">{{ copiedId === m.id ? t("chat.copied") : t("chat.copy") }}</span>
               </button>
-              <button type="button" class="bc-action" data-testid="retry" :aria-label="t('chat.retryLabel')" :disabled="busy" @click="retry(i)">
+              <button v-if="i" type="button" class="bc-action" data-testid="retry" :aria-label="t('chat.retryLabel')" :disabled="busy" @click="retry(i)">
                 <RotateCcw :size="14" :stroke-width="2" aria-hidden="true" />
                 <span>{{ t("chat.retry") }}</span>
               </button>
