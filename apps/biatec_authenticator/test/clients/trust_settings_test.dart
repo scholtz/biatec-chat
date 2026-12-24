@@ -55,7 +55,7 @@ void main() {
       final rig = TrustRig();
       await _open(tester, ThresholdScreen(services: rig.services));
       await _tap(tester, 'threshold-choice-5000');
-      expect(find.text('Requests under this amount will be signed without asking you.'),
+      expect(find.text('Requests under this amount will be signed without your approval.'),
           findsOneWidget);
       await _tap(tester, 'threshold-save');
       // First the plain change (refused by the server, which alone classifies), then the same change signed.

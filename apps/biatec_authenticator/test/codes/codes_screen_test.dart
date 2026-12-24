@@ -235,7 +235,7 @@ void main() {
       expect(rig.clipboard.copied.single, OtpGenerator.code(a, rig.now));
       expect(rig.clipboard.copied.single, isNot(contains(' ')),
           reason: 'the digits, without the groups');
-      expect(find.textContaining('cleared from the clipboard in 30 seconds'),
+      expect(find.textContaining('clears it from the clipboard, if the system allows it'),
           findsOneWidget);
       await leave(tester);
     });

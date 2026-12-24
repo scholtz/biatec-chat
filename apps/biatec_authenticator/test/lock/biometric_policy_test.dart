@@ -44,7 +44,7 @@ void main() {
       final calls = <MethodCall>[];
       expect(await withPin('246810', 'success', calls), BiometricOutcome.success);
       expect(calls, hasLength(2));
-      expect(calls.last.arguments, {'reason': 'Unlock', 'pin': '246810'});
+      expect(calls.last.arguments, {'reason': 'Unlock', 'cancel': 'Cancel', 'pin': '246810'});
       expect(await withPin('000000', 'failed', []), BiometricOutcome.failed);
       expect(await withPin('000000', 'lockout', []), BiometricOutcome.lockout);
       expect(await withPin('000000', 'pin_required', []), BiometricOutcome.failed, reason: 'asked once, never in a loop');

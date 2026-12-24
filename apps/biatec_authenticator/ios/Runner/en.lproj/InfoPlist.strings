@@ -1,0 +1,3 @@
+/* The permission texts of iOS in English: the same as in Info.plist. */
+"NSCameraUsageDescription" = "Biatec Authenticator uses the camera only while you scan a QR code, to add a two-factor account or to link a service. Nothing is recorded or stored.";
+"NSFaceIDUsageDescription" = "Biatec Authenticator uses Face ID to confirm that it is you: when it opens, shows your codes, changes a protected setting or signs an approval.";

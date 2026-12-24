@@ -1,13 +1,14 @@
 import 'dart:ui';
+import '../l10n/texts.dart';
 
-/// The texts of the device channel: the "Stay connected for approvals" setting, the notifications and the service's notification. English and Slovak, chosen by the phone's language (the rest of the app is English only for now). Notification texts are fixed here; nothing from Biatec OIDC goes into them.
+/// The texts of the device channel: the "Stay connected for approvals" setting, the notifications and the service's notification. English and Slovak. Notification texts are fixed here; nothing from Biatec OIDC goes into them.
 class ChannelStrings {
   const ChannelStrings._(this._t);
 
   /// The strings for [locale] (the phone's language when null): Slovak for `sk`, English otherwise.
   factory ChannelStrings.of([Locale? locale]) {
     final language =
-        (locale ?? PlatformDispatcher.instance.locale).languageCode;
+        (locale ?? deviceLocale()).languageCode;
     return language == 'sk' ? sk : en;
   }
 
@@ -39,6 +40,9 @@ class ChannelStrings {
   /// Every key, so a test can check that both languages have all of them.
   Iterable<String> get keys => _t.keys;
 
+  /// The texts of this language, by key (`test/l10n/settings_texts_test.dart` compares the two languages).
+  Map<String, String> get values => _t;
+
   static const en = ChannelStrings._({
     'stayTitle': 'Stay connected for approvals',
     'stayOff':
@@ -46,7 +50,7 @@ class ChannelStrings {
     'stayOn':
         'On: the app keeps a connection to Biatec OIDC and shows a notification as soon as a request arrives, also when the app is closed.',
     'stayBattery':
-        'This keeps the app running in the background with a permanent notification, which uses battery.',
+        'When it is on, the app keeps running in the background with a permanent notification, which uses battery.',
     'batteryTitle': 'Allow background use',
     'batteryBody':
         'To stay connected, the app should be exempt from battery optimisation. You can change this later in the system settings.',
@@ -63,16 +67,16 @@ class ChannelStrings {
   });
 
   static const sk = ChannelStrings._({
-    'stayTitle': 'Zostať pripojený kvôli schváleniam',
+    'stayTitle': 'Trvalé pripojenie na príjem žiadostí',
     'stayOff':
-        'Vypnuté: žiadosti uvidíte, keď aplikáciu otvoríte. Zatvorenú aplikáciu nič nedokáže zobudiť.',
+        'Vypnuté: žiadosti uvidíte, až keď aplikáciu otvoríte. Zatvorenú aplikáciu nič nedokáže zobudiť.',
     'stayOn':
-        'Zapnuté: aplikácia drží spojenie s Biatec OIDC a hneď po príchode žiadosti zobrazí upozornenie, aj keď je zatvorená.',
+        'Zapnuté: aplikácia udržiava spojenie s Biatec OIDC a hneď po príchode žiadosti zobrazí upozornenie, aj keď je zatvorená.',
     'stayBattery':
-        'Aplikácia tak beží na pozadí so stálym upozornením, čo míňa batériu.',
+        'Po zapnutí aplikácia beží na pozadí so stálym upozornením, čo spotrebúva batériu.',
     'batteryTitle': 'Povoliť beh na pozadí',
     'batteryBody':
-        'Aby zostala pripojená, aplikácia by mala byť vyňatá z optimalizácie batérie. Neskôr to môžete zmeniť v nastaveniach systému.',
+        'Aby aplikácia zostala pripojená, mala by byť vyňatá z optimalizácie batérie. Neskôr to môžete zmeniť v nastaveniach systému.',
     'batteryOpen': 'Otvoriť nastavenia',
     'notNow': 'Teraz nie',
     'requestTitle': 'Žiadosť o schválenie',
@@ -81,7 +85,7 @@ class ChannelStrings {
     'deviceBody': 'Otvorte Biatec Authenticator a skontrolujte ho',
     'serviceTitle': 'Biatec Authenticator',
     'serviceBody': 'Pripojené, čaká na žiadosti o schválenie',
-    'serviceChannel': 'Zostať pripojený',
+    'serviceChannel': 'Trvalé pripojenie',
     'approvalsChannel': 'Žiadosti o schválenie',
   });
 }

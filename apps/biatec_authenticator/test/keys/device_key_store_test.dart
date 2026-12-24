@@ -144,7 +144,7 @@ void main() {
         'load use',
         'keysState ',
         'signPresence data',
-        'signApproval data,subtitle,title',
+        'signApproval cancel,data,subtitle,title',
         'deleteKeys ',
         'delete alias',
       ]);

@@ -1,28 +1,22 @@
 import 'dart:ui';
 
+import '../l10n/texts.dart';
+
 /// The texts of the relying-party features (protocol 1.2): linking a service by QR code and the payment, login and action cards. English and Slovak, chosen by the phone's language (Slovak for `sk`,
 /// English otherwise). A text may hold `{name}` places that [t] fills; what goes into one is a value this app computed or text a service wrote that already passed the text rules, and it is always
 /// drawn as plain text.
-class RpStrings {
-  const RpStrings._(this._t);
+class RpStrings extends Texts {
+  const RpStrings._(super.values);
 
-  factory RpStrings.of([Locale? locale]) {
-    final language =
-        (locale ?? PlatformDispatcher.instance.locale).languageCode;
-    return language == 'sk' ? sk : en;
-  }
-
-  final Map<String, String> _t;
+  factory RpStrings.of([Locale? locale]) =>
+      appLanguageIsSlovak(locale) ? sk : en;
 
   static final RegExp _place = RegExp(r'\{([A-Za-z]+)\}');
 
   /// The text for [key] with each `{name}` of it replaced from [args], in one pass (a value that itself holds `{name}` is never substituted again).
   String t(String key, [Map<String, String> args = const {}]) {
-    return _t[key]!.replaceAllMapped(_place, (m) => args[m[1]] ?? m[0]!);
+    return values[key]!.replaceAllMapped(_place, (m) => args[m[1]] ?? m[0]!);
   }
-
-  /// Every key, so a test can check that both languages have all of them.
-  Iterable<String> get keys => _t.keys;
 
   static const en = RpStrings._({
     // The cards.
@@ -45,6 +39,7 @@ class RpStrings {
     'ctxUserAgent': 'Browser or app',
     // Link a service.
     'linkTitle': 'Link a service',
+    'linkSummary': 'Link a service',
     'linkAServiceHelp':
         'Scan the QR code the service shows you. The service has to be one you started linking yourself.',
     'pasteCode': 'Paste a link code',
@@ -54,6 +49,7 @@ class RpStrings {
     'notALinkCode': 'This is not a code for linking a service.',
     'differentService': 'This code is for a different authenticator service',
     'codeProblemTitle': 'This code cannot be used',
+    'linkFailedTitle': 'The service was not linked',
     'linkWhat':
         'This service will be able to send you approval requests. It cannot move anything without your approval.',
     'serviceCallsYou': 'The service calls you: {label}',
@@ -77,8 +73,9 @@ class RpStrings {
     'notActive':
         'This device is not active yet, so it cannot link a service.',
     'wrongCode': 'Wrong code.',
-    'wrongCodeOne': 'Wrong code. 1 attempt left.',
-    'wrongCodeN': 'Wrong code. {n} attempts left.',
+    'wrongCodeOne': 'Wrong code. {n} attempt left.',
+    'wrongCodeFew': 'Wrong code. {n} attempts left.',
+    'wrongCodeMany': 'Wrong code. {n} attempts left.',
     'enterCode': 'Enter the six-digit code.',
     'linkCancelled': 'Linking cancelled. Nothing was sent.',
     'done': 'Done',
@@ -94,13 +91,25 @@ class RpStrings {
         'If it went through, the service is now in Settings, Linked services.',
     'dismiss': 'Dismiss',
     'dismissed': 'Dismissed. Nothing was sent.',
+    'promptTitle': 'Link this service',
+    'touchObscured':
+        'Another app is drawing over this screen, so nothing was sent. Close it and tap Link again.',
+    'offline': 'Offline. Linking needs a connection to Biatec OIDC.',
+    'offlineTitle': 'You are offline',
+    'errorTitle': 'Something went wrong',
+    'tryAgain': 'Try again',
+    'notEnrolled': 'This device is not enrolled.',
+    'couldNotLink': 'Could not link: {why}',
+    'couldNotDecline': 'Could not decline: {why}',
+    'refused': 'Refused ({status}): {why}',
+    'unexpectedAnswer': 'Unexpected answer from Biatec OIDC.',
   });
 
   static const sk = RpStrings._({
     'cannotShow': 'Túto žiadosť nemožno zobraziť; aktualizujte aplikáciu',
     'cannotShowBody': 'Nemožno ju tu schváliť. Nič sa neschválilo.',
-    'writtenByService': 'Napísala služba',
-    'reportedByService': 'Uviedla služba',
+    'writtenByService': 'Text od služby',
+    'reportedByService': 'Údaje od služby',
     'originLabel': 'Pôvod, ako ho uviedla služba',
     'paymentHeading': 'Potvrďte platbu',
     'payee': 'Príjemca',
@@ -109,14 +118,15 @@ class RpStrings {
     'accountScheme': 'Typ účtu',
     'remittance': 'Referencia',
     'executionDate': 'Dátum vykonania',
-    'signInTo': 'Prihlásiť sa do {who}',
+    'signInTo': 'Prihlásenie do {who}',
     'loginNothing': 'Služba o tomto prihlásení neuviedla nič.',
     'ctxIp': 'Adresa IP',
     'ctxLocation': 'Miesto',
     'ctxUserAgent': 'Prehliadač alebo aplikácia',
     'linkTitle': 'Prepojiť službu',
+    'linkSummary': 'Prepojenie služby',
     'linkAServiceHelp':
-        'Naskenujte QR kód, ktorý vám služba ukáže. Prepájanie musíte spustiť vy sami.',
+        'Naskenujte QR kód, ktorý zobrazuje služba. Prepájajte iba službu, v ktorej ste prepojenie spustili vy sami.',
     'pasteCode': 'Vložiť kód prepojenia',
     'pasteField': 'Kód prepojenia',
     'pasteOpen': 'Otvoriť',
@@ -124,45 +134,59 @@ class RpStrings {
     'notALinkCode': 'Toto nie je kód na prepojenie služby.',
     'differentService': 'Tento kód je pre inú službu autentifikátora',
     'codeProblemTitle': 'Tento kód sa nedá použiť',
+    'linkFailedTitle': 'Služba sa neprepojila',
     'linkWhat':
         'Táto služba vám bude môcť posielať žiadosti o schválenie. Bez vášho schválenia nemôže nič presunúť.',
-    'serviceCallsYou': 'Služba vás volá: {label}',
+    'serviceCallsYou': 'Služba vás eviduje ako: {label}',
     'linkButton': 'Prepojiť',
     'dontLink': 'Neprepájať',
-    'unprovenTitle': 'Táto služba neoverila, kto je',
+    'unprovenTitle': 'Táto služba nepreukázala, kto je',
     'unprovenBody':
-        'Biatec nevie potvrdiť, kto to je. Prepojte ju iba vtedy, ak ste prepájanie spustili sami a službu poznáte.',
+        'Biatec nevie potvrdiť, kto to je. Službu prepojte iba vtedy, ak ste prepájanie spustili sami a službu poznáte.',
     'linkAnyway': 'Aj tak prepojiť',
     'linkedTitle': 'Prepojené.',
     'linkedBody':
-        'Táto služba vám teraz môže posielať žiadosti o schválenie. Prepojenie zrušíte v Nastaveniach, Prepojené služby.',
+        'Táto služba vám teraz môže posielať žiadosti o schválenie. Prepojenie môžete zrušiť v časti Nastavenia › Prepojené služby.',
     'deniedTitle': 'Neprepojené.',
-    'deniedBody': 'Služba sa neprepojila. Nič sa jej nezdieľalo.',
-    'goneTitle': 'Toto prepojenie nie je dostupné',
+    'deniedBody': 'Služba sa neprepojila. Nič sme jej neposkytli.',
+    'goneTitle': 'Tento kód prepojenia už neplatí',
     'goneBody':
-        'Vypršalo alebo sa už použilo. Začnite znova v službe a získajte nový kód.',
-    'closedTitle': 'Tri nesprávne kódy. Prepojenie sa zatvorilo.',
-    'closedBody': 'Začnite znova v službe a získajte nový kód.',
+        'Jeho platnosť vypršala alebo sa už použilo. Začnite v službe odznova a dostanete nový kód.',
+    'closedTitle': 'Tri nesprávne kódy. Prepájanie sa skončilo.',
+    'closedBody': 'Začnite v službe odznova a dostanete nový kód.',
     'cannotShowLink': 'Toto prepojenie nemožno zobraziť. Nič sa neprepojilo.',
     'notActive':
         'Toto zariadenie ešte nie je aktívne, preto nemôže prepojiť službu.',
     'wrongCode': 'Nesprávny kód.',
-    'wrongCodeOne': 'Nesprávny kód. Zostáva 1 pokus.',
-    'wrongCodeN': 'Nesprávny kód. Zostáva pokusov: {n}.',
+    'wrongCodeOne': 'Nesprávny kód. Zostáva {n} pokus.',
+    'wrongCodeFew': 'Nesprávny kód. Zostávajú {n} pokusy.',
+    'wrongCodeMany': 'Nesprávny kód. Zostáva {n} pokusov.',
     'enterCode': 'Zadajte šesťmiestny kód.',
-    'linkCancelled': 'Prepájanie sa zrušilo. Nič sa neodoslalo.',
+    'linkCancelled': 'Prepájanie bolo zrušené. Nič sa neodoslalo.',
     'done': 'Hotovo',
-    'expiredTitle': 'Toto prepojenie vypršalo',
+    'expiredTitle': 'Platnosť kódu prepojenia vypršala',
     'confirmUnproven':
-        'Táto služba neoverila, kto je. Stlačte Prepojiť a potvrďte, ak ju chcete aj tak prepojiť.',
+        'Táto služba nepreukázala, kto je. Ak ju chcete aj tak prepojiť, stlačte Prepojiť a potvrďte to.',
     'linkingOff': 'Táto verzia nemôže prepájať služby.',
-    'fromService': 'Od {who}:',
+    'fromService': '{who}:',
     'checkAgain': 'Skontrolovať znova',
-    'stillPending': 'Nič sa nezaznamenalo. Prepojenie je stále otvorené.',
-    'undeterminedTitle': 'Prepojenie už nie je otvorené',
+    'stillPending': 'Nič sa nezaznamenalo. Žiadosť o prepojenie stále čaká.',
+    'undeterminedTitle': 'Žiadosť o prepojenie už nečaká',
     'undeterminedBody':
-        'Ak prebehlo, služba je teraz v Nastaveniach, Prepojené služby.',
+        'Ak sa prepojenie podarilo, službu nájdete v časti Nastavenia › Prepojené služby.',
     'dismiss': 'Zavrieť',
     'dismissed': 'Zavreté. Nič sa neodoslalo.',
+    'promptTitle': 'Prepojiť túto službu',
+    'touchObscured':
+        'Túto obrazovku prekrýva iná aplikácia, preto sa nič neodoslalo. Zatvorte ju a znova ťuknite na Prepojiť.',
+    'offline': 'Ste offline. Na prepájanie treba spojenie s Biatec OIDC.',
+    'offlineTitle': 'Ste offline',
+    'errorTitle': 'Niečo sa pokazilo',
+    'tryAgain': 'Skúsiť znova',
+    'notEnrolled': 'Toto zariadenie nie je zaregistrované.',
+    'couldNotLink': 'Nepodarilo sa prepojiť: {why}',
+    'couldNotDecline': 'Nepodarilo sa odmietnuť: {why}',
+    'refused': 'Odmietnuté ({status}): {why}',
+    'unexpectedAnswer': 'Neočakávaná odpoveď od Biatec OIDC.',
   });
 }

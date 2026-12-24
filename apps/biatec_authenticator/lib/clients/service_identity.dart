@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../approvals/consent_request.dart';
+import '../l10n/formats.dart';
 import '../security/settings_client.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
@@ -79,7 +80,7 @@ class ServiceIdentity extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final theme = Theme.of(context);
     final shown = formatFingerprint(fingerprint);
     final host = _provenDomain;
@@ -150,7 +151,7 @@ class ServiceIdentity extends StatelessWidget {
             border: Border(
                 left: BorderSide(
                     color: theme.colorScheme.outlineVariant, width: 3))),
-        child: Text('${s.t('youCallIt')} “$own”',
+        child: Text('${s.t('youCallIt')} ${quotedText(own, Localizations.maybeLocaleOf(context))}',
             style: theme.textTheme.bodyMedium?.copyWith(
                 fontStyle: FontStyle.italic,
                 color: theme.colorScheme.onSurfaceVariant)),

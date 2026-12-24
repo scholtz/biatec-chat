@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../security/settings_client.dart';
 import '../security/settings_controller.dart';
+import '../l10n/formats.dart';
 import '../security/settings_frame.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
@@ -35,7 +36,7 @@ class ClientDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     return SettingsFrame(
       title: s.t('serviceTitle'),
       services: services,
@@ -86,7 +87,7 @@ class _Detail extends StatelessWidget {
   }
 
   Future<void> _editThreshold(BuildContext context) async {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final own = client.perClientThresholdEur;
     final v = await askAmount(context,
         title: s.t('serviceThresholdTitle'),
@@ -97,7 +98,7 @@ class _Detail extends StatelessWidget {
   }
 
   Future<void> _unlink(BuildContext context) async {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final yes = await confirmSheet(context,
         title: s.t('unlinkTitle'),
         message: s.t('unlinkBody'),
@@ -112,7 +113,7 @@ class _Detail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final theme = Theme.of(context);
     final enabled = !controller.busy && controller.deviceActive;
     final own = client.perClientThresholdEur;
@@ -125,7 +126,7 @@ class _Detail extends StatelessWidget {
         Text(
             linked == null
                 ? s.t('notLinkedDate')
-                : s.t('linkedOn', {'when': whenText(linked)}),
+                : s.t('linkedOn', {'when': whenText(linked, Localizations.maybeLocaleOf(context))}),
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const Divider(height: AppSpacing.xl),
@@ -210,7 +211,8 @@ class _Detail extends StatelessWidget {
             key: Key('paused-$id'),
             severity: StatusSeverity.warning,
             icon: Icons.pause_circle_outline,
-            title: s.t('pausedUntil', {'when': whenText(client.pausedUntil!)}),
+            title: s.t('pausedUntil', {'when': whenText(client.pausedUntil!,
+                Localizations.maybeLocaleOf(context))}),
             message: s.t('pausedBody'),
           )
         else
@@ -226,7 +228,8 @@ class _Detail extends StatelessWidget {
                       icon: Icons.pause_circle_outline,
                       title: s.t('pausedOrigin', {
                         'origin': pause.origin,
-                        'when': whenText(pause.pausedUntil)
+                        'when': whenText(pause.pausedUntil,
+                            Localizations.maybeLocaleOf(context))
                       }),
                       message: s.t('pausedBody'),
                     ),
@@ -300,7 +303,7 @@ class _LabelSheetState extends State<_LabelSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final theme = Theme.of(context);
     final problem = _problemText(s);
     final valid = _text.text.isNotEmpty && labelProblem(_text.text) == null;

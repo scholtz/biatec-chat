@@ -101,7 +101,7 @@ void main() {
       expect(find.text('New service'), findsOneWidget);
       expect(
           find.textContaining(
-              'Approving links this service to your authenticator. It can then send you requests. You can unlink it in Settings.'),
+              'Approving links this service to your authenticator. It can then send you requests, and those up to your approval threshold can be signed without asking you. You can unlink it in Settings.'),
           findsOneWidget);
       await _card(tester, _withLinked(json, true));
       expect(find.byKey(const Key('new-service')), findsNothing);

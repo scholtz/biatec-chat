@@ -1,0 +1,3 @@
+/* The permission texts of iOS in Slovak. */
+"NSCameraUsageDescription" = "Biatec Authenticator používa kameru iba vtedy, keď skenujete QR kód, aby ste pridali dvojfaktorový účet alebo prepojili službu. Nič sa nenahráva ani neukladá.";
+"NSFaceIDUsageDescription" = "Biatec Authenticator si cez Face ID overuje, že ste to vy: pri otvorení, zobrazení kódov, zmene chráneného nastavenia a podpísaní schválenia.";

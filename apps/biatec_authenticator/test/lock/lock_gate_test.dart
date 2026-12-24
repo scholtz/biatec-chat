@@ -304,7 +304,7 @@ void main() {
           of: find.byType(NavigationBar), matching: find.text('Settings')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('lock-delay')), findsOneWidget);
-      expect(find.textContaining('After 30 seconds'), findsOneWidget);
+      expect(find.textContaining('It locks 30 seconds after'), findsOneWidget);
       await tester.tap(find.byKey(const Key('lock-delay')));
       await tester.pumpAndSettle();
       expect(find.text('After 5 minutes'), findsOneWidget);
@@ -314,7 +314,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(auth.prompts, before + 1);
       expect(lock.delay, LockDelay.minutes5);
-      expect(find.textContaining('After 5 minutes'), findsOneWidget);
+      expect(find.textContaining('It locks 5 minutes after'), findsOneWidget);
       await rig.dispose(tester);
     });
   });

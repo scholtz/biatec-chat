@@ -81,6 +81,9 @@ class FakeVaultPlatform implements BinaryMessenger {
   final List<String> nonces = [];
   final List<String> openedAad = [];
 
+  /// The title and the cancel button given with the last call.
+  (String, String)? words;
+
   Uint8List _bytes(int n) =>
       Uint8List.fromList(List<int>.generate(n, (_) => _random.nextInt(256)));
 
@@ -117,6 +120,12 @@ class FakeVaultPlatform implements BinaryMessenger {
     final purpose = VaultKeyPurpose.values.byName(args['purpose'] as String);
     final data = args['data'] as Uint8List;
     final aad = args['aad'] as Uint8List;
+    final title = args['title'], cancel = args['cancel'];
+    // As `VaultPlugin.kt`: the system refuses a prompt with an empty title or button.
+    if (title is! String || title.trim().isEmpty || cancel is! String || cancel.trim().isEmpty) {
+      throw PlatformException(code: 'bad_args', message: 'title and cancel are required');
+    }
+    words = (title, cancel);
     if (purpose == VaultKeyPurpose.secret) {
       prompts++;
       if (invalidated) throw PlatformException(code: 'biometrics_changed');

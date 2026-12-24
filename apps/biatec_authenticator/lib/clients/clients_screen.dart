@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../links/link_entry.dart';
 import '../security/settings_client.dart';
 import '../security/settings_controller.dart';
+import '../l10n/formats.dart';
 import '../security/settings_frame.dart';
 import '../theme.dart';
 import 'client_detail_screen.dart';
@@ -22,7 +23,7 @@ class ClientsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     return SettingsFrame(
       title: s.t('linkedServicesTitle'),
       services: services,
@@ -86,7 +87,8 @@ class ClientsScreen extends StatelessWidget {
                             const SizedBox(height: AppSpacing.s),
                             Text(s.t('pausedOrigin', {
                               'origin': pause.origin,
-                              'when': whenText(pause.pausedUntil)
+                              'when': whenText(pause.pausedUntil,
+                                  Localizations.maybeLocaleOf(context))
                             })),
                             const SizedBox(height: AppSpacing.xs),
                             FilledButton(
@@ -117,7 +119,7 @@ class _ServiceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final theme = Theme.of(context);
     final linked = client.linkedAt;
     final paused = client.pausedUntil != null;
@@ -139,7 +141,8 @@ class _ServiceCard extends StatelessWidget {
                     Text(
                         linked == null
                             ? s.t('notLinkedDate')
-                            : s.t('linkedOn', {'when': whenText(linked)}),
+                            : s.t('linkedOn', {'when': whenText(linked,
+                                Localizations.maybeLocaleOf(context))}),
                         key: Key('linked-${client.clientId}'),
                         style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant)),

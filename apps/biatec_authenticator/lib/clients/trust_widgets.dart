@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/formats.dart';
 import '../security/settings_client.dart';
 import '../security/settings_controller.dart';
-import '../security/settings_frame.dart' show confirmSheet, whenText;
+import '../security/settings_frame.dart' show confirmSheet;
 import '../theme.dart';
 import '../ui/ui.dart';
 import 'amounts.dart';
@@ -32,7 +33,7 @@ List<Widget> inactiveBanner(SettingsController c) {
 /// Lifts the running pause [pause] of [clientId] after a confirmation: loosening, signed with the approval key when Biatec OIDC asks. The change names the pause's own origin.
 Future<void> liftPause(BuildContext context, SettingsController controller,
     String clientId, PausedOrigin pause) async {
-  final s = TrustStrings.of();
+  final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
   final yes = await confirmSheet(context,
       title: s.t('liftPauseTitle', {'origin': pause.origin}),
       message: s.t('liftPauseBody'),
@@ -53,7 +54,7 @@ String thresholdText(String thresholdEur) {
   final s = TrustStrings.of();
   return isZeroAmount(thresholdEur)
       ? s.t('alwaysAsk')
-      : '$thresholdEur ${s.t('eur')}';
+      : amountWithUnit(thresholdEur, s.t('eur'));
 }
 
 /// Asks for a EUR amount in a sheet from the bottom of the screen: the field, a sentence that says what the amount does compared with [current] as it is typed, and Save. Null when cancelled.
@@ -101,7 +102,7 @@ class _AmountSheetState extends State<_AmountSheet> {
   void _submit() {
     final v = _text.text.trim();
     if (!amountFormat.hasMatch(v)) {
-      setState(() => _problem = TrustStrings.of().t('amountProblem'));
+      setState(() => _problem = TrustStrings.of(Localizations.maybeLocaleOf(context)).t('amountProblem'));
       return;
     }
     Navigator.of(context).pop(v);
@@ -109,7 +110,7 @@ class _AmountSheetState extends State<_AmountSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final s = TrustStrings.of();
+    final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final theme = Theme.of(context);
     final typed = _text.text.trim();
     final cmp = amountFormat.hasMatch(typed)

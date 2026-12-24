@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
+import '../approval_texts.dart';
+import 'amount_text.dart';
 
-/// What the user is approving, large: the amount and its value in the user's currency. The two texts are exactly what the authorization details say. A screen reader hears one sentence with both, in full.
+/// What the user is approving, large: the amount and its value in the user's currency. The two texts have every digit of the authorization details. A screen reader hears one sentence with both, in full.
 class AmountHero extends StatelessWidget {
   const AmountHero({
     super.key,
@@ -12,10 +14,10 @@ class AmountHero extends StatelessWidget {
     this.fiatKey = const Key('fact-fiat'),
   });
 
-  /// For example `5000.000000 USDC`.
+  /// Already written for the language (`amountWithUnit`), for example `5000.000000 USDC`.
   final String amount;
 
-  /// For example `4500.00 EUR`.
+  /// The same, for example `4500.00 EUR`.
   final String fiat;
   final Key amountKey;
   final Key fiatKey;
@@ -23,20 +25,21 @@ class AmountHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final t = ApprovalTexts.ofContext(context);
     return Semantics(
       container: true,
-      label: 'You are approving $amount, worth $fiat',
+      label: t.text('youAreApprovingSpoken', {'amount': amount, 'fiat': fiat}), // l10n-ignore: both come written for the language
       child: ExcludeSemantics(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('You are approving',
+          Text(t.text('youAreApproving'),
               style: theme.textTheme.labelLarge
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           const SizedBox(height: AppSpacing.xs),
-          Text(amount,
-              key: amountKey,
+          AmountText(amount, // l10n-ignore: written by `amountWithUnit`
+              textKey: amountKey,
               style: theme.textTheme.headlineMedium
                   ?.copyWith(fontWeight: FontWeight.w700)),
-          Text(fiat, key: fiatKey, style: theme.textTheme.titleMedium),
+          AmountText(fiat, textKey: fiatKey, style: theme.textTheme.titleMedium),
         ]),
       ),
     );

@@ -583,7 +583,7 @@ void main() {
         if (k == 'done') continue;
         expect(RpStrings.sk.t(k), isNotEmpty);
       }
-      expect(RpStrings.sk.t('writtenByService'), 'Napísala služba');
+      expect(RpStrings.sk.t('writtenByService'), 'Text od služby');
     });
 
     test('a value that holds a placeholder is not substituted again', () {

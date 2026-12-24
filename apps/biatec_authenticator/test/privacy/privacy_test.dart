@@ -9,6 +9,7 @@ import 'package:biatec_authenticator/keys/device_key_store.dart';
 import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
 import 'package:biatec_authenticator/privacy/phone_eraser.dart';
 import 'package:biatec_authenticator/privacy/privacy_screen.dart';
+import 'package:biatec_authenticator/privacy/privacy_texts.dart';
 import 'package:biatec_authenticator/privacy/storage_inventory.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:biatec_authenticator/totp/vault/vault_storage.dart';
@@ -140,7 +141,7 @@ class Rig {
 Future<void> pumpScreen(WidgetTester tester, Widget screen,
     {bool dark = false,
     double text = 1,
-    Size size = const Size(360, 3000)}) async {
+    Size size = const Size(360, 3600)}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -222,10 +223,13 @@ void main() {
       ]) {
         expect(find.text(i.title), findsOneWidget, reason: i.title);
       }
-      for (final t in neverCollected) {
+      for (final key in neverCollected) {
+        final t = PrivacyTexts.en.text(key);
         expect(find.text(t), findsOneWidget, reason: t);
       }
       expect(find.text('Stored on this phone'), findsOneWidget);
+      // Kept natively (StayConnectedPrefs), so no storage key names it; an erase leaves it (T-282).
+      expect(find.textContaining('“Stay connected for approvals” choice'), findsOneWidget);
       expect(find.text('Sent to Biatec OIDC'), findsOneWidget);
       expect(find.byKey(const Key('erase-everything')), findsNothing,
           reason: 'no eraser, no button');
@@ -421,7 +425,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('erase-incomplete')), findsOneWidget);
       expect(find.textContaining('The device key'), findsWidgets);
-      expect(find.textContaining('uninstall the app'), findsOneWidget);
+      expect(find.textContaining('uninstalling the app also removes the rest; on an iPhone'), findsOneWidget);
     });
   });
 
