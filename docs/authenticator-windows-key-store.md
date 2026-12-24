@@ -182,7 +182,7 @@ Record the result of each step (and the computer: Windows build, TPM manufacture
 
 ## Tests that do run
 
-On a Windows machine, in the CI job `authenticator-windows` (`apps/biatec_authenticator/windows/test`), compiled with the
+On a Windows machine, in the workflow `authenticator-windows.yml` (`apps/biatec_authenticator/windows/test`), compiled with the
 settings of the app: `key_error_test.cpp` (the text of an error is the one that was thrown, without a status of Windows),
 `capture_guard_test.cpp` (the protection of a window, a screenshot of it, and the window of the built app) and
 `keystore_test.cpp` with the software store. The TPM form of the last one is still run by hand.

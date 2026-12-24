@@ -60,12 +60,48 @@ void main() {
     expect(text, contains('authenticator=true'));
   });
 
-  test('the Windows build runs when its files change, and its tests run in it',
+  // Not a job of ci.yml: every deploy to stage waits for that one, and nothing that is deployed is made from the Windows app.
+  test('the Windows app has its own workflow, and its native tests run in it',
       () {
-    final text = job('authenticator-windows');
-    expect(text, contains('needs: changes'));
-    expect(text,
-        contains("needs.changes.outputs.authenticator-windows == 'true'"));
+    expect(ci, isNot(contains('windows-latest')));
+    final text = File('../../.github/workflows/authenticator-windows.yml')
+        .readAsStringSync()
+        .replaceAll('\r', '');
+    // Native filters, the same for a pull request and for main.
+    final paths = RegExp(r'^    paths:\n((?:      - .*\n)+)', multiLine: true)
+        .allMatches(text)
+        .map((m) => RegExp(r'"([^"]+)"')
+            .allMatches(m.group(1)!)
+            .map((p) => p.group(1))
+            .toList())
+        .toList();
+    expect(paths, hasLength(2));
+    for (final list in paths) {
+      expect(list, [
+        'apps/biatec_authenticator/windows/**',
+        'apps/biatec_authenticator/pubspec.yaml',
+        'apps/biatec_authenticator/pubspec.lock',
+        '.github/workflows/authenticator-windows.yml',
+      ]);
+    }
+    expect(text, contains('  push:\n    branches: [main]\n'));
+    // On main a commit is built even when the next one is already there.
+    expect(
+        text,
+        contains(
+            r"${{ github.event_name == 'pull_request' && github.ref || github.sha }}"));
+    expect(
+        text,
+        contains(
+            r"cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
+    // Reads the repository and nothing else, with actions pinned to a commit.
+    expect(text, contains('permissions:\n  contents: read\n\n'));
+    expect(text, isNot(contains(RegExp(r'\{\{[^}]*secrets'))));
+    final actions = RegExp(r'uses: (\S+)').allMatches(text).toList();
+    expect(actions, isNotEmpty);
+    for (final action in actions) {
+      expect(action.group(1), matches(r'@[0-9a-f]{40}$'));
+    }
     expect(text, contains('runs-on: windows-latest'));
     expect(text, contains('flutter build windows --release'));
     expect(text, isNot(contains('continue-on-error')));
@@ -78,24 +114,6 @@ void main() {
     ]) {
       expect(text, contains(RegExp('run: \\S+/$run\\s*\$', multiLine: true)),
           reason: run);
-    }
-    final pattern =
-        RegExp(r"grep -Eq '([^']*windows/[^']*)'").firstMatch(job('changes'))!;
-    final re = RegExp(pattern.group(1)!);
-    for (final changed in [
-      'apps/biatec_authenticator/windows/runner/keystore.h',
-      'apps/biatec_authenticator/windows/test/key_error_test.cpp',
-      'apps/biatec_authenticator/pubspec.lock',
-      '.github/workflows/ci.yml',
-    ]) {
-      expect(re.hasMatch(changed), isTrue, reason: changed);
-    }
-    for (final changed in [
-      'apps/biatec_authenticator/lib/main.dart',
-      'apps/biatec_authenticator/android/app/build.gradle.kts',
-      'backend/Biatec.Chat.Api/Program.cs',
-    ]) {
-      expect(re.hasMatch(changed), isFalse, reason: changed);
     }
   });
 
