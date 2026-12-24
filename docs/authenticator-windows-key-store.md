@@ -175,7 +175,8 @@ Screen capture:
 
 14. **Capture.** With the app open on an approval or the recovery code, take a screenshot, record the screen and share it
     in a meeting: the app is missing. Do the same with a menu and a dialog open, and after minimizing and restoring the
-    window. Over Remote Desktop, record what the remote side shows and what a screenshot made there contains.
+    window. While sharing, open Alt+Tab and Task View and point at the taskbar button: record whether the small live
+    picture of the app is in the shared screen. Over Remote Desktop, record what the remote side shows and what a screenshot made there contains.
 
 Record the result of each step (and the computer: Windows build, TPM manufacturer) in the hand-off of the task.
 
