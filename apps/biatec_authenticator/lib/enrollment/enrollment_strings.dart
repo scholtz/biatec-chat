@@ -48,6 +48,7 @@ class EnrollStrings {
   String get recoveryLocked => _get('recoveryLocked');
   String get recoveryFormat => _get('recoveryFormat');
   String get deviceCancelled => _get('deviceCancelled');
+  String get removedHere => _get('removedHere');
 
   // A new device waiting for another device
   String get pairingTitle => _get('pairingTitle');
@@ -69,6 +70,10 @@ class EnrollStrings {
       };
   String get cancelThisMessage => _get('cancelThisMessage');
   String get cancelThisConfirm => _get('cancelThisConfirm');
+  String get removeHere => _get('removeHere');
+  String get removeHereTitle => _get('removeHereTitle');
+  String get removeHereMessage => _get('removeHereMessage');
+  String get removeHereConfirm => _get('removeHereConfirm');
   String get keep => _get('keep');
 
   // The Devices screen of an active device
@@ -134,6 +139,8 @@ class EnrollStrings {
         'A recovery code has three groups of four letters or digits, like 1A2B-3C4D-5E6F. Check it: nothing was sent.',
     'deviceCancelled':
         'This device was cancelled, from the email link or from another phone. It was removed from this phone; enroll it again if you want to use it.',
+    'removedHere':
+        'The enrollment and its keys were removed from this device.',
     'recoveryLockedTitle': 'Too many attempts',
     'recoveryLocked':
         'Too many wrong recovery codes. Wait a while before you try again, or leave the field empty and activate this device from another phone.',
@@ -147,6 +154,11 @@ class EnrollStrings {
     'cancelThisMessage':
         'This device is removed from your account and you will have to enroll it again from the start.',
     'cancelThisConfirm': 'Cancel this device',
+    'removeHere': 'Remove from this device only',
+    'removeHereTitle': 'Remove the enrollment?',
+    'removeHereMessage':
+        'The keys and the enrollment are deleted from this device only. If another of your devices still lists it, cancel it there too. To use this device again, you will have to enroll it from the start.',
+    'removeHereConfirm': 'Remove',
     'keep': 'Keep',
     'activateTitle': 'Activate {name}?',
     'newDeviceName': 'a new device',
@@ -211,6 +223,7 @@ class EnrollStrings {
         'Obnovovací kód tvoria tri skupiny po štyroch písmenách alebo čísliciach, napríklad 1A2B-3C4D-5E6F. Skontrolujte ho: nič sa neodoslalo.',
     'deviceCancelled':
         'Registrácia tohto zariadenia bola zrušená cez odkaz v e-maile alebo z iného telefónu a z tohto telefónu sa odstránila. Ak ho chcete používať, zaregistrujte ho znova.',
+    'removedHere': 'Registrácia a jej kľúče sa z tohto zariadenia odstránili.',
     'recoveryLockedTitle': 'Priveľa pokusov',
     'recoveryLocked':
         'Priveľa nesprávnych obnovovacích kódov. Chvíľu počkajte, kým to skúsite znova, alebo nechajte pole prázdne a aktivujte toto zariadenie z iného telefónu.',
@@ -224,6 +237,11 @@ class EnrollStrings {
     'cancelThisMessage':
         'Zariadenie sa odstráni z vášho účtu a budete ho musieť zaregistrovať odznova.',
     'cancelThisConfirm': 'Zrušiť zariadenie',
+    'removeHere': 'Odstrániť iba z tohto zariadenia',
+    'removeHereTitle': 'Odstrániť registráciu?',
+    'removeHereMessage':
+        'Kľúče a registrácia sa vymažú iba z tohto zariadenia. Ak ho ešte uvádza iné vaše zariadenie, zrušte ho aj tam. Ak budete chcieť toto zariadenie znova používať, budete ho musieť zaregistrovať odznova.',
+    'removeHereConfirm': 'Odstrániť',
     'keep': 'Ponechať',
     'activateTitle': 'Aktivovať {name}?',
     'newDeviceName': 'nové zariadenie',

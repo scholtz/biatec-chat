@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/approval_test.dart' show vectorRequest;
 import '../approvals/support.dart';
 import '../lock/support.dart';
@@ -130,7 +131,7 @@ void main() {
         DeviceEventController(
           enrollment: store,
           client:
-              ApprovalClient(baseUrl: 'http://oidc', client: registry.client),
+              ApprovalClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: registry.client),
           notifier: notifier,
           isForeground: () => foreground,
           onRequestClosed: closed.add,
@@ -230,7 +231,7 @@ void main() {
       await store.write(record('dev-token'));
       final failing = DeviceEventController(
         enrollment: store,
-        client: ApprovalClient(
+        client: ApprovalClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://oidc',
             client: MockClient((_) async => throw http.ClientException('x'))),
         notifier: notifier,
@@ -386,7 +387,7 @@ void main() {
       fetched = [];
       final store = MemoryEnrollmentStore()..write(record('dev-token'));
       services = ApprovalServices(
-        client: ApprovalClient(
+        client: ApprovalClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://oidc',
             client: MockClient((req) async {
               fetched.add(req.url.path);
@@ -456,7 +457,7 @@ void main() {
       final gate = Completer<void>();
       var calls = 0;
       final slow = ApprovalServices(
-        client: ApprovalClient(
+        client: ApprovalClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://oidc',
             client: MockClient((req) async {
               calls++;

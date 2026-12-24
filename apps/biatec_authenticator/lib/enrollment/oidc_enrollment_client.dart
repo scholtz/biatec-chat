@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../integrity/attestation.dart';
 import '../keys/device_key_store.dart';
+import '../security/device_proof.dart';
 import '../security/pinning/pinned_http.dart';
 import 'enrollment_proof.dart';
 import 'enrollment_state.dart';
@@ -14,7 +15,11 @@ const _en = OnboardingTexts.en;
 
 class EnrollmentException implements Exception {
   const EnrollmentException(this.message,
-      {this.code, this.status, this.recoveryCodeSent = false});
+      {this.code,
+      this.status,
+      this.recoveryCodeSent = false,
+      this.refusal,
+      this.keyUnavailable = false});
   final String message;
 
   /// The HTTP status, when the server answered.
@@ -35,17 +40,27 @@ class EnrollmentException implements Exception {
 
   /// The server's `error` member (machine readable), when it sent one: `invalid_challenge` and `invalid_proof` are the ones the app acts on.
   final String? code;
+
+  /// Why Biatec OIDC refused a call made with the device token, when it said so.
+  final DeviceRefusal? refusal;
+
+  /// A device call was not sent, because the device key could not sign its proof.
+  final bool keyUnavailable;
   @override
   String toString() => message;
 }
 
 /// `POST /devices` against Biatec OIDC (the mock in development).
 class OidcEnrollmentClient {
-  OidcEnrollmentClient({required this.baseUrl, http.Client? client})
+  OidcEnrollmentClient(
+      {required this.baseUrl, http.Client? client, required this.proof})
       : _client = client ?? PinnedHttp.clientFor(baseUrl);
 
   final String baseUrl;
   final http.Client _client;
+
+  /// Adds the proof of possession of the device key to every call made with the device token (BCHAT-076).
+  final DeviceProofSigner proof;
 
   /// Enrolls the two keys of [keys] with the enrollment [proofs]. [loginToken] comes from a fresh full login (rule 7).
   /// [recoveryCode] activates the new device at once (`activation: {kind: recovery_code, code}`). Naming an active device's kid does not (T-242: it proves nothing), so there is no such argument.
@@ -106,11 +121,12 @@ class OidcEnrollmentClient {
   Future<String?> requestChallenge(
       {String? loginToken, String? deviceToken}) async {
     if (loginToken == null && deviceToken == null) return null;
-    final auth =
-        loginToken != null ? 'Bearer $loginToken' : 'Device $deviceToken';
+    const path = '/devices/challenge';
     try {
-      final res = await _client.post(Uri.parse('$baseUrl/devices/challenge'),
-          headers: {'Authorization': auth});
+      final res = loginToken != null
+          ? await _client.post(Uri.parse('$baseUrl$path'),
+              headers: {'Authorization': 'Bearer $loginToken'})
+          : await _deviceCall('POST', path, deviceToken!);
       if (res.statusCode == 401) {
         // A login that is too old is not "no challenge": the app signs in again.
         final json = _decodeObject(res.body, res.statusCode);
@@ -139,17 +155,10 @@ class OidcEnrollmentClient {
     required AttestationToken platformAttestation,
   }) async {
     try {
-      final res = await _client.put(
-        Uri.parse('$baseUrl/devices/attestation'),
-        headers: {
-          'Authorization': 'Device $deviceToken',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'attestation_challenge': challenge,
-          'platform_attestation': _attestationJson(platformAttestation),
-        }),
-      );
+      final res = await _deviceCall('PUT', '/devices/attestation', deviceToken, {
+        'attestation_challenge': challenge,
+        'platform_attestation': _attestationJson(platformAttestation),
+      });
       if (res.statusCode != 200) return null;
       return _refreshAfter(_decodeObject(res.body, res.statusCode));
     } on Object {
@@ -217,23 +226,43 @@ class OidcEnrollmentClient {
     throw EnrollmentException(_en.text('msgUnexpected', {'status': status}));
   }
 
-  Future<http.Response> _deviceCall(String path, String deviceToken) async {
+  /// Every call of this client that is made with the device token. The proof is made here, for this one request.
+  Future<http.Response> _deviceCall(
+      String method, String path, String deviceToken,
+      [Map<String, Object?>? json]) async {
+    final request = http.Request(method, Uri.parse('$baseUrl$path'));
+    if (json != null) request.body = jsonEncode(json);
     try {
-      return await _client.post(
-        Uri.parse('$baseUrl$path'),
-        headers: {'Authorization': 'Device $deviceToken'},
-      );
+      request.headers.addAll(await deviceCallHeaders(
+          proof, method, request.url, deviceToken, {
+        if (json != null) 'Content-Type': 'application/json',
+      }));
+    } on Object {
+      throw EnrollmentException(_en.text('msgDeviceKeyUnavailable'),
+          keyUnavailable: true);
+    }
+    final http.Response res;
+    try {
+      res = await http.Response.fromStream(await _client.send(request));
     } on PinningException catch (e) {
       throw EnrollmentException(e.message);
     } on Object catch (e) {
       throw EnrollmentException(_en.text('msgUnreachable', {'why': e}));
     }
+    final refusal = DeviceRefusal.of(res);
+    if (refusal == null) return res;
+    throw EnrollmentException(
+        _en.text(refusal == DeviceRefusal.invalidProof
+            ? 'msgDeviceProofRefused'
+            : 'msgDeviceUnknown'),
+        status: res.statusCode,
+        refusal: refusal);
   }
 
   /// Asks for the one-time recovery code. The server refuses while the device
   /// is still inactive (rule 7), so this is only called once it is active.
   Future<String> requestRecoveryCode(String deviceToken) async {
-    final res = await _deviceCall('/devices/recovery-code', deviceToken);
+    final res = await _deviceCall('POST', '/devices/recovery-code', deviceToken);
     final json = _decodeObject(res.body, res.statusCode);
     final code = json['recovery_code'];
     if (res.statusCode != 200 || code is! String || code.isEmpty) {
@@ -246,7 +275,8 @@ class OidcEnrollmentClient {
 
   /// Tells the server the user saved the code, so it is never issued again.
   Future<void> acknowledgeRecoveryCode(String deviceToken) async {
-    final res = await _deviceCall('/devices/recovery-code/ack', deviceToken);
+    final res =
+        await _deviceCall('POST', '/devices/recovery-code/ack', deviceToken);
     if (res.statusCode != 200) {
       throw EnrollmentException(
           _en.text('msgRecoveryAckFailed', {'status': res.statusCode}));

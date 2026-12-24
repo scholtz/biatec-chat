@@ -10,6 +10,7 @@ class EnrollmentRecord {
     this.recoveryCodeShown = false,
     this.attestationRefreshAfter,
     this.pairingCode,
+    this.refused = false,
   });
 
   final String kid;
@@ -44,11 +45,16 @@ class EnrollmentRecord {
   /// The six digit pairing code this device computed from its own two keys and the enrollment nonce (spec 8.3), shown while the device waits for another device to activate it. Not a secret, and null for a device that was not enrolled to wait for an approval.
   final String? pairingCode;
 
+  /// Biatec OIDC last said it does not know this device's token (it may have been cancelled). Kept across restarts, so the waiting time that runs out on this
+  /// device's own clock does not make it look active. Taken back when Biatec OIDC lists the device again.
+  final bool refused;
+
   EnrollmentRecord copyWith(
           {bool? recoveryCodeShown,
           DateTime? attestationRefreshAfter,
           DateTime? activeAt,
-          String? pairingCode}) =>
+          String? pairingCode,
+          bool? refused}) =>
       EnrollmentRecord(
         kid: kid,
         deviceToken: deviceToken,
@@ -60,6 +66,7 @@ class EnrollmentRecord {
         attestationRefreshAfter:
             attestationRefreshAfter ?? this.attestationRefreshAfter,
         pairingCode: pairingCode ?? this.pairingCode,
+        refused: refused ?? this.refused,
       );
 
   EnrollmentRecord withCodeShown() => copyWith(recoveryCodeShown: true);
@@ -80,6 +87,7 @@ class EnrollmentRecord {
           'attestation_refresh_after':
               attestationRefreshAfter!.toUtc().millisecondsSinceEpoch,
         if (pairingCode != null) 'pairing_code': pairingCode,
+        if (refused) 'refused': true,
       };
 
   factory EnrollmentRecord.fromJson(Map<String, Object?> json) =>
@@ -98,6 +106,7 @@ class EnrollmentRecord {
                 isUtc: true)
             : null,
         pairingCode: json['pairing_code'] as String?,
+        refused: json['refused'] == true,
       );
 }
 
@@ -112,7 +121,7 @@ enum EnrollmentPhase {
   /// Calling Biatec OIDC.
   enrolling,
 
-  /// Enrolled, but inactive during the 24 h delay (rule 7).
+  /// Enrolled, but inactive during the 24 h delay (rule 7), or not recognised by Biatec OIDC ([EnrollmentRecord.refused]).
   inactive,
 
   /// Active; the recovery code has not been shown yet.
@@ -140,7 +149,7 @@ class EnrollmentState {
   /// The state a stored [record] means at time [now].
   static EnrollmentState fromRecord(EnrollmentRecord record, DateTime now,
       {String? error}) {
-    if (record.activeAt.isAfter(now)) {
+    if (record.refused || record.activeAt.isAfter(now)) {
       return EnrollmentState(EnrollmentPhase.inactive,
           record: record, error: error);
     }

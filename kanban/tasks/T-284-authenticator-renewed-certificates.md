@@ -7,7 +7,7 @@ epic: "Consent & authenticator"
 blocked_by: []
 area: ["apps/biatec_authenticator/lib/security/pinning/**", "apps/biatec_authenticator/test/pinning/**", "apps/biatec_authenticator/android/app/src/main/res/xml/**", "docs/AUTHENTICATOR-PINNING.md", "docs/authenticator-provider-setup.md", "PRODUCT-DESCRIPTION.md"]
 parallel: no
-conflicts_with: [T-249, T-251, T-281, T-282]
+conflicts_with: [T-249, T-251, T-281, T-282, T-292]
 issue: "#483"
 branch: ""
 owner: ""

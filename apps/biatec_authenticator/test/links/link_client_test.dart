@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
+
 class _BrokenProof implements DeviceProofSigner {
   @override
   Future<Map<String, String>> headers(String method, Uri url, String deviceToken) async =>
@@ -24,7 +26,7 @@ Future<Object?> _post(ApprovalClient c) async {
 
 void main() {
   test('a connection lost after sending: "may or may not be recorded", and still offline', () async {
-    final c = ApprovalClient(
+    final c = ApprovalClient(proof: const FakeDeviceProof(), 
         baseUrl: 'http://oidc',
         client: MockClient((_) async => throw http.ClientException('connection reset')));
     final e = await _post(c) as ApprovalException;
@@ -33,7 +35,7 @@ void main() {
   });
 
   test('a pinning failure is a plain failure: nothing was sent, not offline', () async {
-    final c = ApprovalClient(
+    final c = ApprovalClient(proof: const FakeDeviceProof(), 
         baseUrl: 'https://oidc.example',
         client: MockClient((_) async =>
             throw const PinningException(PinDecision.pinMismatch, 'oidc.example')));

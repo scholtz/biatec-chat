@@ -18,6 +18,7 @@ import 'package:biatec_authenticator/theme.dart';
 import 'package:biatec_authenticator/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../security/fake_proof.dart';
 import '../keys/fake_two_keys.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -44,7 +45,7 @@ class _Rig {
     controller = EnrollmentController(
       keys: keys,
       store: ObservableEnrollmentStore(store, clock: () => clock),
-      client: OidcEnrollmentClient(
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), 
           baseUrl: 'http://mock', client: MockClient(_handle)),
       clock: () => clock,
     );

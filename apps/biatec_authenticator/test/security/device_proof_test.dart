@@ -82,7 +82,7 @@ void main() {
     expect(sent, 0);
   });
 
-  test('the approval and settings clients send a proof with each call, and none without a signer', () async {
+  test('the approval and settings clients send a proof with each call', () async {
     final seen = <String, Map<String, String>>{};
     final fake = MockClient((req) async {
       seen['${req.method} ${req.url.path}'] = req.headers;
@@ -104,17 +104,13 @@ void main() {
       expect(htu['htm'], e.key.split(' ').first);
       expect(Uri.parse(htu['htu'] as String).path, e.key.split(' ').last);
     }
-
-    seen.clear();
-    await ApprovalClient(baseUrl: 'https://oidc.example', client: fake).pending(token);
-    expect(seen.values.single.containsKey(deviceProofHeader), isFalse);
   });
 
   final url = const String.fromEnvironment('MOCK_OIDC_URL');
   test('against a mock in proof mode: the bearer alone is refused, the proof opens the call', () async {
     final info = (jsonDecode((await http.get(Uri.parse('$url/mock/devices/alice-device'))).body) as Map).cast<String, Object?>();
     final deviceToken = info['device_token'] as String;
-    final plain = ApprovalClient(baseUrl: url);
+    final plain = ApprovalClient(baseUrl: url, proof: _NoProof());
     await expectLater(plain.pending(deviceToken), throwsA(isA<ApprovalException>()));
 
     final enrollment = MemoryEnrollmentStore();
@@ -144,6 +140,12 @@ void main() {
         proof: KeystoreDeviceProofSigner(keys: _ApprovalKeySigns(keys), enrollment: wrong, clock: DateTime.now));
     await expectLater(approvalKeyProof.pending(deviceToken), throwsA(isA<ApprovalException>()));
   }, skip: url.isEmpty ? 'set MOCK_OIDC_URL (mock in proof mode) to run' : false);
+}
+
+/// The bearer token alone.
+class _NoProof implements DeviceProofSigner {
+  @override
+  Future<Map<String, String>> headers(String method, Uri url, String deviceToken) async => const {};
 }
 
 /// A store whose "presence" signature is made by the approval key, to show the server refuses a proof by the wrong key.

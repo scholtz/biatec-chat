@@ -17,6 +17,7 @@ import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:biatec_authenticator/keys/device_key_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../security/fake_proof.dart';
 import '../keys/fake_two_keys.dart';
 
 /// A browser that never comes back until it is cancelled.
@@ -90,7 +91,7 @@ void main() {
     final c = EnrollmentController(
       keys: NoKeyStore(),
       store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
       twoKeys: false,
       auth: auth,
       loginRequest: AuthRequest.forConfig(config),
@@ -114,7 +115,7 @@ void main() {
       final c = EnrollmentController(
         keys: keys,
         store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-        client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
         twoKeys: true,
         auth: auth,
         loginRequest: AuthRequest.forConfig(config),
@@ -136,7 +137,7 @@ void main() {
     final c = EnrollmentController(
       keys: SlowProbe(gate.future),
       store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
       twoKeys: false,
       auth: auth,
       loginRequest: AuthRequest.forConfig(config),
@@ -157,7 +158,7 @@ void main() {
     final c = EnrollmentController(
       keys: SlowProbe(gate.future),
       store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
       twoKeys: false,
       auth: auth,
       loginRequest: AuthRequest.forConfig(config),
@@ -184,7 +185,7 @@ void main() {
     final c = EnrollmentController(
       keys: FlakyProbe(),
       store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
       twoKeys: false,
       auth: auth,
       loginRequest: AuthRequest.forConfig(config),
@@ -200,7 +201,7 @@ void main() {
     final c = EnrollmentController(
       keys: FakeTwoKeyStore(),
       store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-      client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
       twoKeys: false,
       auth: auth,
       loginRequest: AuthRequest.forConfig(config),
@@ -341,7 +342,7 @@ void main() {
       final c = EnrollmentController(
         keys: FakeTwoKeyStore(),
         store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-        client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
         twoKeys: false,
         auth: auth,
         loginRequest: AuthRequest.forConfig(config),

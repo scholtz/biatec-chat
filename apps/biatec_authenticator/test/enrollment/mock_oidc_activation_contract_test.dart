@@ -25,6 +25,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../security/fake_proof.dart';
 import '../approvals/support.dart';
 
 class _Pass implements BiometricGate {
@@ -106,7 +107,7 @@ void main() {
     final c = EnrollmentController(
       keys: keys,
       store: store,
-      client: OidcEnrollmentClient(baseUrl: baseUrl!),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!),
       auth: auth,
       loginRequest: AuthRequest(
           clientId: config.oidcClientId,
@@ -114,7 +115,7 @@ void main() {
           authorizationEndpoint: '$baseUrl/authorize',
           tokenEndpoint: '$baseUrl/token',
           allowInsecure: true),
-      devices: SettingsClient(baseUrl: baseUrl),
+      devices: SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl),
     );
     return (c: c, keys: keys, store: store);
   }
@@ -136,7 +137,7 @@ void main() {
   SettingsController settingsOf(
           ({EnrollmentController c, SoftwareKeyStore keys, ObservableEnrollmentStore store}) i) =>
       SettingsController(
-          client: SettingsClient(baseUrl: baseUrl!),
+          client: SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!),
           keys: i.keys,
           enrollment: i.store,
           gate: _Pass());
@@ -145,7 +146,7 @@ void main() {
   Future<DeviceInfo> listed(
       ({EnrollmentController c, SoftwareKeyStore keys, ObservableEnrollmentStore store}) i,
       String kid) async {
-    final list = await SettingsClient(baseUrl: baseUrl!)
+    final list = await SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!)
         .devices(i.c.state.record!.deviceToken);
     return list.firstWhere((d) => d.kid == kid);
   }
@@ -251,7 +252,7 @@ void main() {
     final fresh = install(_Script(['login-alice']));
     await fresh.c.signInAndEnroll();
     final target = await listed(approver, fresh.c.state.record!.kid);
-    final api = SettingsClient(baseUrl: baseUrl!);
+    final api = SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!);
     final token = approver.c.state.record!.deviceToken;
     final kid = target.kid;
 
@@ -283,7 +284,7 @@ void main() {
         throwsA(isA<ApprovalException>()),
         reason: 'a statement from an hour ago');
     // Carol's device is active, but it is another account's: the pending device is not even found for it.
-    final byOther = SettingsClient(baseUrl: baseUrl);
+    final byOther = SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl);
     await expectLater(
         byOther.activateDevice(other.c.state.record!.deviceToken, kid,
             await approvalBy(other, target)),

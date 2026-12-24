@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/rp_support.dart' show nodeSkip, pinnedDevices, runNode;
 import '../approvals/support.dart';
 
@@ -125,7 +126,7 @@ class Rig {
         presenceAttestation: 'h.p.presence',
       ));
     services = LinkServices(
-      client: ApprovalClient(
+      client: ApprovalClient(proof: const FakeDeviceProof(), 
           baseUrl: 'http://oidc', client: server.client, relyingParties: true),
       keys: keys,
       enrollment: store,

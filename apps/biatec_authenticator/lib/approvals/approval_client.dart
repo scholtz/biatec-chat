@@ -119,7 +119,7 @@ class ApprovalClient {
   ApprovalClient(
       {required this.baseUrl,
       http.Client? client,
-      this.proof,
+      required this.proof,
       this.relyingParties = false})
       : _client = client ?? PinnedHttp.clientFor(baseUrl);
 
@@ -129,27 +129,17 @@ class ApprovalClient {
   final bool relyingParties;
   final http.Client _client;
 
-  /// Adds the proof of possession of the device key to every call (BCHAT-030); null sends the bearer token alone.
-  final DeviceProofSigner? proof;
+  /// Adds the proof of possession of the device key to every call (BCHAT-030).
+  final DeviceProofSigner proof;
 
   static const _timeout = Duration(seconds: 15);
 
-  Future<Map<String, String>> _auth(String method, Uri url, String deviceToken,
-          [Map<String, String> extra = const {}]) async =>
-      {
-        'Authorization': 'Device $deviceToken',
-        ...extra,
-        ...?await _proof(method, url, deviceToken),
-      };
-
-  /// The proof of possession, or null when none is configured. A proof that cannot be made is a refusal of the call, not an unexplained crash
+  /// The headers of one device call. A proof that cannot be made is a refusal of the call, not an unexplained crash
   /// and not a silent fall back to the bearer token alone.
-  Future<Map<String, String>?> _proof(
-      String method, Uri url, String token) async {
-    final signer = proof;
-    if (signer == null) return null;
+  Future<Map<String, String>> _auth(String method, Uri url, String deviceToken,
+      [Map<String, String> extra = const {}]) async {
     try {
-      return await signer.headers(method, url, token);
+      return await deviceCallHeaders(proof, method, url, deviceToken, extra);
     } on Object catch (e) {
       throw ApprovalException(
           ApprovalTexts.of().text('proofFailed', {'why': '$e'}));

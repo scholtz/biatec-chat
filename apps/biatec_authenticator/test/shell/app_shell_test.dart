@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/approval_test.dart' show firstVector;
 import '../codes/support.dart';
 import '../settings/support.dart';
@@ -41,7 +42,7 @@ class ShellRig {
     if (!enrolled) settings.enrollment.clear();
     final request = firstVector()['request'] as Map;
     approvals = ApprovalServices(
-      client: ApprovalClient(
+      client: ApprovalClient(proof: const FakeDeviceProof(), 
           baseUrl: 'http://oidc.test',
           client: MockClient((req) async {
             if (req.url.path == '/devices/requests') {

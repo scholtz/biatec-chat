@@ -166,6 +166,27 @@ void main() {
       expect(c.devices, hasLength(2));
     });
 
+    test('a late answer to cancelling this device leaves an enrollment made meanwhile alone',
+        () async {
+      final oidc = FakeSettingsOidc()
+        ..devices = [
+          {'kid': 'dev-1', 'current': true, 'active': false, 'active_at': 1792425600 + 3600}
+        ];
+      final rig = SettingsRig(oidc: oidc);
+      final c = rig.controller();
+      await c.load();
+      final cancel = c.cancelDevice('dev-1');
+      // Signed out by another part of the app, and enrolled again, before the answer is there.
+      await rig.enrollment.clear();
+      await rig.enrollment.write(EnrollmentRecord(
+          kid: 'dev-new', deviceToken: 'new-token', activeAt: DateTime.utc(2020)));
+      await cancel;
+      expect(oidc.cancelled, ['dev-1']);
+      expect((await rig.enrollment.read())?.kid, 'dev-new');
+      expect(rig.keys.keysDeleted, 0);
+      expect(c.busy, isFalse);
+    });
+
     test('cancelling this device deletes the key under the old alias of an install from before the two keys',
         () async {
       final oidc = FakeSettingsOidc()

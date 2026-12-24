@@ -9,6 +9,7 @@ import 'package:biatec_authenticator/enrollment/enrollment_state.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
 
+import '../security/fake_proof.dart';
 import 'approval_test.dart' show FakeGate, FakeOidc, vectorNow;
 import 'support.dart';
 
@@ -49,7 +50,7 @@ class RpRig {
       ));
     history = MemoryHistoryStore();
     services = ApprovalServices(
-      client: ApprovalClient(
+      client: ApprovalClient(proof: const FakeDeviceProof(), 
           baseUrl: 'http://oidc',
           client: oidc.client,
           relyingParties: relyingParties),

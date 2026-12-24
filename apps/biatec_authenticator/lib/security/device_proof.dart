@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
 
 import '../enrollment/enrollment_store.dart';
 import '../keys/device_key_store.dart';
@@ -22,6 +23,44 @@ const deviceProofType = 'biatec-device-proof+jwt';
 abstract class DeviceProofSigner {
   /// The proof header for one call. Throws when it cannot be made (no device key, the keystore refused).
   Future<Map<String, String>> headers(String method, Uri url, String deviceToken);
+}
+
+/// The headers of one device call: the device token and a proof made for exactly this call. Ask for them for every attempt: a proof
+/// is good for one request, so a repeated one is refused. Throws when the signer cannot make a proof; the token is never sent alone then.
+///
+/// The only place that writes the `Device` scheme; `test/security/device_calls_test.dart` fails when there is another.
+Future<Map<String, String>> deviceCallHeaders(DeviceProofSigner proof, String method, Uri url, String deviceToken,
+        [Map<String, String> extra = const {}]) async =>
+    {
+      'Authorization': 'Device $deviceToken',
+      ...extra,
+      ...await proof.headers(method, url, deviceToken),
+    };
+
+/// What Biatec OIDC says about a refused device call: `401` with `WWW-Authenticate: Device error="..."`. A gateway, a captive portal or a maintenance page
+/// that answers 401, 403 or 404 does not say it.
+enum DeviceRefusal {
+  /// The proof was not accepted: usually the clock of this device is wrong.
+  invalidProof,
+
+  /// The server does not know the token. Not a cancellation: another deployment or a lost record answers the same.
+  unknownToken,
+
+  /// This device, the one of the token, was cancelled. The only answer that may remove its keys.
+  cancelled;
+
+  static final _challenge = RegExp(r'(?:^|,)\s*Device\s+error="([a-z_]+)"', caseSensitive: false);
+
+  /// Read from [res]; null when it is not such an answer.
+  static DeviceRefusal? of(http.Response res) {
+    if (res.statusCode != 401) return null;
+    return switch (_challenge.firstMatch(res.headers['www-authenticate'] ?? '')?.group(1)) {
+      'invalid_proof' => invalidProof,
+      'invalid_token' => unknownToken,
+      'device_cancelled' => cancelled,
+      _ => null,
+    };
+  }
 }
 
 /// Signs the proof with the presence key in the keystore (protocol 1.1): it needs no prompt, which a proof on every HTTP call could not have. The approval key never signs a proof.
