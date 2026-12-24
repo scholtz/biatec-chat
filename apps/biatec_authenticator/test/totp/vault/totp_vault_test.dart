@@ -355,6 +355,23 @@ void main() {
       back.wipe();
     });
 
+    test('although the reply of a phone cannot be modified (#510)', () async {
+      final fake = FakeVaultKeyStore();
+      final aad = Uint8List.fromList([1]);
+      final sealed = await fake.seal(
+          VaultKeyPurpose.secret, Uint8List.fromList([1, 2, 3]), aad);
+      final raw = await MethodChannel('io.biatec.authenticator/vault',
+              const StandardMethodCodec(), fake.platform)
+          .invokeMethod<Uint8List>(
+              'open', {'purpose': 'secret', 'data': sealed, 'aad': aad});
+      expect(raw, [1, 2, 3]);
+      expect(() => raw!.fillRange(0, 3, 0), throwsUnsupportedError,
+          reason: 'the stand-in answers as the engine does');
+      final opened = await fake.open(VaultKeyPurpose.secret, sealed, aad);
+      opened.fillRange(0, opened.length, 0);
+      expect(opened, [0, 0, 0]);
+    });
+
     test('a refused account leaves nothing and no secret is in a message',
         () async {
       final r = Rig();

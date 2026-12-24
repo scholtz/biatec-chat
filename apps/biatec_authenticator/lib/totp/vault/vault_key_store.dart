@@ -44,6 +44,8 @@ class VaultRolledBack extends VaultCorrupt {
 /// Hardware-backed AES-256-GCM, used by the vault to seal values.
 ///
 /// The keys never leave the keystore. [seal] returns an opaque sealed value (on Android `nonce || ciphertext || tag`, on iOS an ECIES message) made with a fresh nonce inside the platform, never one the caller chose; [aad] is authenticated with it, so a sealed value only opens with the same [aad] it was sealed with. Opening a [VaultKeyPurpose.secret] value (and sealing one) needs the user's biometric.
+///
+/// The list a call returns is the caller's own and can be modified, so whoever opened a secret wipes it when done.
 abstract class VaultKeyStore {
   Future<Uint8List> seal(
       VaultKeyPurpose purpose, Uint8List plaintext, Uint8List aad);
@@ -76,7 +78,8 @@ class PlatformVaultKeyStore implements VaultKeyStore {
       if (out == null) {
         throw const VaultCorrupt('The keystore returned nothing.');
       }
-      return out;
+      // The engine hands over a reply as a view that cannot be modified, on every platform, and the caller has to be able to wipe an opened secret: it gets its own copy. What stays behind cannot be wiped from here: the engine's reply buffer, the arrays of the native side and the encoded message of a [seal] live until their memory is reused.
+      return Uint8List.fromList(out);
     } on PlatformException catch (e) {
       // The platform message is dropped: it can name keys.
       switch (e.code) {
