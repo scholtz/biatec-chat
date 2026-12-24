@@ -9,7 +9,7 @@ collects or sends. Context: [AUTHENTICATOR-SECURITY.md](AUTHENTICATOR-SECURITY.m
 
 The app has **no analytics, no advertising, no tracking and no third-party SDK except push messaging** (Firebase Cloud Messaging on
 Android, APNs through Firebase on iOS). It does not collect location, contacts, photos, files, health data or an advertising identifier.
-The camera is used only while the user scans a QR code, and no picture is kept. Two-factor secrets and codes never leave the phone.
+The camera is used only while the user scans a QR code, and no picture is kept. Two-factor secrets and codes are not sent anywhere; the secrets leave the phone only in the encrypted backup file that the user makes.
 
 ## What leaves the phone
 

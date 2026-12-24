@@ -322,9 +322,10 @@ class EnrollmentController extends ChangeNotifier {
         'cancelled' => _en.text('msgNoPin'),
         'prompt_active' => _en.text('msgPromptActive'),
         'no_biometrics' => _en.text('msgNoBiometrics'),
-        'insecure_key' => const _CannotProtectApprovals().message,
-        'key_generation_failed' || 'key_failed' => _en.text('msgKeysFailed'),
-        _ => _en.text('msgKeysError', {'why': e}),
+        'insecure_key' || 'no_secure_enclave' => const _CannotProtectApprovals().message,
+        'key_generation_failed' || 'key_failed' || 'keystore_error' => _en.text('msgKeysFailed'),
+        // The code only: the words of the platform are English and for the log.
+        _ => _en.text('msgKeysError', {'why': e.code}),
       };
 
   /// Key generation on a platform with no native key store: the channel has no implementation. Only that call is read this way; a missing plugin anywhere else is an ordinary failure.

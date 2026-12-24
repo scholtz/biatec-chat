@@ -138,7 +138,8 @@ final _nativeStart = RegExp(r'\.set(?:Title|Subtitle|Description|NegativeButtonT
     r'\.(?:localizedReason|localizedCancelTitle|localizedFallbackTitle|text|title|message)\s*=(?!=)|'
     r'\b(?:MessageBox[AW]?|NotificationChannel|makeText)\(|\?[:?]\s*(?=")');
 
-/// The words of an error that goes back over the channel. Dart reads the code and shows its own text (`KeyTexts`), so these are for the log.
+/// The words of an error that goes back over the channel. Dart reads the code and shows its own text (`KeyTexts`, `_keyCreationError`);
+/// only a code that Dart does not know is shown as it came, as a technical detail after the app's own sentence.
 final _nativeError = RegExp(r'FlutterError\(code:|\.error\(|\bdone\.message\s*=');
 
 /// The texts a user could see that are written into native code, as `path:line text`.

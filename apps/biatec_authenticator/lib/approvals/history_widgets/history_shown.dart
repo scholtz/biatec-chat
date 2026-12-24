@@ -3,6 +3,7 @@ import 'dart:ui' show Locale;
 import '../../clients/trust_strings.dart';
 import '../../text/rp_strings.dart';
 import '../approval_controller.dart' show summarize;
+import '../approval_texts.dart';
 import '../consent_request.dart';
 import '../history_store.dart';
 
@@ -11,6 +12,9 @@ import '../history_store.dart';
 /// The store keeps one English line with the amounts as they were received. The screen makes its line again from the details that were signed, so the history
 /// follows the language of the device. A receipt that has no details to read is shown with the stored line.
 String shownSummary(HistoryEntry entry, [Locale? locale]) {
+  if (entry.summary == ApprovalTexts.en.text('summaryCannotShow')) {
+    return ApprovalTexts.of(locale).text('summaryCannotShow');
+  }
   if (entry.receipt['version'] == 'link') {
     return RpStrings.of(locale).t('linkSummary');
   }
