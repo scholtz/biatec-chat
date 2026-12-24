@@ -138,6 +138,7 @@ void main() {
       'docs/threat-model.md',
       'infra/ci/authenticator_contract.mjs',
       '.github/workflows/ci.yml',
+      '.github/workflows/authenticator-windows.yml',
     ]) {
       expect(re.hasMatch(changed), isTrue, reason: changed);
     }
