@@ -3,6 +3,7 @@ package io.biatec.authenticator
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 
 /** Whether [address] is one of the [redirects], with or without a query. They are whole addresses (scheme, host and path), so nothing else can match. */
@@ -24,15 +25,16 @@ internal fun isLoginAnswer(address: String, redirects: Array<String>): Boolean =
 class LoginRedirectActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val answer = intent.data
-        if (answer == null || !isLoginAnswer(answer.toString(), BuildConfig.LOGIN_REDIRECTS)) {
+        // As text, and parsed again below: another app can send a Uri object that reads like a return address but is opaque inside.
+        val answer = intent.data?.toString()
+        if (answer == null || !isLoginAnswer(answer, BuildConfig.LOGIN_REDIRECTS)) {
             close()
             return
         }
         val task = appTask()
         if (task != null) {
             // By name: the class is an implementation detail of flutter_appauth, not on this module's compile classpath.
-            val receiver = Intent().setClassName(this, "net.openid.appauth.RedirectUriReceiverActivity").setData(answer)
+            val receiver = Intent().setClassName(this, "net.openid.appauth.RedirectUriReceiverActivity").setData(Uri.parse(answer))
             task.startActivity(this, receiver, null)
         } else {
             // The app was closed meanwhile, so nothing waits for the answer: open the app instead of leaving the user in the browser.
