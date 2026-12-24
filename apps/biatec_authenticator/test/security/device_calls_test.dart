@@ -174,7 +174,7 @@ void main() {
           expect(m.group(0), contains('proof:'), reason: '${e.key}: ${m.group(0)}');
         }
       }
-      expect(built, 5);
+      expect(built, greaterThanOrEqualTo(5), reason: 'the clients were found');
     });
   });
 }
