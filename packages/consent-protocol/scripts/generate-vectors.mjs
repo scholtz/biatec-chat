@@ -1,6 +1,7 @@
 // Regenerates vectors/keys.json (adds any missing test key), vectors/receipts.json (protocol 1.1) and vectors/device-signed.json,
 // and vectors/canonicalization.json only when it is missing (it has no signatures, so it never needs rewriting). vectors/receipts-1.0.json is the frozen protocol 1.0 set and is never regenerated.
 // Protocol 1.2 (relying parties) adds vectors/receipts-1.2.json, vectors/link.json and vectors/text-rules.json. `--1.2` generates ONLY those three files and leaves every other vector (the frozen 1.0 and 1.1 sets included) untouched; it refuses when one of them exists unless --force is also given.
+// `--text-rules` writes ONLY vectors/text-rules.json, which has no signatures: running it again changes nothing.
 // ECDSA signatures are randomized, so vectors are committed; rerun only to extend them.
 // All keys are TEST-ONLY and exist solely so the vectors can be reproduced. They protect nothing.
 import { generateKeyPairSync, createHash } from "node:crypto";
@@ -10,8 +11,9 @@ import { fileURLToPath } from "node:url";
 import { ATTESTATION_TYP, ENROLL_PRESENCE_PROOF_TYP, ENROLL_PROOF_TYP, b64u, detailsHash, isDisplaySafe, isRelyingPartyText, jcs, pairingCode, sha256Hex, signEs256, signCompactJws, thumbprint, verifyApproval, verifyDeviceSigned, verifyEnrollmentProof, verifyLink, verifyLinkPinned, verifyReceipt, verifyReceiptPinned } from "./lib.mjs";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "vectors");
-const only12 = process.argv.includes("--1.2");
-const NEW_FILES = new Set(["receipts-1.2.json", "link.json", "text-rules.json"]);
+const onlyText = process.argv.includes("--text-rules");
+const only12 = onlyText || process.argv.includes("--1.2");
+const NEW_FILES = new Set(onlyText ? ["text-rules.json"] : ["receipts-1.2.json", "link.json", "text-rules.json"]);
 // With --1.2 only the three new files are written; the rest of the script still runs in memory (it holds the helpers) and writes nothing.
 const write = (name, v) => {
   if (only12 && !NEW_FILES.has(name)) return;
@@ -26,7 +28,7 @@ const publicOf = ({ d, ...pub }) => pub;
 const pubJwk = (k) => ({ kty: "EC", crv: "P-256", x: k.x, y: k.y });
 
 // Refuse before anything is written: a run without --force must leave the working tree alone.
-if (only12 && [...NEW_FILES].some((n) => existsSync(join(dir, n))) && !process.argv.includes("--force")) {
+if (only12 && !onlyText && [...NEW_FILES].some((n) => existsSync(join(dir, n))) && !process.argv.includes("--force")) {
   console.error("A protocol 1.2 vector file exists; ECDSA signatures are randomized so regenerating rewrites every vector in it. Pass --force to overwrite.");
   process.exit(1);
 }
@@ -527,6 +529,37 @@ T("relying-party-persian-zwnj", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u064
 T("label-bidi-control", "My" + cp(0x202e) + "bank", false, "bidirectional_control", { profile: "label", max: 40 });
 T("label-zwsp", "My" + cp(0x200b) + "bank", false, "zero_width", { profile: "label", max: 40 });
 T("label-zwj-at-end", "bank" + cp(0x200d), false, "joiner_not_in_context", { profile: "label", max: 40 });
+// NFC: refused only where a precomposed form exists. A letter and a mark without one are normal text in several languages.
+for (const [n, t] of [
+  ["yoruba-payment-day", "\u1eccj\u1ecd\u0301 \u00ecsanw\u00f3"],
+  ["yoruba-gift", "\u1eb8\u0300b\u00f9n"],
+  ["latin-x-caron", "x\u030c"],
+  ["lithuanian-e-dot-acute", "\u0117\u0301"],
+  ["cyrillic-stressed-a", "\u0437\u0430\u0301\u043c\u043e\u043a"],
+  ["marks-in-canonical-order", "q\u0323\u0307"],
+  ["composed-letter-then-lower-mark", "\u00e1\u0327"],
+  ["devanagari-nukta-is-never-precomposed", "\u0915\u093c"],
+  ["hangul-syllable", "\uacb0\uc81c"],
+]) {
+  T("nfc-" + n, t, true, "nfc_text", { core: true });
+  T("label-nfc-" + n, t, true, "nfc_text", { profile: "label", max: 40 });
+}
+for (const [n, t] of [
+  ["yoruba-dot-below-apart", "O\u0323j\u1ecd\u0301"],
+  ["yoruba-acute-composed-first", "\u00f3\u0323"],
+  ["cyrillic-ie-grave", "\u0435\u0300"],
+  ["greek-alpha-tonos", "\u03b1\u0301"],
+  ["vietnamese-two-marks", "a\u0323\u0302"],
+  ["marks-out-of-order", "q\u0307\u0323"],
+  ["mark-composes-across-another", "a\u0327\u0301"],
+  ["angstrom-sign", "\u212b"],
+  ["devanagari-qa-composition-exclusion", "\u0958"],
+  ["kana-voiced-mark-apart", "\u304b\u3099"],
+  ["hangul-jamo", "\u1100\u1161"],
+]) {
+  T("not-nfc-" + n, t, false, "not_nfc", { core: true });
+  T("label-not-nfc-" + n, t, false, "not_nfc", { profile: "label", max: 40 });
+}
 for (const t of textVectors) {
   const verdict = t.profile === "label" ? isDisplaySafe(t.text, t.max) : isRelyingPartyText(t.text, t.max);
   if (verdict !== t.accepted) throw new Error("text-rules self-check failed for " + t.name);
@@ -534,7 +567,7 @@ for (const t of textVectors) {
 const escapeNonAscii = (json) => json.replace(/[^\x20-\x7E\n]/g, (ch) => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0")); // one UTF-16 unit per escape: astral characters become surrogate pairs
 if (!only12 || NEW_FILES.has("text-rules.json"))
   writeFileSync(join(dir, "text-rules.json"), escapeNonAscii(JSON.stringify({
-    _comment: "Text rules of spec section 15. profile `relying_party` is isRelyingPartyText(text, max), `label` is isDisplaySafe(text, max). `max` is in code points. `core: true` marks the vectors that follow from the minimum rules every implementation applies (NFC, no control characters, no bidirectional controls, no zero-width characters, no line breaks, length in code points); a verifier with only those rules MUST agree on them. Non-ASCII text is written as \\u escapes. Regenerate with scripts/generate-vectors.mjs --1.2.",
+    _comment: "Text rules of spec section 15. profile `relying_party` is isRelyingPartyText(text, max), `label` is isDisplaySafe(text, max). `max` is in code points. `core: true` marks the vectors that follow from the minimum rules every implementation applies (NFC, no control characters, no bidirectional controls, no zero-width characters, no line breaks, length in code points); a verifier with only those rules MUST agree on them. Non-ASCII text is written as \\u escapes. Regenerate with scripts/generate-vectors.mjs --text-rules.",
     vectors: textVectors,
   }, null, 2)) + "\n");
 

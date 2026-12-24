@@ -246,6 +246,7 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
           icon: Icons.check_circle,
           title: t.text('approvedTitle'),
           message: t.text('approvedBody'),
+          notice: c.recordNotSaved ? t.text('recordNotSaved') : null,
           actionLabel: t.text('done'),
           onAction: _close,
         );
@@ -254,6 +255,7 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
           icon: Icons.block,
           title: t.text('deniedTitle'),
           message: t.text('deniedBody'),
+          notice: c.recordNotSaved ? t.text('recordNotSaved') : null,
           actionLabel: t.text('done'),
           onAction: _close,
         );
@@ -262,6 +264,7 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
           icon: Icons.gpp_bad,
           title: t.text('codeFailedTitle'),
           message: c.error ?? t.text('codeFailedBody'),
+          notice: c.recordNotSaved ? t.text('recordNotSaved') : null,
           actionLabel: t.text('backToApprovals'),
           onAction: _close,
         );

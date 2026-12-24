@@ -145,7 +145,9 @@ class Harness {
   Harness(Map<String, Object?> request,
       {DateTime? activeAt,
       String? attestation = 'h.p.s',
-      TouchGuard touchGuard = const NoTouchGuard()}) {
+      TouchGuard touchGuard = const NoTouchGuard(),
+      HistoryStore? history})
+      : history = history ?? MemoryHistoryStore() {
     oidc = FakeOidc(request);
     keys = SoftwareKeyStore(deviceTestKey());
     store = MemoryEnrollmentStore()
@@ -162,7 +164,7 @@ class Harness {
       keys: keys,
       enrollment: ObservableEnrollmentStore(store),
       gate: gate,
-      history: history,
+      history: this.history,
       touchGuard: touchGuard,
       clock: () => now,
     );
@@ -172,7 +174,7 @@ class Harness {
   late final SoftwareKeyStore keys;
   late final MemoryEnrollmentStore store;
   final gate = FakeGate();
-  final history = MemoryHistoryStore();
+  final HistoryStore history;
   late final ApprovalServices services;
   DateTime now = vectorNow();
 

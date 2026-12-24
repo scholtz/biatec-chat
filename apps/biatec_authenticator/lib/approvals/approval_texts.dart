@@ -68,6 +68,8 @@ class ApprovalTexts extends Texts {
     'done': 'Done',
     'deniedTitle': 'Denied.',
     'deniedBody': 'Nothing was approved. Your decision was sent to Biatec OIDC.',
+    'recordNotSaved':
+        'This could not be saved in the history on this phone. The result above is not affected.',
     'codeFailedTitle': 'Three wrong codes. The request was refused.',
     'codeFailedBody':
         'Start the action again to get a new request and a new code.',
@@ -241,6 +243,8 @@ class ApprovalTexts extends Texts {
     'done': 'Hotovo',
     'deniedTitle': 'Zamietnuté.',
     'deniedBody': 'Nič sa neschválilo. Vaše rozhodnutie sa odoslalo do Biatec OIDC.',
+    'recordNotSaved':
+        'Tento záznam sa nepodarilo uložiť do histórie v tomto telefóne. Na výsledok vyššie to nemá vplyv.',
     'codeFailedTitle': 'Tri nesprávne kódy. Žiadosť bola zrušená.',
     'codeFailedBody':
         'Spustite akciu znova a dostanete novú žiadosť aj nový kód.',

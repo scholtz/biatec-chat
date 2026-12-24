@@ -51,6 +51,7 @@ void main() {
       expect(await storage.read(key: key), contains('483920'));
       final read = await SecureHistoryStore(storage).read();
       expect(jsonEncode(read.single.receipt), isNot(contains('483920')));
+      await pumpEventQueue(); // the read does not wait for the rewrite
       expect(await storage.read(key: key), isNot(contains('483920')));
     });
   });

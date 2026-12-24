@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:biatec_authenticator/approvals/approval_controller.dart';
 import 'package:biatec_authenticator/approvals/history_store.dart';
 import 'package:biatec_authenticator/privacy/phone_eraser.dart';
 import 'package:biatec_authenticator/security/secure_storage.dart';
@@ -105,6 +106,7 @@ void main() {
     storage.items[historyStorageKey] = jsonEncode([_old('old')]);
     storage.full = true;
     expect(await ids(), ['old'], reason: 'the rewrite failed, the read did not');
+    await pumpEventQueue();
     await expectLater(store.add(_entry('lost')), throwsStateError);
     storage.full = false;
     await store.add(_entry('next'));
@@ -122,12 +124,81 @@ void main() {
     expect(await ids(), ['b', 'a']);
   });
 
+  test('a read does not wait for the rewrite it starts', () async {
+    storage.items[historyStorageKey] = jsonEncode([_old('old')]);
+    storage.holdWrite = Completer<void>(); // never ends
+    expect(await ids(), ['old']);
+    expect(await ids(), ['old']);
+  });
+
+  group('a first step that never ends', () {
+    /// Runs [body] with an open request while the first change of the history does not end.
+    void stuck(void Function(FakeAsync async, Harness h, ApprovalController c, Completer<void> hold) body) =>
+        fakeAsync((async) {
+          storage.items[historyStorageKey] = '[]';
+          final hold = storage.holdWrite = Completer<void>();
+          store.add(_entry('stuck'));
+          final h = Harness(vectorRequest('stepup-transaction-approve'), history: store);
+          late ApprovalController c;
+          h.open().then((opened) => c = opened);
+          async.flushMicrotasks();
+          body(async, h, c, hold);
+        });
+
+    for (final (name, status, phase) in [
+      ('approve', 'approved', ApprovalPhase.approved),
+      ('deny', 'denied', ApprovalPhase.denied),
+    ]) {
+      test('$name: the result is shown at once, the user is told, and nothing is lost when the step ends', () {
+        stuck((async, h, c, hold) {
+          name == 'deny' ? c.deny() : c.approve('483920');
+          async.flushMicrotasks();
+          expect(h.oidc.status, status);
+          expect(c.phase, phase);
+          expect(c.recordNotSaved, isFalse);
+          async.elapse(HistoryRecorder.patience);
+          expect(c.recordNotSaved, isTrue);
+          hold.complete();
+          async.flushMicrotasks();
+          expect(c.recordNotSaved, isFalse);
+          List<String>? saved;
+          ids().then((v) => saved = v);
+          async.flushMicrotasks();
+          expect(saved, [h.oidc.request['auth_req_id'], 'stuck']);
+        });
+      });
+    }
+
+    test('three wrong codes: the end of the request is shown', () {
+      stuck((async, h, c, hold) {
+        for (var i = 0; i < 3; i++) {
+          c.approve('000000');
+          async.flushMicrotasks();
+        }
+        expect(c.phase, ApprovalPhase.codeFailed);
+        expect(c.error, isNull);
+        async.elapse(HistoryRecorder.patience);
+        expect(c.recordNotSaved, isTrue);
+      });
+    });
+  });
+
+  test('a storage that fails: the decision is shown, and that it is not in the history', () async {
+    storage.full = true;
+    final h = Harness(vectorRequest('stepup-transaction-approve'), history: store);
+    final c = await h.open();
+    await c.deny();
+    expect(c.phase, ApprovalPhase.denied);
+    expect(c.recordNotSaved, isTrue);
+  });
+
   test('an entry that cannot be read and holds a code is dropped from the storage', () async {
     storage.items[historyStorageKey] = jsonEncode([
       {'receipt': {'signed': {'binding_code': '483920'}}},
       _entry('good').redacted().toJson(),
     ]);
     expect(await ids(), ['good']);
+    await pumpEventQueue(); // a read does not wait for the rewrite it starts
     expect(storage.items[historyStorageKey], isNot(contains('483920')));
   });
 
@@ -207,7 +278,7 @@ void main() {
       final h = Harness(vectorRequest('stepup-transaction-approve'));
       final c = await h.open();
       final denying = c.deny();
-      h.history.erases++;
+      (h.history as MemoryHistoryStore).erases++;
       await denying;
       expect(h.oidc.receipts, hasLength(1));
       expect(await h.history.read(), isEmpty);

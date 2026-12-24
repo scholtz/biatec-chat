@@ -86,7 +86,11 @@ class ApprovalCard extends StatelessWidget {
               // Any words can be in it, also the ones this card uses ("To", "Network"), so it is drawn in the bordered area for a service's own text and
               // never among the facts.
               WrittenByServiceBox(
-                heading: t.text('messageFrom', {'domain': request.client.domain}),
+                heading: t.text('messageFrom', {
+                  'domain': provenDomainOf(
+                          request.client.domainProven, request.client.domain) ??
+                      ''
+                }),
                 children: [Text(message, key: const Key('binding-message'))],
               ),
             ],

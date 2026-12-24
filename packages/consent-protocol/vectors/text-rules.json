@@ -1,5 +1,5 @@
 {
-  "_comment": "Text rules of spec section 15. profile `relying_party` is isRelyingPartyText(text, max), `label` is isDisplaySafe(text, max). `max` is in code points. `core: true` marks the vectors that follow from the minimum rules every implementation applies (NFC, no control characters, no bidirectional controls, no zero-width characters, no line breaks, length in code points); a verifier with only those rules MUST agree on them. Non-ASCII text is written as \\u escapes. Regenerate with scripts/generate-vectors.mjs --1.2.",
+  "_comment": "Text rules of spec section 15. profile `relying_party` is isRelyingPartyText(text, max), `label` is isDisplaySafe(text, max). `max` is in code points. `core: true` marks the vectors that follow from the minimum rules every implementation applies (NFC, no control characters, no bidirectional controls, no zero-width characters, no line breaks, length in code points); a verifier with only those rules MUST agree on them. Non-ASCII text is written as \\u escapes. Regenerate with scripts/generate-vectors.mjs --text-rules.",
   "vectors": [
     {
       "name": "ascii",
@@ -539,6 +539,366 @@
       "profile": "label",
       "accepted": false,
       "reason": "joiner_not_in_context",
+      "core": false
+    },
+    {
+      "name": "nfc-yoruba-payment-day",
+      "text": "\u1eccj\u1ecd\u0301 \u00ecsanw\u00f3",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-yoruba-payment-day",
+      "text": "\u1eccj\u1ecd\u0301 \u00ecsanw\u00f3",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-yoruba-gift",
+      "text": "\u1eb8\u0300b\u00f9n",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-yoruba-gift",
+      "text": "\u1eb8\u0300b\u00f9n",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-latin-x-caron",
+      "text": "x\u030c",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-latin-x-caron",
+      "text": "x\u030c",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-lithuanian-e-dot-acute",
+      "text": "\u0117\u0301",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-lithuanian-e-dot-acute",
+      "text": "\u0117\u0301",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-cyrillic-stressed-a",
+      "text": "\u0437\u0430\u0301\u043c\u043e\u043a",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-cyrillic-stressed-a",
+      "text": "\u0437\u0430\u0301\u043c\u043e\u043a",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-marks-in-canonical-order",
+      "text": "q\u0323\u0307",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-marks-in-canonical-order",
+      "text": "q\u0323\u0307",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-composed-letter-then-lower-mark",
+      "text": "\u00e1\u0327",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-composed-letter-then-lower-mark",
+      "text": "\u00e1\u0327",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-devanagari-nukta-is-never-precomposed",
+      "text": "\u0915\u093c",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-devanagari-nukta-is-never-precomposed",
+      "text": "\u0915\u093c",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "nfc-hangul-syllable",
+      "text": "\uacb0\uc81c",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": true
+    },
+    {
+      "name": "label-nfc-hangul-syllable",
+      "text": "\uacb0\uc81c",
+      "max": 40,
+      "profile": "label",
+      "accepted": true,
+      "reason": "nfc_text",
+      "core": false
+    },
+    {
+      "name": "not-nfc-yoruba-dot-below-apart",
+      "text": "O\u0323j\u1ecd\u0301",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-yoruba-dot-below-apart",
+      "text": "O\u0323j\u1ecd\u0301",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-yoruba-acute-composed-first",
+      "text": "\u00f3\u0323",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-yoruba-acute-composed-first",
+      "text": "\u00f3\u0323",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-cyrillic-ie-grave",
+      "text": "\u0435\u0300",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-cyrillic-ie-grave",
+      "text": "\u0435\u0300",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-greek-alpha-tonos",
+      "text": "\u03b1\u0301",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-greek-alpha-tonos",
+      "text": "\u03b1\u0301",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-vietnamese-two-marks",
+      "text": "a\u0323\u0302",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-vietnamese-two-marks",
+      "text": "a\u0323\u0302",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-marks-out-of-order",
+      "text": "q\u0307\u0323",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-marks-out-of-order",
+      "text": "q\u0307\u0323",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-mark-composes-across-another",
+      "text": "a\u0327\u0301",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-mark-composes-across-another",
+      "text": "a\u0327\u0301",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-angstrom-sign",
+      "text": "\u212b",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-angstrom-sign",
+      "text": "\u212b",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-devanagari-qa-composition-exclusion",
+      "text": "\u0958",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-devanagari-qa-composition-exclusion",
+      "text": "\u0958",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-kana-voiced-mark-apart",
+      "text": "\u304b\u3099",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-kana-voiced-mark-apart",
+      "text": "\u304b\u3099",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": false
+    },
+    {
+      "name": "not-nfc-hangul-jamo",
+      "text": "\u1100\u1161",
+      "max": 80,
+      "profile": "relying_party",
+      "accepted": false,
+      "reason": "not_nfc",
+      "core": true
+    },
+    {
+      "name": "label-not-nfc-hangul-jamo",
+      "text": "\u1100\u1161",
+      "max": 40,
+      "profile": "label",
+      "accepted": false,
+      "reason": "not_nfc",
       "core": false
     }
   ]

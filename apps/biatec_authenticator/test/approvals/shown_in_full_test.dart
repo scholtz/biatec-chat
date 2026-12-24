@@ -8,8 +8,10 @@ import 'package:biatec_authenticator/approvals/approval_controller.dart';
 import 'package:biatec_authenticator/approvals/approval_screen.dart';
 import 'package:biatec_authenticator/approvals/consent_request.dart';
 import 'package:biatec_authenticator/approvals/jcs.dart';
+import 'package:biatec_authenticator/approvals/models/link_request.dart';
 import 'package:biatec_authenticator/approvals/pending_screen.dart';
 import 'package:biatec_authenticator/approvals/receipt.dart';
+import 'package:biatec_authenticator/clients/service_identity.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -273,6 +275,106 @@ void main() {
     });
   });
 
+  group('what is signed or named from outside the details', () {
+    const proven = 'direct-transaction-approve-verified';
+    Map<String, Object?> withClient(Map<String, Object?> request, _Change change) {
+      final r = copyOf(request);
+      change((r['client'] as Map).cast<String, Object?>());
+      return r;
+    }
+
+    final badFingerprints = ['NOT-A-FINGERPRINT', '', 'b70156d0932b809', 'B70156D0932B8095', 'b701-56d0-932b-8095', 'b70156d0932b8095\n'];
+    final badDomains = <Object?>['b\u0430nk.example', 'bank.example\nTo: X', 'Bank.example', 'bank.example/', '-bank.example', 'bank..example', '', 'a' * 254, 7, null];
+
+    test('a fingerprint or a proven domain that is not of the form of the schema can only be denied', () {
+      for (final name in [_transfer, _limits, proven]) {
+        for (final bad in badFingerprints) {
+          _onlyDeniable(withClient(vectorRequest(name), (c) => c['fingerprint'] = bad), 'fingerprint ${jsonEncode(bad)}');
+        }
+      }
+      for (final bad in badDomains) {
+        _onlyDeniable(withClient(vectorRequest(proven), (c) => c['domain'] = bad), 'domain ${jsonEncode(bad)}');
+      }
+    });
+
+    test('of a relying party too, with the hash in the receipt', () {
+      for (final change in <_Change>[
+        for (final bad in badFingerprints) (c) => c['fingerprint'] = bad,
+        for (final bad in badDomains) (c) => c..['domain_proven'] = true..['domain'] = bad,
+      ]) {
+        final request = withClient(rpRequest('payment-approve'), change);
+        _onlyDeniable(request, '${request['client']}', relyingParties: true);
+        final r = ConsentRequest.received(request, relyingParties: true);
+        expect(signedObject(r, code: '', decision: Decision.deny)['details_hash'], request['bound_hash']);
+        expect(() => ConsentRequest.received(copyOf(request)..['bound_hash'] = 'A', relyingParties: true), throwsFormatException);
+      }
+    });
+
+    test('a domain that is not one is never named, in the banner, the list or the heading', () {
+      for (final bad in badDomains.whereType<String>()) {
+        expect(provenDomainOf(true, bad), isNull, reason: bad);
+      }
+      expect(provenDomainOf(true, 'xn--bnk-7cd.example'), 'xn--bnk-7cd.example');
+    });
+
+    test('a time no clock can hold: it can be denied, and nothing throws', () {
+      for (final expiry in [8640000000001, 9007199254740991]) {
+        final request = copyOf(vectorRequest(_transfer))..['expiry'] = expiry;
+        _onlyDeniable(request, '$expiry');
+        expect(ConsentRequest.received(request).isExpired(DateTime.utc(2030)), isFalse);
+        _onlyDeniable(copyOf(rpRequest('payment-approve'))..['expiry'] = expiry, '$expiry', relyingParties: true);
+      }
+      _onlyDeniable(copyOf(vectorRequest(_transfer))..['expiry'] = -9007199254740991, 'negative');
+      expect(ConsentRequest.fromJson(copyOf(vectorRequest(_transfer))..['expiry'] = 8640000000000).expiresAt.year, 275760);
+    });
+
+    test('a link with such a time is refused', () {
+      Map<String, Object?> link(Object? expires) => {
+            'link_id': 'lnk_6f24862262c182126431e3a6',
+            'client': {'fingerprint': 'b70156d0932b8095', 'domain_proven': false},
+            'nonce': 'link-nonce-d3a69547bc93fba9dff105d9',
+            'expires_at': expires,
+          };
+      for (final bad in [9007199254740991, 8640000000001, -1, '1']) {
+        expect(() => LinkRequest.fromJson(link(bad)), throwsFormatException);
+      }
+      expect(LinkRequest.fromJson(link(8640000000000)).expiresAtTime.year, 275760);
+    });
+
+    for (final (what, request) in [
+      ('expiry', copyOf(vectorRequest(_transfer))..['expiry'] = 9007199254740991),
+      ('fingerprint', withClient(vectorRequest(_transfer), (c) => c['fingerprint'] = 'NOT-A-FINGERPRINT')),
+      ('domain', withClient(vectorRequest(proven), (c) => c['domain'] = 'bank.example\nMARKER')),
+    ]) {
+      testWidgets('$what: the list and the screen are drawn, and Deny works', (tester) async {
+        tester.view.physicalSize = const Size(400, 2000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final h = Harness(request);
+        await tester.pumpWidget(_app(const Locale('en'),
+            PendingScreen(services: h.services, pollEvery: const Duration(hours: 1))));
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        expect(find.text('This request cannot be shown'), findsOneWidget);
+        expect(find.textContaining('MARKER'), findsNothing);
+        await tester.pumpWidget(_app(const Locale('en'),
+            ApprovalScreen(services: h.services, authReqId: h.oidc.request['auth_req_id'] as String)));
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+        }
+        expect(find.textContaining('MARKER'), findsNothing);
+        expect(tester.widget<FilledButton>(find.byKey(const Key('approve'))).onPressed, isNull);
+        await tester.tap(find.byKey(const Key('deny')));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump();
+        }
+        expect(h.oidc.status, 'denied');
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  });
+
   group('the binding message (BCHAT-071)', () {
     const proven = 'direct-transaction-approve-verified';
     Map<String, Object?> withMessage(String message) =>
@@ -302,6 +404,7 @@ void main() {
         'Invoice 2026-0042',
         'Faktúra č. 7, ďakujeme: „Žltý kôň“',
         '日本語の支払先',
+        'Ọjọ́ ìsanwó, Ẹ̀bùn',
         '😀' * 140,
       ]) {
         final r = ConsentRequest.fromJson(withMessage(good));

@@ -3,11 +3,13 @@ import 'dart:ui' show Locale;
 
 import 'package:crypto/crypto.dart';
 
+import '../clients/client_rules.dart';
 import '../l10n/formats.dart';
 import '../text/text_rules.dart';
 import 'approval_texts.dart';
 import 'jcs.dart';
 import 'models/transfer_models.dart';
+import 'unix_time.dart';
 
 export 'models/transfer_models.dart' hide decimalText, shownText;
 
@@ -63,8 +65,7 @@ class ConsentRequest {
   /// `AppConfig.relyingPartiesEnabled`: the payment, login and action types are shown. Off, a request of one of them is an [UnsupportedDetail]: it cannot be shown or approved.
   final bool relyingParties;
 
-  DateTime get expiresAt =>
-      DateTime.fromMillisecondsSinceEpoch(expiry * 1000, isUtc: true);
+  DateTime get expiresAt => unixTime(expiry);
 
   /// Whether the card can show this request in full: a protocol 1.1 request
   /// (transfers, applications, value) or a relying-party request of protocol 1.2 whose
@@ -135,10 +136,12 @@ class ConsentRequest {
       return UnshownDetail(e.message);
     }
     switch (d) {
-      case RelyingPartyDetail():
-        return _fitsRelyingParty(d.origin)
-            ? d
-            : const UnsupportedDetail('inconsistent request');
+      case RelyingPartyDetail(:final detailsHash):
+        if (!_fitsRelyingParty(d.origin)) {
+          return const UnsupportedDetail('inconsistent request');
+        }
+        final why = _aroundNotShown();
+        return why == null ? d : UnshownDetail(why, detailsHash: detailsHash);
       case UnsupportedDetail():
         // A type this app shows, with a member it does not know. It can be denied when the receipt could be a valid one: the hash is the hash of what came.
         if (relyingParties &&
@@ -151,7 +154,7 @@ class ConsentRequest {
       case UnshownDetail():
         return d;
       case TransactionDetail() || LimitsChangeDetail():
-        final why = _whyNotShown(json, d);
+        final why = _aroundNotShown() ?? _whyNotShown(json, d);
         return why == null ? d : UnshownDetail(why);
     }
   }
@@ -163,6 +166,19 @@ class ConsentRequest {
       !client.legacy &&
       client.linked &&
       (inside ?? '') == origin;
+
+  /// What is signed (or named on the card) from outside the details and is not of the form the card shows; null when all of it is. Spec 3.7 lists every signed member.
+  String? _aroundNotShown() {
+    // A 1.0 request is never approvable, and its client is signed as it came.
+    if (!client.legacy) {
+      if (!isClientFingerprint(client.fingerprint)) return 'client.fingerprint';
+      if (client.domainProven && !isClientDomain(client.domain)) {
+        return 'client.domain';
+      }
+    }
+    if (expiry < 0 || expiry > maxUnixSeconds) return 'expiry';
+    return null;
+  }
 
   /// What of a wallet request the card would not show, or show wrongly; null when it shows all of it.
   String? _whyNotShown(Map<String, Object?> details, AuthorizationDetail d) {
@@ -234,8 +250,7 @@ class ConsentRequest {
       throw FormatException('consent request: ${e.message}');
     }
     // The hash the app computed itself from the object it renders (spec 3.6), never one copied from the request: a request that states another is refused.
-    if (request.detail case RelyingPartyDetail(:final detailsHash)
-        when detailsHash != request.boundHash) {
+    if (request.detailsHash case final hash? when hash != request.boundHash) {
       throw const FormatException(
           'consent request: bound_hash differs from the detail hash');
     }
@@ -298,20 +313,15 @@ class ConsentClient {
       final proven = json['domain_proven'];
       final linked = json['linked'];
       final fingerprint = json['fingerprint'];
-      if (proven is! bool ||
-          linked is! bool ||
-          fingerprint is! String ||
-          fingerprint.isEmpty) {
+      // Of the right types here; their form is checked with the details ([ConsentRequest.detail]), so a request with a wrong one can still be denied.
+      if (proven is! bool || linked is! bool || fingerprint is! String) {
         throw const FormatException('consent request: client');
       }
-      final domain = opt('domain');
-      if (proven && (domain == null || domain.isEmpty)) {
-        throw const FormatException('consent request: client.domain');
-      }
+      final domain = json['domain'];
       return ConsentClient(
         domainProven: proven,
         // No domain claim is taken from a client that did not prove it.
-        domain: proven ? domain : null,
+        domain: proven && domain is String ? domain : null,
         fingerprint: fingerprint,
         linked: linked,
       );

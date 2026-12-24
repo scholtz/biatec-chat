@@ -5,23 +5,20 @@ import '../l10n/formats.dart';
 import '../security/settings_client.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
+import 'client_rules.dart';
 import 'label_rules.dart';
 import 'trust_strings.dart';
 
 /// `xxxx-xxxx-xxxx-xxxx` for the 16 lowercase hex characters of a fingerprint (specification section 6). Anything else is not a fingerprint and is never drawn: the empty string.
 String formatFingerprint(String? fingerprint) {
   final f = fingerprint ?? '';
-  if (!RegExp(r'^[0-9a-f]{16}$').hasMatch(f)) return '';
+  if (!isClientFingerprint(f)) return '';
   return [for (var i = 0; i < 16; i += 4) f.substring(i, i + 4)].join('-');
 }
 
-bool _ascii(String s) => s.codeUnits.every((u) => u > 0x20 && u < 0x7F);
-
-/// The domain to draw as a proven one: only a proven, non-empty, plain ASCII (A-label) host. Everything that names a client (the card, the list, the prompt of the operating system) uses this rule, so they agree.
+/// The domain to draw as a proven one: only a proven, well-formed ASCII (A-label) host. Everything that names a client (the card, the list, the prompt of the operating system) uses this rule, so they agree.
 String? provenDomainOf(bool domainProven, String? domain) =>
-    domainProven && domain != null && domain.isNotEmpty && _ascii(domain)
-        ? domain
-        : null;
+    domainProven && isClientDomain(domain) ? domain : null;
 
 /// How a service is shown, everywhere (the approval card, the list of linked services, its detail): ONE widget, so nothing draws a service another way.
 ///
