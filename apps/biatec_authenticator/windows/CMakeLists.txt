@@ -49,6 +49,10 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
+# C++/WinRT (runner/hello.cpp, and plugins) uses <experimental/coroutine> in C++17, which MSVC 14.51+ rejects without this. Before the targets: it applies only to
+# the folders added after it.
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
@@ -58,9 +62,6 @@ add_subdirectory("test" EXCLUDE_FROM_ALL)
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
-# local_auth_windows uses /await (<experimental/coroutine>), which MSVC 14.51+ rejects without this.
-add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
-
 include(flutter/generated_plugins.cmake)
 
 
