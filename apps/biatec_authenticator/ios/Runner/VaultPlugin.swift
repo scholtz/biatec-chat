@@ -38,6 +38,8 @@ public class VaultPlugin: NSObject, FlutterPlugin {
             sharedContext?.invalidate()
             sharedContext = nil
             return nil
+        case "secretLost":
+            return VaultPlugin.secretLost()
         case "deleteKeys":
             for purpose in ["metadata", "secret"] {
                 SecItemDelete(keyQuery(purpose) as CFDictionary)
@@ -74,6 +76,19 @@ public class VaultPlugin: NSObject, FlutterPlugin {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "io.biatec.authenticator.vault.marker", kSecAttrAccount as String: purpose]
     }
 
+    /// Whether the secret key was made here and is gone, or no longer there for the faces and fingers enrolled now. Asks the user for nothing.
+    static func secretLost() -> Bool {
+        let vault = VaultPlugin()
+        guard vault.markerExists("secret") else { return false }
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var q = vault.keyQuery("secret")
+        q[kSecReturnRef as String] = true
+        q[kSecUseAuthenticationContext as String] = context
+        var item: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &item) == errSecItemNotFound
+    }
+
     private func markerExists(_ purpose: String) -> Bool {
         SecItemCopyMatching(markerQuery(purpose) as CFDictionary, nil) == errSecSuccess
     }
@@ -87,16 +102,23 @@ public class VaultPlugin: NSObject, FlutterPlugin {
 
     /// One authenticated context is reused for 30 seconds, so the codes of every account open after a single Face ID or Touch ID check instead of one per account.
     private var sharedContext: LAContext?
-    private var sharedContextMade = Date.distantPast
+    private var sharedContextMade: UInt64 = 0
+
+    /// Seconds since the phone started, time asleep included. The user cannot set it back, unlike the clock.
+    private static func steadySeconds() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1_000_000_000 }
 
     private func currentContext(_ title: String, _ cancel: String) -> LAContext {
-        if let context = sharedContext, Date().timeIntervalSince(sharedContextMade) < 30 { return context }
+        if let context = sharedContext, VaultPlugin.steadySeconds() - sharedContextMade < 30 {
+            BiometricChannel.opened(context)
+            return context
+        }
         let context = LAContext()
         context.localizedReason = title
         context.localizedCancelTitle = cancel
         context.touchIDAuthenticationAllowableReuseDuration = 30
         sharedContext = context
-        sharedContextMade = Date()
+        sharedContextMade = VaultPlugin.steadySeconds()
+        BiometricChannel.opened(context)
         return context
     }
 

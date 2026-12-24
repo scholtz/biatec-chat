@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:material_ui/material_ui.dart';
 
 import 'approvals/approval_services.dart';
@@ -28,6 +29,7 @@ import 'security/secure_storage.dart';
 import 'security/settings_controller.dart';
 import 'settings/theme_controller.dart';
 import 'shell/app_gate.dart';
+import 'shell/lock_cover.dart';
 import 'shell/shell_controller.dart';
 import 'theme.dart';
 import 'update/update_guard.dart';
@@ -249,9 +251,24 @@ class _AuthenticatorAppState extends State<AuthenticatorApp>
   late final GlobalKey<NavigatorState> _navigatorKey =
       widget.navigatorKey ?? GlobalKey<NavigatorState>();
 
+  final _cover = GlobalKey<LockCoverState>();
+
+  /// Back on a locked app belongs to the lock screens, not to what lies under them.
+  @override
+  Future<bool> didPopRoute() async {
+    final cover = _cover.currentState;
+    if (cover == null || !cover.isShut) return false;
+    final navigator = cover.navigator;
+    if (navigator != null && await navigator.maybePop()) return true;
+    await SystemNavigator.pop();
+    return true;
+  }
+
   /// The PIN dialog of a Windows computer without Windows Hello, shown over whatever the app shows (the lock screen, an approval, the enrollment).
   Future<String?> _askPin({required bool create, required String reason}) async {
-    final navigator = _navigatorKey.currentState;
+    // Above the lock screen while the app is locked: the PIN is what opens it.
+    final navigator =
+        _cover.currentState?.navigator ?? _navigatorKey.currentState;
     if (navigator == null) return null;
     return showPinDialog(navigator, create: create, reason: reason);
   }
@@ -307,7 +324,14 @@ class _AuthenticatorAppState extends State<AuthenticatorApp>
         builder: (context, child) => ThemeScope(
             controller: _theme,
             child: LockScope(
-                lock: _lock, child: largeTypeBuilder(context, child))),
+                lock: _lock,
+                child: largeTypeBuilder(
+                    context,
+                    LockCover(
+                        key: _cover,
+                        lock: _lock,
+                        appNavigator: _navigatorKey,
+                        child: child ?? const SizedBox.shrink())))),
         // The one screen is the gate. The route the platform opened the app with may be a deep link (`biatec-authenticator://link?...`): that is not a screen, so it goes to the link intake and the
         // initial route falls back to the gate (a name this returns no route for is dropped from the initial routes).
         onGenerateRoute: (settings) {

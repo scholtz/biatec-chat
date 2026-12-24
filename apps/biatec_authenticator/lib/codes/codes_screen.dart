@@ -20,7 +20,7 @@ import 'widgets/code_tile.dart';
 
 /// The Codes tab: the two-factor accounts with their current codes.
 ///
-/// The secrets are held in memory only while this screen exists, and it exists only while the app is unlocked (see `AppLockGate`); the countdowns run on one ticker that stops when the tab is hidden, the app is in the background or the screen is gone.
+/// The secrets are held in memory only while this screen exists, and only while the app is unlocked: locking wipes them, also while this screen waits under the lock (see `LockCover`); the countdowns run on one ticker that stops when the tab is hidden, the app is in the background or the screen is gone.
 class CodesScreen extends StatefulWidget {
   const CodesScreen({
     super.key,
@@ -84,6 +84,8 @@ class _CodesScreenState extends State<CodesScreen> {
       _controller.entries.isNotEmpty;
 
   void _sync() {
+    // Codes that were uncovered by a tap are covered again after a lock.
+    if (!widget.services.lock.isUnlocked) _revealed.clear();
     if (_shouldTick) {
       _ticker.start();
     } else {

@@ -63,11 +63,10 @@ class IntegrityGuard {
   Future<IntegrityResult> current({bool force = false}) {
     final at = _at;
     final last = _last;
-    if (!force &&
-        last != null &&
-        at != null &&
-        _clock().difference(at) < validFor) {
-      return Future.value(last);
+    if (!force && last != null && at != null) {
+      final age = _clock().difference(at);
+      // A clock that was set back must not keep an old answer.
+      if (!age.isNegative && age < validFor) return Future.value(last);
     }
     // One check at a time: callers that arrive meanwhile share it, unless they asked for a new one after it started.
     final running = _running;

@@ -3,6 +3,9 @@ enum BiometricStatus {
   /// A strong biometric (Android Class 3, Face ID or Touch ID) is enrolled and usable.
   available,
 
+  /// A strong biometric is enrolled, but a fingerprint or face was added or removed since the app was last opened with one. Whoever is asked now may not be the owner.
+  changed,
+
   /// The phone has the hardware but no fingerprint or face is enrolled.
   noneEnrolled,
 
@@ -39,6 +42,12 @@ abstract class BiometricAuthenticator {
 
   /// Asks for the fingerprint or face. Never throws: anything unexpected is [BiometricOutcome.failed].
   Future<BiometricOutcome> authenticate(String reason);
+
+  /// Closes the prompt the app has open, if any (the approval key's and the vault's too): the app locked under it. Never throws.
+  Future<void> cancel();
+
+  /// The biometrics enrolled now are the ones that count from here on: [BiometricStatus.changed] ends. Throws when the platform could not note it.
+  Future<void> acceptChange();
 
   /// Fires when the screen locks. Native code reports it (a screen-off broadcast on Android, protected data becoming unavailable on iOS).
   Stream<void> get screenLocked;

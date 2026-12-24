@@ -29,7 +29,11 @@ class DataItem {
 const storedOnPhone = [
   DataItem('accounts', keys: ['biatec.vault.version']),
   DataItem('deviceKey'),
-  DataItem('enrollment', keys: ['biatec.enrollment', 'biatec.enrollment.alias']),
+  DataItem('enrollment', keys: [
+    'biatec.enrollment',
+    'biatec.enrollment.alias',
+    'biatec.enrollment.released',
+  ]),
   DataItem('history', keys: ['biatec.approvals.history']),
   DataItem('settings', keys: [
     'biatec.theme',

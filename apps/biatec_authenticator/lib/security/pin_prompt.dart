@@ -36,6 +36,10 @@ const pinEnterTimeout = Duration(seconds: 90);
 
 bool _open = false;
 
+/// Closes the open dialog for the existing PIN, if there is one: the app locked under it.
+void closePinDialog() => _close?.call();
+VoidCallback? _close;
+
 /// Shows the PIN dialog over everything [navigator] shows. One at a time: a second request while one is open is answered null.
 Future<String?> showPinDialog(NavigatorState navigator, {required bool create, required String reason}) async {
   final overlay = navigator.overlay;
@@ -48,14 +52,16 @@ Future<String?> showPinDialog(NavigatorState navigator, {required bool create, r
   );
   Timer? timeout;
   if (!create) {
-    timeout = Timer(pinEnterTimeout, () {
+    _close = () {
       if (route.isActive) navigator.removeRoute(route);
-    });
+    };
+    timeout = Timer(pinEnterTimeout, closePinDialog);
   }
   try {
     return await navigator.push(route);
   } finally {
     timeout?.cancel();
+    _close = null;
     _open = false;
   }
 }

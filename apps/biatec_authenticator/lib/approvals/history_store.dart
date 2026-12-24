@@ -123,6 +123,8 @@ class SecureHistoryStore implements HistoryStore {
   /// Not in the queue: a read never waits for a write that hangs, also not for the rewrite it starts itself.
   @override
   Future<List<HistoryEntry>> read() async {
+    // Set aside until the phone is enrolled again by the same person (`DeviceRelease`).
+    if (await _storage.read(key: releasedStorageKey) != null) return const [];
     final (list, holdsCode) = _parse(await _storage.read(key: _key));
     if (holdsCode && !_rewriting) {
       _rewriting = true;

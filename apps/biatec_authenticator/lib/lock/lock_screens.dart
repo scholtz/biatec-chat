@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../security/settings_frame.dart' show confirmSheet;
 import '../theme.dart';
 import '../update/update_guard.dart';
 import '../ui/ui.dart';
@@ -143,17 +144,63 @@ class NoBiometricScreen extends StatelessWidget {
   }
 }
 
-/// The phone's fingerprints or faces changed, so the hardware keys stopped working. Says what happened and what to do; there is no way in from here.
-class BiometricsChangedScreen extends StatelessWidget {
-  const BiometricsChangedScreen({super.key, this.restoreBuilder});
+/// The phone's fingerprints or faces changed, so the hardware keys stopped working. Says what happened and what to do. Neither way on opens anything the old biometrics protected.
+class BiometricsChangedScreen extends StatefulWidget {
+  const BiometricsChangedScreen(
+      {super.key, this.restoreBuilder, this.onContinue});
 
   /// Opens the restore-from-backup screen; null hides the action.
   final WidgetBuilder? restoreBuilder;
+
+  /// Goes on without a backup: the accounts that cannot be opened are given up. False when the biometric was refused; null hides the action.
+  final Future<bool> Function()? onContinue;
+
+  @override
+  State<BiometricsChangedScreen> createState() =>
+      _BiometricsChangedScreenState();
+}
+
+class _BiometricsChangedScreenState extends State<BiometricsChangedScreen> {
+  bool _busy = false;
+  bool _failed = false;
+
+  Future<void> _continue() async {
+    final t = LockTexts.of(Localizations.maybeLocaleOf(context));
+    final yes = await confirmSheet(
+      context,
+      title: t.text('continueTitle'),
+      message: t.text('continueText'),
+      warning: t.text('continueWarning'),
+      confirmLabel: t.text('continueConfirm'),
+      cancelLabel: t.text('back'),
+      confirmKey: const Key('confirm-continue'),
+      biometric: true,
+      icon: Icons.warning_amber_rounded,
+    );
+    if (!yes || !mounted) return;
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    var failed = false;
+    try {
+      failed = !await widget.onContinue!();
+    } on Object {
+      failed = true;
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _failed = failed;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = LockTexts.of(Localizations.maybeLocaleOf(context));
+    final restoreBuilder = widget.restoreBuilder;
     return Scaffold(
       key: const Key('biometrics-changed'),
       body: SafeArea(
@@ -183,10 +230,32 @@ class BiometricsChangedScreen extends StatelessWidget {
                 const SizedBox(height: AppSpacing.l),
                 FilledButton.icon(
                   key: const Key('restore-from-backup'),
-                  onPressed: () => Navigator.of(context)
-                      .push(MaterialPageRoute<void>(builder: restoreBuilder!)),
+                  onPressed: _busy
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: restoreBuilder)),
                   icon: const Icon(Icons.download),
                   label: Text(t.text('restoreFromBackup')),
+                ),
+              ],
+              if (_failed) ...[
+                const SizedBox(height: AppSpacing.m),
+                Semantics(
+                  liveRegion: true,
+                  child: StatusBanner(
+                    key: const Key('continue-problem'),
+                    severity: StatusSeverity.warning,
+                    title: t.text('notUnlocked'),
+                    message: t.text('continueFailed'),
+                  ),
+                ),
+              ],
+              if (widget.onContinue != null) ...[
+                const SizedBox(height: AppSpacing.s),
+                TextButton(
+                  key: const Key('continue-without-backup'),
+                  onPressed: _busy ? null : _continue,
+                  child: Text(t.text('continueConfirm')),
                 ),
               ],
             ],

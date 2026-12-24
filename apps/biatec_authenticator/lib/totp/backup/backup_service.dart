@@ -4,6 +4,7 @@ import '../../lock/lock_controller.dart';
 import '../core/otp_account.dart';
 import '../totp_texts.dart';
 import '../vault/totp_vault.dart';
+import '../vault/vault_key_store.dart';
 import 'backup_files.dart';
 import 'backup_format.dart';
 import 'passphrase.dart';
@@ -71,6 +72,10 @@ class BackupService {
         throw BackupRefused(TotpTexts.of().text('shareClosed'));
       }
       return accounts.length;
+    } on VaultBiometricsChanged {
+      // Noticed here first: the app closes as it does when the Codes tab or the unlock notices it.
+      lock.markBiometricsChanged();
+      rethrow;
     } finally {
       for (final a in accounts) {
         a.wipe();
@@ -128,8 +133,19 @@ class BackupService {
       await vault.add(a);
       n++;
     }
+    // Before the preview goes, so a failure can be tried again.
+    await lock.acceptBiometrics();
     preview.wipe();
-    lock.markBiometricsRestored();
     return n;
+  }
+
+  /// After the biometrics changed, without a backup file (or with nothing to restore): asks for a fresh biometric, gives up the accounts that cannot be opened any more, and lets the app open again. Accounts whose key still works are kept. False when the biometric was refused; nothing was changed then.
+  Future<bool> continueWithoutBackup() async {
+    if (!await lock.verifyForRestore(TotpTexts.of().text('continueReason'))) {
+      return false;
+    }
+    if (await vault.secretsLost()) await vault.resetAll();
+    await lock.acceptBiometrics();
+    return true;
   }
 }

@@ -559,4 +559,17 @@ class _Hanging implements VaultKeyStore {
 
   @override
   Future<void> deleteKeys() => inner.deleteKeys();
+
+  @override
+  Future<bool> secretLost() => inner.secretLost();
+
+  @override
+  Future<bool> hasWeakKey() => inner.hasWeakKey();
+
+  @override
+  Future<Uint8List> reseal(Uint8List sealed, Uint8List aad) =>
+      inner.reseal(sealed, aad);
+
+  @override
+  Future<void> dropWeakKey() => inner.dropWeakKey();
 }

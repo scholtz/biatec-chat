@@ -6,6 +6,7 @@ import '../approvals/approval_services.dart';
 import '../codes/backup_screen.dart';
 import '../codes/codes_services.dart';
 import '../config.dart';
+import '../enrollment/device_release.dart';
 import '../enrollment/enrollment_controller.dart';
 import '../enrollment/enrollment_screen.dart';
 import '../enrollment/enrollment_state.dart';
@@ -13,11 +14,13 @@ import '../enrollment/observable_enrollment_store.dart';
 import '../lock/lock_controller.dart';
 import '../channel/stay_connected.dart';
 import '../push/device_event_controller.dart';
+import '../security/settings_frame.dart' show confirmSheet;
 import '../security/settings_controller.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
 import 'app_lock_gate.dart';
 import 'app_shell.dart';
+import 'lock_cover.dart';
 import 'shell_controller.dart';
 import '../l10n/common_texts.dart';
 
@@ -66,6 +69,43 @@ class _AppGateState extends State<AppGate> {
   late final EnrollmentController _enrollment;
   late AppLifecycleListener _lifecycle;
   VoidCallback? _removeLockHook;
+
+  /// What this device gives up when the phone's biometrics changed (see [DeviceRelease]).
+  late final DeviceRelease _release = DeviceRelease(
+      keys: widget.approvals.keys, enrollment: widget.approvals.enrollment);
+
+  /// The enrollment was given up: approvals and the history need a new one.
+  bool _released = false;
+
+  /// This phone was seen without an enrollment: one that appears now was just made.
+  bool _wasWithout = false;
+
+  /// Whether the lock was open at its last change.
+  bool _wasOpen = false;
+
+  void _onLock() {
+    final open = widget.lock.isUnlocked;
+    if (open && !_wasOpen) {
+      _checkRelease();
+      // The recovery code was cleared with the lock: a screen that was showing it needs it again.
+      if (_enrollment.state.phase == EnrollmentPhase.activeRecoveryPending) {
+        _refresh();
+      }
+    }
+    _wasOpen = open;
+  }
+
+  Future<void> _checkRelease() async {
+    final record = _enrollment.state.record;
+    if (record == null) return;
+    bool released;
+    try {
+      released = await _release.pending(record);
+    } on Object {
+      return; // The next unlock asks again. The history stays hidden meanwhile.
+    }
+    if (mounted && released != _released) setState(() => _released = released);
+  }
   Timer? _timeout;
   _Startup _startup = _Startup.loading;
 
@@ -94,6 +134,8 @@ class _AppGateState extends State<AppGate> {
     _removeLockHook =
         widget.lock.addLockListener(_enrollment.forgetRecoveryCode);
     // Coming back to the app is when a delay that ran out becomes visible, or a cancelled enrollment is noticed.
+    widget.lock.addListener(_onLock);
+    widget.lock.beforeAccepting = _release.release;
     _lifecycle = AppLifecycleListener(
       // Hidden comes first on desktop and Android; paused on iOS. Either marks the start of a break.
       onHide: widget.shell.appPaused,
@@ -137,6 +179,14 @@ class _AppGateState extends State<AppGate> {
   /// A launch that ends in enrollment must not keep a tapped notification for later, and one that will show the shell must. Also asks for push registration once per activation, and closes the recovery code screen when the code was saved.
   void _onPhase() {
     final active = _usable;
+    final enrolled = _enrollment.state.record != null;
+    if (enrolled && _wasWithout) {
+      widget.lock.acceptForNewEnrollment(_release.forgetHistory);
+    }
+    // Only a store that answered "nothing" counts, not a start that has not read it yet.
+    _wasWithout = !enrolled &&
+        _startup == _Startup.ready &&
+        !_enrollment.readFailed;
     if (_enrollment.state.phase == EnrollmentPhase.active) _closeRecoveryCode();
     // The shell (and the screen inside it) is gone when the device is no longer usable.
     if (!active) _recoveryRoute = null;
@@ -187,6 +237,7 @@ class _AppGateState extends State<AppGate> {
     final clears = _store.clearCount;
     if (clears == _clearsSeen) return;
     _clearsSeen = clears;
+    _released = false;
     // Any enrollment the controller holds goes, also one still waiting for its activation.
     if (_enrollment.state.record == null) return;
     _enrollment.signOut();
@@ -198,6 +249,8 @@ class _AppGateState extends State<AppGate> {
   void dispose() {
     _timeout?.cancel();
     _removeLockHook?.call();
+    widget.lock.removeListener(_onLock);
+    widget.lock.beforeAccepting = null;
     _lifecycle.dispose();
     _store.removeListener(_onStoreChanged);
     _enrollment.removeListener(_onPhase);
@@ -253,11 +306,14 @@ class _AppGateState extends State<AppGate> {
       listenable: _enrollment,
       builder: (context, _) {
         if (_usable) {
-          // While locked the shell is not built at all: no screen of the secure area exists to read.
+          // Until the first unlock the shell is not built at all: no screen of the secure area exists to read. After that the lock lies over it.
           return AppLockGate(
             lock: widget.lock,
-            restoreBuilder: (_) => ImportBackupScreen(
-                service: widget.codes.backup, afterBiometricsChanged: true),
+            changed: ChangedBiometricsActions(
+              restoreBuilder: (_) => ImportBackupScreen(
+                  service: widget.codes.backup, afterBiometricsChanged: true),
+              onContinue: widget.codes.backup.continueWithoutBackup,
+            ),
             child: AppShell(
               config: widget.config,
               approvals: widget.approvals,
@@ -266,7 +322,9 @@ class _AppGateState extends State<AppGate> {
               controller: widget.shell,
               push: widget.push,
               stayConnected: widget.stayConnected,
-              banner: _enrollment.state.phase ==
+              banner: _released
+                  ? _releasedNotice()
+                  : _enrollment.state.phase ==
                       EnrollmentPhase.activeRecoveryPending
                   ? _recoveryNotice()
                   : null,
@@ -307,6 +365,38 @@ class _AppGateState extends State<AppGate> {
       widget.shell.navigators[AppTab.approvals]?.currentState
           ?.removeRoute(route);
     }
+  }
+
+  /// Shown above every tab while this phone has no device keys because its biometrics changed.
+  Widget _releasedNotice() {
+    final t = CommonTexts.of(Localizations.maybeLocaleOf(context));
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.s),
+      child: StatusBanner(
+        key: const Key('enroll-again'),
+        severity: StatusSeverity.warning,
+        title: t.text('releasedTitle'),
+        message: t.text('releasedMessage'),
+        actionLabel: t.text('releasedAction'),
+        onAction: _enrollAgain,
+      ),
+    );
+  }
+
+  Future<void> _enrollAgain() async {
+    final t = CommonTexts.of(Localizations.maybeLocaleOf(context));
+    final yes = await confirmSheet(
+      context,
+      title: t.text('releasedTitle'),
+      message: t.text('enrollAgainText'),
+      confirmLabel: t.text('releasedAction'),
+      cancelLabel: t.text('notNow'),
+      confirmKey: const Key('confirm-enroll-again'),
+      icon: Icons.phone_android,
+    );
+    if (!yes || !mounted) return;
+    // The keys are gone already. Clearing the enrollment leads to the enrollment screen.
+    await _store.clear();
   }
 
   /// Shown above every tab while the recovery code has not been saved. It opens the enrollment screen, which shows the code once.

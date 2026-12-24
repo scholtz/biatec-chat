@@ -207,6 +207,27 @@ class TotpVault {
         await keys.endSession();
       });
 
+  /// Whether the secrets cannot be opened any more because the phone's biometrics changed. Needs no biometric.
+  Future<bool> secretsLost() => _serial(keys.secretLost);
+
+  /// Moves the secrets of a phone with Android 9 or 10 from the key the first releases made there, which the phone's PIN opens too, to a proper one, and deletes the old key.
+  ///
+  /// Every secret is opened and sealed again, then the file is written once, and only then does the old key go. Cut off before the write, the old file and its key are still there; cut off after it, the next run finds nothing left to seal and deletes the key. An account whose biometric is refused stops it: nothing was changed, and the next unlock tries again. Nothing to do costs one question to the keystore.
+  Future<void> upgradeKeys() => _serial(() async {
+        if (!await keys.hasWeakKey()) return;
+        final state = await _load();
+        final next = <_Entry>[];
+        var changed = false;
+        for (final e in state.entries) {
+          final record =
+              await _prompted(keys.reseal(e.record, _recordAad(e.info.id)));
+          changed = changed || _digest(record) != _digest(e.record);
+          next.add(_Entry(e.info, record));
+        }
+        if (changed) await _save(state, next);
+        await keys.dropWeakKey();
+      });
+
   /// The accounts in their order, without secrets. Needs no biometric.
   Future<List<VaultAccountInfo>> list() =>
       _serial(() async => [for (final e in (await _load()).entries) e.info]);

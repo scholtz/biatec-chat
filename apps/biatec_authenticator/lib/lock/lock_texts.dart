@@ -30,12 +30,18 @@ class LockTexts extends Texts {
     'checkAgain': 'Check again',
     'changedTitle': 'Your fingerprints or face changed',
     'changedText':
-        'A fingerprint or face was added or removed on this phone. For your safety the keys that protect your codes and your approvals stopped working, and the data they protect cannot be opened.',
+        'A fingerprint or face was added or removed on this phone. For your safety the keys that protect your codes and your approvals stopped working, and the codes that were stored with them cannot be opened.',
     'whatToDo': 'What to do:',
     'changedStep1': '1. Restore your two-factor accounts from your backup file, or add them again at each service.',
     'changedStep2':
-        '2. Enroll this device again to approve actions. If you have another active device, activate this one from it and you do not have to wait.',
+        '2. Enroll this device again to approve actions and to see your history; the app offers it once it is open. If you have another active device, activate this one from it and you do not have to wait.',
     'restoreFromBackup': 'Restore from a backup file',
+    'continueTitle': 'Continue without a backup?',
+    'continueText': 'The app opens again with the fingerprints and faces that are on this phone now. Approvals and your history need this phone to be enrolled again; the app shows how.',
+    'continueWarning': 'Two-factor accounts that were on this phone and are not in a backup file are lost. You add them again at each service.',
+    'continueConfirm': 'Continue without a backup',
+    'continueFailed': 'Your fingerprint or face was not confirmed, or the phone did not save the change. Try again.',
+    'back': 'Back',
     'compromisedTitle': 'This phone cannot be trusted',
     'compromisedText':
         'This phone, or this copy of the app, did not pass a safety check, so the app will not open your codes or approvals here. If you did not change anything, install the app again from the official store, or use another phone.',
@@ -83,12 +89,18 @@ class LockTexts extends Texts {
     'checkAgain': 'Skontrolovať znova',
     'changedTitle': 'Vaše odtlačky prstov alebo tvár sa zmenili',
     'changedText':
-        'V tomto telefóne pribudol alebo ubudol odtlačok prsta alebo tvár. Pre vašu bezpečnosť prestali fungovať kľúče, ktoré chránia vaše kódy a schválenia, a údaje, ktoré chránia, sa nedajú otvoriť.',
+        'V tomto telefóne pribudol alebo ubudol odtlačok prsta alebo tvár. Pre vašu bezpečnosť prestali fungovať kľúče, ktoré chránia vaše kódy a schválenia, a kódy, ktoré s nimi boli uložené, sa nedajú otvoriť.',
     'whatToDo': 'Čo robiť:',
     'changedStep1': '1. Obnovte svoje dvojfaktorové účty zo záložného súboru alebo ich znova pridajte v každej službe.',
     'changedStep2':
-        '2. Znova zaregistrujte toto zariadenie, aby mohlo schvaľovať. Ak máte iné aktívne zariadenie, aktivujte toto z neho a nebudete musieť čakať.',
+        '2. Znova zaregistrujte toto zariadenie, aby mohlo schvaľovať a aby sa zobrazila história; aplikácia to ponúkne po otvorení. Ak máte iné aktívne zariadenie, aktivujte toto z neho a nebudete musieť čakať.',
     'restoreFromBackup': 'Obnoviť zo záložného súboru',
+    'continueTitle': 'Pokračovať bez zálohy?',
+    'continueText': 'Aplikácia sa znova otvorí odtlačkami prstov a tvárami, ktoré sú v telefóne teraz. Na schvaľovanie a zobrazenie histórie treba telefón znova zaregistrovať; aplikácia ukáže ako.',
+    'continueWarning': 'Dvojfaktorové účty, ktoré boli v tomto telefóne a nie sú v záložnom súbore, sa stratia. Znova ich pridáte v každej službe.',
+    'continueConfirm': 'Pokračovať bez zálohy',
+    'continueFailed': 'Váš odtlačok prsta alebo tvár sa nepotvrdili, alebo telefón zmenu neuložil. Skúste to znova.',
+    'back': 'Späť',
     'compromisedTitle': 'Tomuto telefónu sa nedá dôverovať',
     'compromisedText':
         'Tento telefón alebo táto kópia aplikácie neprešli bezpečnostnou kontrolou, preto tu aplikácia neotvorí vaše kódy ani schválenia. Ak ste nič nemenili, nainštalujte aplikáciu znova z oficiálneho obchodu alebo použite iný telefón.',

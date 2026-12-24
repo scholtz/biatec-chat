@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../lock/lock_controller.dart';
 import '../../theme.dart';
 import '../../ui/ui.dart';
 import '../codes_texts.dart';
@@ -36,10 +37,15 @@ class _QrScanScreenState extends State<QrScanScreen> {
   @override
   Widget build(BuildContext context) {
     final t = CodesTexts.from(context);
+    // Under the lock the camera is off: nothing is read, and nothing is added or opened, that the user does not see.
+    final open = LockScope.maybeOf(context)?.isUnlocked ?? true;
     return Scaffold(
       appBar: AppBar(title: Text(t.text('scanQr'))),
       body: Column(children: [
-        Expanded(child: widget.builder(context, _scanned)),
+        Expanded(
+            child: open
+                ? widget.builder(context, _scanned)
+                : const SizedBox.expand()),
         Padding(
           padding: const EdgeInsets.all(AppSpacing.m),
           child: Text(t.text('scanHelp')),

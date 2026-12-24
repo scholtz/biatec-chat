@@ -1,0 +1,112 @@
+package io.biatec.authenticator
+
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.crypto.KeyGenerator
+
+/**
+ * T-281 / BCHAT-055 and BCHAT-080. Like ApprovalKeyInstrumentedTest: on a phone or an emulator with a strong biometric enrolled, no prompt is shown. It matters most on Android 9 and 10.
+ */
+@RunWith(AndroidJUnit4::class)
+class VaultKeyInstrumentedTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val plugin = VaultPlugin(context)
+    private val session = VaultSession.of(context)
+
+    private class Capture : MethodChannel.Result {
+        val latch = CountDownLatch(1)
+        var value: Any? = null
+        var errorCode: String? = null
+        override fun success(result: Any?) { value = result; latch.countDown() }
+        override fun error(code: String, message: String?, details: Any?) { errorCode = code; latch.countDown() }
+        override fun notImplemented() { errorCode = "not_implemented"; latch.countDown() }
+    }
+
+    private fun call(method: String, args: Map<String, Any?>? = null): Capture {
+        val c = Capture()
+        plugin.onMethodCall(MethodCall(method, args), c)
+        assertTrue("the plugin did not answer $method", c.latch.await(30, TimeUnit.SECONDS))
+        return c
+    }
+
+    /** The key as the first releases made it on Android 9 and 10. */
+    @Suppress("DEPRECATION")
+    private fun makeOldKey() {
+        val spec = KeyGenParameterSpec.Builder(VaultPlugin.SECRET_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setUserAuthenticationRequired(true)
+            .setInvalidatedByBiometricEnrollment(true)
+            .setUserAuthenticationValidityDurationSeconds(30)
+            .build()
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
+    }
+
+    @Before fun fresh() { call("deleteKeys") }
+    @After fun clean() { call("deleteKeys") }
+
+    @Test
+    fun theOldKeyOfAndroid9And10IsRecognisedAndRemoved() {
+        assertEquals(false, call("hasWeakKey").value)
+        makeOldKey()
+        assertEquals("the PIN opens it, so it is the weak kind (also after an update to Android 11 or later)", true, call("hasWeakKey").value)
+        assertTrue(session.applies())
+        assertNull(call("dropWeakKey").errorCode)
+        assertEquals(false, call("hasWeakKey").value)
+    }
+
+    @Test
+    fun theKeyThatWrapsTheVaultKeyWorksOnlyInsideABiometricPrompt() {
+        val opening = session.opening()
+        assertTrue(opening.firstTime)
+        try {
+            opening.cipher.doFinal(ByteArray(32))
+            fail("the wrapping key was used without a biometric")
+        } catch (e: Exception) {
+            assertTrue("${e.cause ?: e}", e is UserNotAuthenticatedException || e is javax.crypto.IllegalBlockSizeException)
+        }
+        assertNull("nothing is open without a biometric", session.key())
+    }
+
+    @Test
+    fun aFreshPhoneNeverMakesAWeakKey() {
+        // No screen to ask on here, so sealing is refused; whatever key it made on the way is not the weak kind.
+        call("seal", mapOf("purpose" to "secret", "data" to ByteArray(20), "aad" to ByteArray(4), "title" to "t", "cancel" to "c"))
+        assertEquals(false, call("hasWeakKey").value)
+    }
+
+    @Test
+    fun theBindingHoldsWhileTheEnrolledSetIsTheSame() {
+        val binding = BiometricBinding(context)
+        binding.accept()
+        assertFalse(binding.changed())
+        // Asking often must not use up the keystore's operations.
+        repeat(40) { assertFalse(binding.changed()) }
+    }
+
+    @Test
+    fun aRecordCannotBeSealedAgainWithoutTheOldKey() {
+        assumeTrue(Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+        val out = call("reseal", mapOf("purpose" to "secret", "data" to ByteArray(60), "aad" to ByteArray(4), "title" to "t", "cancel" to "c"))
+        assertEquals("biometrics_changed", out.errorCode)
+    }
+}

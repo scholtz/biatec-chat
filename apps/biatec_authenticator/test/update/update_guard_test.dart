@@ -399,6 +399,12 @@ class _SlowStatus implements BiometricAuthenticator {
   @override
   Future<BiometricOutcome> authenticate(String reason) =>
       inner.authenticate(reason);
+
+  @override
+  Future<void> cancel() => inner.cancel();
+
+  @override
+  Future<void> acceptChange() => inner.acceptChange();
 }
 
 class _MemoryMinStore implements MinimumBuildStore {

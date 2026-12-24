@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -98,6 +99,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val method = call.method
+        val asked = OpenPrompt.cancels
         val data = call.argument<ByteArray>("data")
         val flight = method == "signApproval"
         if (flight && !promptActive.compareAndSet(false, true)) {
@@ -124,7 +126,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
                     // The key of an install from before the two keys, under its old random alias: still found and signed with in single-key mode.
                     "loadLegacy" -> once.success(publicOf(legacyAlias(call), false))
                     "signLegacy" -> once.success(signWith(legacyAlias(call), data))
-                    "signApproval" -> signApproval(data, call.argument<String>("title"), call.argument<String>("subtitle"), call.argument<String>("cancel"), once)
+                    "signApproval" -> signApproval(asked, data, call.argument<String>("title"), call.argument<String>("subtitle"), call.argument<String>("cancel"), once)
                     "deleteKeys" -> { deleteKeys(); once.success(null) }
                     // The single key of an install from before the two keys, by its alias.
                     "delete" -> {
@@ -182,7 +184,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
      * keystore releases the key for this one operation only after BiometricPrompt reports a strong biometric. Strong biometrics only: no
      * setNegativeButtonText-less device-credential mode, so the PIN can never stand in for the fingerprint or face.
      */
-    private fun signApproval(data: ByteArray?, title: String?, subtitle: String?, cancel: String?, result: Once) {
+    private fun signApproval(asked: Int, data: ByteArray?, title: String?, subtitle: String?, cancel: String?, result: Once) {
         // The words of the prompt come from Dart, in the app's language; the system refuses an empty title or button.
         if (data == null || title.isNullOrBlank() || cancel.isNullOrBlank()) return result.error("bad_args", "data, title and cancel are required")
         val host = activity ?: return result.error("no_activity", "No screen to ask on")
@@ -199,7 +201,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
         try {
             signature.initSign(key)
         } catch (e: KeyPermanentlyInvalidatedException) {
-            stateCache = Pair("approval_key_invalidated", System.currentTimeMillis())
+            stateCache = Pair("approval_key_invalidated", SystemClock.elapsedRealtime())
             return result.error("approval_key_invalidated", "The approval key was invalidated")
         }
         val info = BiometricPrompt.PromptInfo.Builder()
@@ -247,7 +249,8 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
         }
         host.runOnUiThread {
             try {
-                BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback).authenticate(info, BiometricPrompt.CryptoObject(signature))
+                val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback)
+                if (!OpenPrompt.show(prompt, info, BiometricPrompt.CryptoObject(signature), asked)) result.error("cancelled", "The app locked")
             } catch (e: Throwable) {
                 result.error("auth_failed", "The biometric check could not start")
             }
@@ -358,9 +361,9 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
 
     private fun keysState(): String {
         val cached = stateCache
-        if (cached != null && System.currentTimeMillis() - cached.second < STATE_TTL_MS) return cached.first
+        if (cached != null && SystemClock.elapsedRealtime() - cached.second < STATE_TTL_MS) return cached.first
         val state = probeKeysState()
-        stateCache = Pair(state, System.currentTimeMillis())
+        stateCache = Pair(state, SystemClock.elapsedRealtime())
         return state
     }
 

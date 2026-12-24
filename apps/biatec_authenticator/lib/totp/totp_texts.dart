@@ -49,6 +49,7 @@ class TotpTexts extends Texts {
         'This backup could not be opened. Check the passphrase and the file.',
     'exportReason': 'Create a backup of your accounts',
     'restoreReason': 'Restore accounts from a backup',
+    'continueReason': 'Continue without a backup',
     'exportAuthFailed':
         'The fingerprint or face check did not pass. No backup was made.',
     'nothingToBackUp': 'There are no accounts to back up yet.',
@@ -103,6 +104,7 @@ class TotpTexts extends Texts {
         'Túto zálohu sa nepodarilo otvoriť. Skontrolujte prístupovú frázu a súbor.',
     'exportReason': 'Vytvoriť zálohu vašich účtov',
     'restoreReason': 'Obnoviť účty zo zálohy',
+    'continueReason': 'Pokračovať bez zálohy',
     'exportAuthFailed':
         'Overenie odtlačkom prsta alebo tvárou neprešlo. Záloha sa nevytvorila.',
     'nothingToBackUp': 'Zatiaľ nemáte žiadne účty na zálohovanie.',

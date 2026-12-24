@@ -1,6 +1,7 @@
 import Flutter
 import Foundation
 import LocalAuthentication
+import Security
 import UIKit
 
 /// The app's biometric lock (channel io.biatec.authenticator/biometric): Face ID or Touch ID and nothing else.
@@ -8,11 +9,32 @@ import UIKit
 /// The policy is `deviceOwnerAuthenticationWithBiometrics`, which never offers the passcode, and the fallback button is hidden
 /// (`localizedFallbackTitle = ""`). The device passcode cannot open the app. Nothing here logs a result or an error text.
 ///
-/// status -> available | none_enrolled | no_hardware | unavailable
+/// status -> available | changed | none_enrolled | no_hardware | unavailable. changed: Face ID or Touch ID is set up, but not with the faces or fingers the app was last opened
+///   with (`evaluatedPolicyDomainState` differs from the one kept at the first unlock). It is read without a prompt.
 /// authenticate(reason) -> success | cancelled | failed | lockout | none_enrolled | unavailable
+/// cancel closes the prompt the app has open, whichever part of the app asked (the app locked under it).
+/// accept makes the faces and fingers enrolled now the ones that count, after the data of the old set was given up or replaced.
 /// Calls screenLocked on the channel when protected data becomes unavailable (the screen locked).
 public class BiometricChannel: NSObject, FlutterPlugin {
     private let channel: FlutterMethodChannel
+
+    // The context of the prompt this app has open. The approval key and the vault ask from other threads.
+    private static let openLock = NSLock()
+    private static weak var openContext: LAContext?
+
+    static func opened(_ context: LAContext) {
+        openLock.lock()
+        openContext = context
+        openLock.unlock()
+    }
+
+    private static func cancelOpen() {
+        openLock.lock()
+        let context = openContext
+        openContext = nil
+        openLock.unlock()
+        context?.invalidate()
+    }
 
     init(channel: FlutterMethodChannel) {
         self.channel = channel
@@ -38,6 +60,15 @@ public class BiometricChannel: NSObject, FlutterPlugin {
         switch call.method {
         case "status":
             result(status())
+        case "cancel":
+            BiometricChannel.cancelOpen()
+            result(nil)
+        case "accept":
+            let context = newContext()
+            _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+            forgetSet()
+            remember(context.evaluatedPolicyDomainState)
+            result(nil)
         case "authenticate":
             // The words of the prompt come from Dart, in the app's language. An empty reason is refused by the system, so nothing is asked without them.
             let args = call.arguments as? [String: Any]
@@ -58,12 +89,47 @@ public class BiometricChannel: NSObject, FlutterPlugin {
 
     private func status() -> String {
         var error: NSError?
-        if newContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) { return "available" }
+        let context = newContext()
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+            return changed(context.evaluatedPolicyDomainState) ? "changed" : "available"
+        }
         switch (error as? LAError)?.code {
         case .biometryNotEnrolled?, .passcodeNotSet?: return "none_enrolled"
         case .biometryNotAvailable?: return "no_hardware"
         default: return "unavailable"
         }
+    }
+
+    // MARK: the enrolled set
+
+    /// Kept on this phone only. It is an opaque value of the system, no biometric data.
+    private let setQuery: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "io.biatec.authenticator.lock.biometrics",
+        kSecAttrAccount as String: "set",
+    ]
+
+    private func knownSet() -> Data? {
+        var q = setQuery
+        q[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess ? item as? Data : nil
+    }
+
+    private func forgetSet() { SecItemDelete(setQuery as CFDictionary) }
+
+    private func remember(_ set: Data?) {
+        guard let set = set, knownSet() == nil else { return }
+        var item = setQuery
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecValueData as String] = set
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    /// An install from before the set was kept has none yet: the vault's own key tells there, and the set is kept at the next successful unlock.
+    private func changed(_ now: Data?) -> Bool {
+        guard let known = knownSet() else { return VaultPlugin.secretLost() }
+        return now != nil && now != known
     }
 
     private func authenticate(reason: String, cancel: String, result: @escaping FlutterResult) {
@@ -77,9 +143,12 @@ public class BiometricChannel: NSObject, FlutterPlugin {
             default: return result("unavailable")
             }
         }
+        BiometricChannel.opened(context)
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, err in
             let answer: String
             if ok {
+                // Kept once, and never while the set is known to have changed.
+                if !self.changed(context.evaluatedPolicyDomainState) { self.remember(context.evaluatedPolicyDomainState) }
                 answer = "success"
             } else {
                 switch (err as? LAError)?.code {

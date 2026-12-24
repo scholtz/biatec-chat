@@ -12,6 +12,15 @@ class FakeAuthenticator implements BiometricAuthenticator {
   /// When set, [authenticate] waits for it (a prompt that is still open).
   Completer<BiometricOutcome>? pending;
 
+  /// The phone's biometrics are not the ones the app was last opened with.
+  bool changed = false;
+
+  /// When set, [acceptChange] fails.
+  bool failAccept = false;
+
+  /// How often the app asked to close an open prompt.
+  int cancels = 0;
+
   int prompts = 0;
   final List<String> reasons = [];
   final StreamController<void> _locked = StreamController.broadcast();
@@ -22,7 +31,19 @@ class FakeAuthenticator implements BiometricAuthenticator {
   Stream<void> get screenLocked => _locked.stream;
 
   @override
-  Future<BiometricStatus> status() async => statusResult;
+  Future<BiometricStatus> status() async =>
+      changed && statusResult == BiometricStatus.available
+          ? BiometricStatus.changed
+          : statusResult;
+
+  @override
+  Future<void> cancel() async => cancels++;
+
+  @override
+  Future<void> acceptChange() async {
+    if (failAccept) throw StateError('the keystore is busy');
+    changed = false;
+  }
 
   @override
   Future<BiometricOutcome> authenticate(String reason) async {
@@ -49,9 +70,10 @@ class MemoryLockStore implements LockSettingsStore {
 }
 
 /// A lock whose fake biometric succeeds, already unlocked, so a test of another screen starts inside the app. It is disposed when the test ends.
-Future<LockController> unlockedLock({DateTime Function()? clock}) async {
+Future<LockController> unlockedLock(
+    {DateTime Function()? clock, FakeAuthenticator? authenticator}) async {
   final lock = LockController(
-      authenticator: FakeAuthenticator(),
+      authenticator: authenticator ?? FakeAuthenticator(),
       store: MemoryLockStore(),
       clock: clock);
   addTearDown(lock.dispose);

@@ -138,6 +138,7 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
         context.localizedReason = subtitle.map { "\(title)\n\($0)" } ?? title
         context.localizedFallbackTitle = ""      // no "Enter passcode" button: the passcode cannot approve
         context.localizedCancelTitle = cancel
+        BiometricChannel.opened(context)
         guard let key = privateKey(KeystorePlugin.approvalTag, context: context) else {
             return result(FlutterError(code: UserDefaults.standard.bool(forKey: KeystorePlugin.markerKey) ? "approval_key_invalidated" : "no_key",
                                        message: "The approval key is gone", details: nil))

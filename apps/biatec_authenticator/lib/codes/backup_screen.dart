@@ -326,7 +326,18 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
   int? _added;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller?.addListener(_onList);
+  }
+
+  void _onList() {
+    if (mounted && _preview != null && !_busy) setState(() {});
+  }
+
+  @override
   void dispose() {
+    widget.controller?.removeListener(_onList);
     _preview?.wipe();
     _pass.clear();
     _pass.dispose();
@@ -383,6 +394,7 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
         n = await widget.service.restoreIntoFreshVault(preview);
       } else {
         // An account leaves the preview once it is in the list, so a retry after a failure adds only the rest.
+        await widget.controller!.settled;
         for (final a in List<OtpAccount>.of(preview.toAdd)) {
           final already =
               widget.controller!.entries.any((e) => a.isDuplicateOf(e.account));
@@ -422,6 +434,15 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
   Widget build(BuildContext context) {
     final t = CodesTexts.from(context);
     final preview = _preview;
+    // Compared with the list as it is now: it was empty if the app locked while the file was picked.
+    final entries = widget.controller?.entries ?? const <CodeEntry>[];
+    final fresh = [
+      for (final a in preview?.toAdd ?? const <OtpAccount>[])
+        if (!entries.any((e) => a.isDuplicateOf(e.account))) a
+    ];
+    final duplicates = preview == null
+        ? 0
+        : preview.duplicates + preview.toAdd.length - fresh.length;
     // No way out while the work runs: leaving would wipe the accounts being added.
     return PopScope(
         canPop: !_busy,
@@ -483,28 +504,28 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
                 Semantics(
                   header: true,
                   child: Text(
-                      preview.toAdd.isEmpty
+                      fresh.isEmpty
                           ? t.text('nothingNew')
-                          : t.count('willAdd', preview.toAdd.length),
+                          : t.count('willAdd', fresh.length),
                       key: const Key('restore-heading'),
                       style: Theme.of(context).textTheme.titleMedium),
                 ),
-                for (final a in preview.toAdd)
+                for (final a in fresh)
                   ListTile(
-                    key: Key('restore-item-${preview.toAdd.indexOf(a)}'),
+                    key: Key('restore-item-${fresh.indexOf(a)}'),
                     title: Text(a.issuer.isEmpty ? a.label : a.issuer),
                     subtitle: a.issuer.isEmpty ? null : Text(a.label),
                   ),
-                if (preview.duplicates > 0)
+                if (duplicates > 0)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
-                    child: Text(t.count('duplicates', preview.duplicates),
+                    child: Text(t.count('duplicates', duplicates),
                         key: const Key('restore-duplicates')),
                   ),
                 const SizedBox(height: AppSpacing.m),
                 FilledButton(
                   key: const Key('restore-apply'),
-                  onPressed: _busy || preview.toAdd.isEmpty ? null : _apply,
+                  onPressed: _busy || fresh.isEmpty ? null : _apply,
                   child: Text(t.text(widget.afterBiometricsChanged
                       ? 'restoreThese'
                       : 'addThese')),

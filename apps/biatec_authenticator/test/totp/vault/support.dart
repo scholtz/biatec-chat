@@ -78,6 +78,28 @@ class FakeVaultPlatform implements BinaryMessenger {
   int prompts = 0;
   int sessionsEnded = 0;
   Future<void>? sealGate;
+
+  /// The key the first releases made on Android 9 and 10. Null on every other phone, and once it was dropped.
+  Uint8List? weakKey;
+
+  /// The app is still a first release: it seals with [weakKey].
+  bool oldRelease = false;
+
+  /// The secret calls that still go through; the next one is refused, as when the app is closed half way.
+  int? secretCallsLeft;
+
+  /// In front of a record of the proper key on such a phone.
+  static const magic = [0x42, 0x56, 0x53, 0x32, 0x9e, 0x17, 0xc4, 0x5b];
+
+  /// Makes this phone one with Android 10 that runs a first release.
+  void beOldAndroid() {
+    weakKey = _bytes(32);
+    oldRelease = true;
+  }
+
+  static bool isProper(Uint8List record) =>
+      Iterable<int>.generate(magic.length).every((i) => record[i] == magic[i]);
+
   final List<String> nonces = [];
   final List<String> openedAad = [];
 
@@ -113,7 +135,15 @@ class FakeVaultPlatform implements BinaryMessenger {
       case 'deleteKeys':
         // The real store makes new keys on first use, and they are not tied to the old biometric set.
         invalidated = false;
+        weakKey = null;
         _newKeys();
+        return null;
+      case 'secretLost':
+        return invalidated;
+      case 'hasWeakKey':
+        return weakKey != null;
+      case 'dropWeakKey':
+        weakKey = null;
         return null;
     }
     final args = call.arguments as Map<Object?, Object?>;
@@ -130,6 +160,28 @@ class FakeVaultPlatform implements BinaryMessenger {
       prompts++;
       if (invalidated) throw PlatformException(code: 'biometrics_changed');
       if (denyAuth) throw PlatformException(code: 'auth_failed');
+      final left = secretCallsLeft;
+      if (left != null) {
+        if (left == 0) throw PlatformException(code: 'keystore_error');
+        secretCallsLeft = left - 1;
+      }
+      final weak = weakKey;
+      if (weak != null || (call.method != 'seal' && isProper(data))) {
+        return switch (call.method) {
+          'seal' when oldRelease => _sealWith(weak!, data, aad),
+          'seal' => Uint8List.fromList(
+              [...magic, ...await _seal(purpose, data, aad)]),
+          _ when isProper(data) => call.method == 'reseal'
+              ? data
+              : _open(purpose, data.sublist(magic.length), aad),
+          'open' => _openWith(weak!, data, aad),
+          'reseal' => Uint8List.fromList([
+              ...magic,
+              ...await _seal(purpose, _openWith(weak!, data, aad), aad)
+            ]),
+          _ => throw MissingPluginException(call.method),
+        };
+      }
     }
     return switch (call.method) {
       'seal' => _seal(purpose, data, aad),
@@ -141,22 +193,30 @@ class FakeVaultPlatform implements BinaryMessenger {
   Future<Uint8List> _seal(
       VaultKeyPurpose purpose, Uint8List plaintext, Uint8List aad) async {
     if (purpose == VaultKeyPurpose.secret) await sealGate;
+    return _sealWith(_keys[purpose]!, plaintext, aad);
+  }
+
+  Uint8List _sealWith(Uint8List key, Uint8List plaintext, Uint8List aad) {
     final nonce = _bytes(12);
     nonces.add(nonce.join(','));
     final cipher = GCMBlockCipher(AESEngine())
       ..init(
-          true, AEADParameters(KeyParameter(_keys[purpose]!), 128, nonce, aad));
+          true, AEADParameters(KeyParameter(key), 128, nonce, aad));
     return Uint8List.fromList([...nonce, ...cipher.process(plaintext)]);
   }
 
   Future<Uint8List> _open(
       VaultKeyPurpose purpose, Uint8List sealed, Uint8List aad) async {
     openedAad.add(String.fromCharCodes(aad));
+    return _openWith(_keys[purpose]!, sealed, aad);
+  }
+
+  static Uint8List _openWith(Uint8List key, Uint8List sealed, Uint8List aad) {
     if (sealed.length < 12 + 16) throw PlatformException(code: 'bad_data');
     final cipher = GCMBlockCipher(AESEngine())
       ..init(
           false,
-          AEADParameters(KeyParameter(_keys[purpose]!), 128,
+          AEADParameters(KeyParameter(key), 128,
               Uint8List.sublistView(sealed, 0, 12), aad));
     try {
       return cipher.process(Uint8List.sublistView(sealed, 12));
