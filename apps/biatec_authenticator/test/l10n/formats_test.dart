@@ -129,6 +129,7 @@ void main() {
           'receiver': 'R',
           'asset': {'id': '1', 'symbol': 'USDC', 'decimals': 6},
           'amount': '1500.000000',
+          'fiat_value': {'amount': '1400.50', 'currency': 'EUR'},
         }
       ],
       'applications': const <Object?>[],

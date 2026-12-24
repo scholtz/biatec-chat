@@ -258,6 +258,11 @@ the same 32 bytes in base64. The wallet endpoint refuses a `grp` that differs fr
 consent token whose hash differs (`403 consent_hash_mismatch`); the backend recomputes the id itself as defence in depth. For Bitcoin it is the intent hash derived from a PSBT carrying prevout data
 (lowercase hex, 64 characters) and the transfers are the outputs; Bitcoin consent is not supported by the mock (`403 consent_unsupported_network`).
 
+**Adding a member later.** The authenticator approves only details of which it shows every member (specification, section 3.7): a member that is not in the schema, a `null` for an absent one, a number for a decimal string or an
+inconsistent `value_known` makes the request one that can only be denied. Biatec OIDC therefore leaves an absent `fiat_value` out (never `null`), and sends a new member only after the authenticator release that shows it, with
+`X-Biatec-Min-App-Build` (section 24) raised to that release first: builds from before this rule sign a member they do not show. Members of the request object outside `authorization_details` can be added at any time; the app ignores
+those it does not know, and their value must stay the same while the request is open. A `deny` receipt over details the app did not know must be accepted like any other.
+
 ## 3. Step-up challenge on sign and `PUT /wallet/limits`, and `requireConsent`
 
 - **Purpose:** OIDC is the only decision point. **Fallback:** none. Consent is needed when value exceeds the user's threshold,
@@ -846,7 +851,7 @@ X-Biatec-Min-App-Build: 7
 
 ## 28. Refuse what the details cannot show (T-272)
 
-- **Purpose:** the signed `authorization_details` name neither the fee nor what an application call does. A linked client could burn the user's ALGO as a fee without the phone (BCHAT-049), and delete or replace an application the user administers and trusted (BCHAT-072); its `binding_message` could imitate rows of the card (BCHAT-071). The specification refuses these instead of adding signed members, because an authenticator already installed signs a member it does not show.
+- **Purpose:** the signed `authorization_details` name neither the fee nor what an application call does. A linked client could burn the user's ALGO as a fee without the phone (BCHAT-049), and delete or replace an application the user administers and trusted (BCHAT-072); its `binding_message` could imitate rows of the card (BCHAT-071). The specification refuses these instead of adding signed members, because an authenticator already installed signs a member it does not show (builds with T-280 refuse to approve instead; see "Adding a member later" in section 2).
 - **Today:** treat all three as not enforced until the conformance kit says otherwise (`conformance/tests/refusals.conformance.test.ts`); no run against a real server is recorded.
 - **Needed:**
   1. In `POST /wallet/{network}/{address}/sign` and `POST /connect/ciba`, for a client under consent enforcement: `403 {"error":"consent_unsupported_operation"}` when the fees of the group add up to more than **300,000 microalgos**, or when an application call has an on-completion other than `NoOp` (0) or `OptIn` (1). Check it while decoding the group, before the threshold, the trusted applications and an elevated token, so that nothing (value, trust, approval) lets such a group through. Sum the fees without overflow (a fee is a `uint64`).

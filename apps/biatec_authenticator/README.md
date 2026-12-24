@@ -188,6 +188,11 @@ Two phones with a fingerprint or face enrolled, the mock reachable from both (`H
   fetched, canonicalized with `jcs.dart` (RFC 8785, checked against `packages/consent-protocol/vectors`), with ES256
   by the device key, and carries the enrollment attestation (now kept in the enrollment record; a record saved before
   this change has none and must re-enroll).
+- **Only what is shown in full is approved** (BCHAT-077, BCHAT-071; specification 3.7). `lib/approvals/models/known_members.dart` lists the members the card draws, at every depth; a test compares it with
+  the schemas. Any other member in the details, a value the schema does not allow or a `binding_message` that breaks the text rules makes the request an `UnshownDetail`: nothing of it is drawn, Approve is off, the user is told to update the app, and
+  Deny signs the details as they came. To add a member, draw it on the card first, then list it. Unknown members outside the details are ignored (they are not signed).
+- Changes of the history go one after another through `SecureStorageQueue` (`lib/security/secure_storage.dart`), and so does "Erase everything on this phone": what waited, or was decided before the erase, is not written after it (BCHAT-079).
+  Reads are not in the queue. The queue is for one isolate; the background service keeps no history.
 - Approve: six-digit binding code, then a fresh fetch of the request. If that fetch fails the device is offline and
   nothing is signed; if the request differs from the card, the new one is shown and nothing is signed. Then the approval key signs, and the
   operating system's own biometric prompt (one operation with the signature, see "Two device keys") is the only check: there is no separate Dart
