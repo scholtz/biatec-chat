@@ -43,6 +43,9 @@ class OnboardingTexts extends Texts {
     'msgUnexpected',
     'msgRecoveryUnavailable',
     'msgRecoveryAckFailed',
+    'msgDeviceKeyUnavailable',
+    'msgDeviceProofRefused',
+    'msgDeviceUnknown',
     'msgPinning',
     'loginAlreadyOpen',
     'loginNoLoopback',
@@ -204,6 +207,9 @@ class OnboardingTexts extends Texts {
     'inactiveTitle': 'Device inactive',
     'inactiveText':
         'A new device can approve requests only after a waiting period. It protects your account if someone else gets hold of a login. Until then, actions that need phone approval cannot be completed here.',
+    'unknownDeviceTitle': 'Biatec OIDC does not recognise this device',
+    'proofRefusedTitle': 'Check the date and time',
+    'keyUnavailableTitle': 'The device key cannot be used',
     'protectTitle': 'Protecting the key',
     'protectText':
         'The key is created in this device\'s secure hardware. It cannot be exported, and it is used only after your fingerprint or face.',
@@ -314,6 +320,12 @@ class OnboardingTexts extends Texts {
     'msgUnexpected': 'Unexpected response ({status}).',
     'msgRecoveryUnavailable': 'Recovery code unavailable ({status}): {detail}',
     'msgRecoveryAckFailed': 'Could not confirm the recovery code ({status}).',
+    'msgDeviceKeyUnavailable':
+        'This device could not use its device key, so nothing was sent to Biatec OIDC. Restart the device and try again.',
+    'msgDeviceProofRefused':
+        'Biatec OIDC did not accept the proof of this device. Its clock is probably wrong: turn on the automatic date and time.',
+    'msgDeviceUnknown':
+        'This device may have been cancelled, from the email link or from another device. It cannot approve anything now, but the enrollment is still stored here.',
     // PinningException.message (lib/security/pinning/pinned_http.dart), shown here in the language of the screen.
     'msgPinning':
         'The connection to {host} could not be verified, so nothing was sent. If this keeps happening, update the app.',
@@ -430,6 +442,9 @@ class OnboardingTexts extends Texts {
     'inactiveTitle': 'Zariadenie je neaktívne',
     'inactiveText':
         'Nové zariadenie môže schvaľovať žiadosti až po čakacej lehote. Chráni to váš účet, ak by sa k prihláseniu dostal niekto iný. Akcie, ktoré vyžadujú schválenie v telefóne, sa tu dovtedy nedajú dokončiť.',
+    'unknownDeviceTitle': 'Biatec OIDC toto zariadenie nepozná',
+    'proofRefusedTitle': 'Skontrolujte dátum a čas',
+    'keyUnavailableTitle': 'Kľúč zariadenia sa nedá použiť',
     'protectTitle': 'Zabezpečenie kľúča',
     'protectText':
         'Kľúč sa vytvorí v zabezpečenom hardvéri tohto zariadenia. Nedá sa exportovať a použije sa až po overení odtlačkom prsta alebo tvárou.',
@@ -545,6 +560,12 @@ class OnboardingTexts extends Texts {
     'msgRecoveryUnavailable':
         'Obnovovací kód nie je k dispozícii ({status}): {detail}',
     'msgRecoveryAckFailed': 'Obnovovací kód sa nepodarilo potvrdiť ({status}).',
+    'msgDeviceKeyUnavailable':
+        'Toto zariadenie nedokázalo použiť svoj kľúč, preto sa do Biatec OIDC nič neodoslalo. Reštartujte zariadenie a skúste to znova.',
+    'msgDeviceProofRefused':
+        'Biatec OIDC neprijal dôkaz tohto zariadenia. Zariadenie má pravdepodobne nesprávny čas: zapnite automatický dátum a čas.',
+    'msgDeviceUnknown':
+        'Registrácia tohto zariadenia mohla byť zrušená cez odkaz v e-maile alebo z iného zariadenia. Teraz v ňom nemôžete nič schvaľovať, ale registrácia je tu stále uložená.',
     'msgPinning':
         'Spojenie s {host} sa nepodarilo overiť, preto sa nič neodoslalo. Ak sa to opakuje, aktualizujte aplikáciu.',
 

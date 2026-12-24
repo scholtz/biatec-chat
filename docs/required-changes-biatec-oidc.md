@@ -77,7 +77,7 @@ against the mock and cannot be enabled against real Biatec OIDC until the row sh
 | 18 | Per-client refresh token lifetime (8 h) with absolute-expiry-preserving rotation | none | Keep 30-day tokens, destroy the vault entry at logout (no IdP revocation, row 14); residual exposure at the IdP is 30 days |
 | 19 | Consent-gated loosening of consent settings | #30 | Loosening only from an enrolled device's own screen; chat hides raising limits (`limits.update` is lowering-only) |
 | 20 | `GET /consent/settings` | #27 | Card says "may need approval on your phone" without predicting |
-| 21 | Device list and cancelling a pending enrollment from a device (`GET /devices`, `POST /devices/{kid}/cancel`) | #30 | None. The authenticator's device screen runs only against the mock; `CONSENT_SETTINGS_API` is off for any other Biatec OIDC and the screen then says "not available yet" (T-084) |
+| 21 | Device list and cancelling a pending enrollment from a device (`GET /devices`, `POST /devices/{kid}/cancel`), and an explicit `device_cancelled` answer to the cancelled device (T-279, BCHAT-078) | #30 | None. The authenticator's device screen runs only against the mock; `CONSENT_SETTINGS_API` is off for any other Biatec OIDC and the screen then says "not available yet" (T-084) |
 | 22 | Device-side consent settings (`GET` / `PUT /devices/settings`) with device-signed loosening | #30 | None. The security and trusted-clients screens run only against the mock, behind the same `CONSENT_SETTINGS_API` flag (T-084) |
 | 23 | Operator identity claim (`biatec_operator` group) for the admin API | none | Named operator bearer keys: `Admin:Operators:<name>:KeyHash` holds only the SHA-256 of each operator's key, and every admin change records the operator name in the signed admin evidence chain (T-097, docs/admin-api.md). The shared `Onboarding:OperatorKey` is still accepted as the deprecated operator `legacy` |
 | 24 | Minimum authenticator build: every answer carries `X-Biatec-Min-App-Build` | #30 | An optional build expiry date compiled into the app (`--dart-define=BUILD_EXPIRES`); without either an old build keeps running. The authenticator reads the header on every call it makes, against the mock only until Biatec OIDC sends it (T-232) |
@@ -679,6 +679,22 @@ Authorization: Device <device token of any device of the same user, active or pe
 unknown device. A cancelled device's token stops working (`401`) and it gets no push. Cancelling only shuts a device out, so it
 needs no consent.
 
+**The cancelled device is told so (BCHAT-078).** Every call with the token of a cancelled device gets
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Device error="device_cancelled"
+
+{ "error": "device_cancelled" }
+```
+
+checked before the device proof, for at least 90 days after the cancellation (keep the token hash as a tombstone). It is the only answer on which
+the authenticator deletes its keys and its enrollment. Biatec OIDC gives **no such answer today**: its master knows `invalid_token` (no, malformed or unknown token),
+`invalid_proof` and `403 device_inactive`, it has no cancellation and no `GET /devices` (a `404`). `invalid_token` is not enough: a build pointed at another
+deployment, or a lost device record, gets the same. **Fallback in use:** on `invalid_token` the authenticator keeps the keys, says that Biatec OIDC does not
+recognise the device, does not show it as active even when its waiting time runs out (kept across restarts, taken back when `GET /devices` lists it as before),
+and offers the user to remove the enrollment from the device. A refused proof is told as a wrong clock. A `401`, `403` or `404` without the `Device` challenge changes nothing.
+
 ## 22. Device-side consent settings with device-signed loosening (T-084)
 
 - **Biatec OIDC issue:** AlgorandGoogleDriveAccount#30. The exact, current request and response shapes (revision 2: `block_unproven_clients`, `ask_on_test_networks`, `label`, `trusted_applications_add` / `_remove`, `paused` with its `origin`, `unlink`, the `device` member of the signed `consent`, no threshold ceiling unless the operator sets one) are in `packages/consent-protocol/mock-oidc/README.md`, "Settings (issue 30)"; the example below is the T-084 subset, kept for orientation only.
@@ -879,11 +895,12 @@ X-Biatec-Min-App-Build: 7
 ## Proof of possession on device calls (BCHAT-030)
 
 - **Biatec OIDC issue:** AlgorandGoogleDriveAccount#29 (the device channel's ticket call needs the proof), #30 (device calls) and #32 (the presence key signs it).
-- **Needed:** every call that authenticates with `Authorization: Device <token>` (the device and settings API, `GET /devices/requests`, `GET /consent/requests/{id}`, `POST .../receipt`, `PUT /devices/push`) also carries `X-Device-Proof`, and Biatec OIDC refuses it without a valid one. The device token alone is a long-lived bearer: a copy of it lets anyone list the user's requests and re-point the push target.
+- **Needed:** every call that authenticates with `Authorization: Device <token>` (the device and settings API, `POST /devices/challenge` with the device token, `PUT /devices/attestation`, `POST /devices/recovery-code` and its `/ack`, `POST /devices/hub-ticket`, `GET /devices/requests`, `GET /consent/requests/{id}`, `POST .../receipt`, `PUT /devices/push`) also carries `X-Device-Proof`, and Biatec OIDC refuses it without a valid one. The device token alone is a long-lived bearer: a copy of it lets anyone list the user's requests and re-point the push target.
 - **Shape (DPoP-style, RFC 9449):** a compact JWS, `alg` ES256, `typ` `biatec-device-proof+jwt`, `kid` = the device's kid, signed by the enrolled device key (raw r||s). Claims: `htm` (method), `htu` (the URL the client calls), `iat` (seconds), `jti` (unique, 16 to 128 characters) and `ath` (base64url SHA-256 of the device token). The server checks the signature against the device's public key, `htm` and `htu` against the request, `ath` against the presented token, `|now - iat| <= 60`, and remembers the `jti` for twice that window (a replay is refused). A refusal is `401` with `WWW-Authenticate: Device error="invalid_proof"`.
 - **Also needed:** `PUT /devices/push` is rate limited per device (the mock allows 6 a minute, `429` beyond).
-- **Fallback in use:** the authenticator already sends the proof (`lib/security/device_proof.dart`); the mock checks it when started with `MOCK_DEVICE_PROOF=1` (`deviceProof: true`) and enforces the push limit always. Against the real server the bearer alone is still what is accepted, so this stays a request until Biatec OIDC implements it. The mock's default and the conformance kit still use the bearer alone.
+- **State of Biatec OIDC (source of its `master`, read on 2026-12-24, nothing was called):** the device calls it has (`PUT /devices/push`, `GET /devices/requests`, `GET /consent/requests/{id}`, `POST .../receipt`) refuse a missing, wrong or replayed proof (`DeviceAuthenticator`, PR 18 and 20), checked against the one enrolled key and with a configured clock window. **Left there:** the same check on the routes it does not have yet (challenge with the device token, attestation, recovery code, hub ticket, device list and cancel, settings, links; #29, #30, #31, #36) and on the presence key (#32). Which commit stage and production run was not checked.
+- **In use here:** the authenticator sends the proof with every device call (`deviceCallHeaders` in `lib/security/device_proof.dart`; `test/security/device_calls_test.dart` fails when a call is added without it), so it works with a server that requires proofs and with one that ignores them. The mock checks it when started with `MOCK_DEVICE_PROOF=1` (`deviceProof: true`) and enforces the push limit always. The mock's default and the conformance kit still use the bearer alone.
 - **Interaction with BCHAT-007:** the approval key is gated by the user's biometrics, so signing a proof per call with it would prompt each time. Protocol 1.1 settles it: the proof, `deny` and
   `code_failed` receipts are signed by the **presence key** (usable while the device is unlocked); only approvals, settings changes and the approval of a new device use the approval key
-  (row 4, #32). The mock's seeded devices have both keys; proof mode (`MOCK_DEVICE_PROOF=1`) still checks the proof against the approval key until T-241 moves it.
+  (row 4, #32). The mock's seeded devices have both keys; proof mode (`MOCK_DEVICE_PROOF=1`) takes the presence key's proof only with `MOCK_TWO_KEYS=1`, and either enrolled key's without it.
 

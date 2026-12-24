@@ -14,6 +14,7 @@ import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/enrollment/pairing_code.dart';
 import 'package:biatec_authenticator/enrollment/widgets/enrollment_problem.dart';
 import 'package:biatec_authenticator/integrity/attestation.dart';
+import 'package:biatec_authenticator/security/device_proof.dart';
 import 'package:biatec_authenticator/security/settings_client.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +95,14 @@ class _Storage extends FlutterSecureStorage {
   }
 }
 
+/// A device key that is gone.
+class _NoProof implements DeviceProofSigner {
+  @override
+  Future<Map<String, String>> headers(
+          String method, Uri url, String deviceToken) async =>
+      throw StateError('no key');
+}
+
 /// A keystore that cannot delete.
 class _StuckKeys extends FakeTwoKeyStore {
   @override
@@ -128,7 +137,13 @@ void main() {
     DateTime? activeAt,
     int devicesStatus = 200,
     int cancelStatus = 200,
+    String? refusal,
+    String? recoveryRefusal,
+    DateTime? now,
+    DeviceProofSigner? proof,
   }) {
+    Map<String, String> device(String? error) =>
+        {if (error != null) 'www-authenticate': 'Device error="$error"'};
     final client = MockClient((r) async {
       requests.add(r);
       final token = r.headers['Authorization'];
@@ -167,13 +182,18 @@ void main() {
       }
       if (r.method == 'GET' && r.url.path == '/devices') {
         if (devicesStatus != 200) {
-          return http.Response(jsonEncode({'error': 'invalid_token'}), devicesStatus);
+          return http.Response(jsonEncode({'error': refusal ?? 'invalid_token'}), devicesStatus,
+              headers: device(refusal));
         }
         return http.Response(
             jsonEncode({'devices': devices?.call() ?? <Object>[]}), 200);
       }
       if (r.method == 'POST' && r.url.path.endsWith('/cancel')) {
-        return http.Response(jsonEncode({'cancelled': cancelStatus == 200}), cancelStatus);
+        return http.Response(jsonEncode({'cancelled': cancelStatus == 200}), cancelStatus,
+            headers: device(refusal));
+      }
+      if (r.url.path == '/devices/recovery-code' && recoveryRefusal != null) {
+        return http.Response('{}', 401, headers: device(recoveryRefusal));
       }
       return http.Response('{}', 404);
     });
@@ -181,12 +201,12 @@ void main() {
       keys: keys,
       store: ObservableEnrollmentStore(SecureEnrollmentStore(storage)),
       client: OidcEnrollmentClient(baseUrl: 'http://oidc', client: client),
-      clock: () => t0,
+      clock: () => now ?? t0,
       attestation: _NoAttestation(),
       twoKeys: true,
       auth: auth,
       loginRequest: AuthRequest.forConfig(AppConfig.resolve('')),
-      devices: SettingsClient(baseUrl: 'http://oidc', client: client),
+      devices: SettingsClient(baseUrl: 'http://oidc', client: client, proof: proof),
     );
   }
 
@@ -411,36 +431,37 @@ void main() {
   });
 
   group('a device cancelled elsewhere', () {
-    for (final status in [401, 403, 404]) {
-      test('a $status on the poll signs it out with a notice and removes the keys',
-          () async {
-        final c = build(devicesStatus: status);
-        await c.signInAndEnroll();
-        expect(c.state.phase, EnrollmentPhase.inactive);
-        await c.pollActivation();
-        expect(c.state.phase, EnrollmentPhase.notEnrolled);
-        expect(c.state.notice, EnrollStrings.of().deviceCancelled);
-        expect(c.state.record, isNull);
-        expect(storage.items, isEmpty);
-        expect(keys.keys, isNull);
-        // A later refresh does not wipe the notice.
-        await c.refresh();
-        expect(c.state.notice, isNotNull);
-      });
-    }
-
-    test('a device that is no longer listed was cancelled', () async {
-      final c = build(devices: () => []);
+    test('Biatec OIDC says so on the poll: signed out with a notice, keys removed',
+        () async {
+      final c = build(devicesStatus: 401, refusal: 'device_cancelled');
       await c.signInAndEnroll();
+      expect(c.state.phase, EnrollmentPhase.inactive);
       await c.pollActivation();
       expect(c.state.phase, EnrollmentPhase.notEnrolled);
       expect(c.state.notice, EnrollStrings.of().deviceCancelled);
+      expect(c.state.record, isNull);
       expect(storage.items, isEmpty);
+      expect(keys.keys, isNull);
+      // A later refresh does not wipe the notice.
+      await c.refresh();
+      expect(c.state.notice, isNotNull);
+    });
+
+    test('the notice stays when the app signs out by itself on a cleared store (the app gate)',
+        () async {
+      final c = build(devicesStatus: 401, refusal: 'device_cancelled');
+      await c.signInAndEnroll();
+      c.store.addListener(() {
+        if (c.store.clearCount > 0 && c.state.record != null) c.signOut();
+      });
+      await c.pollActivation();
+      expect(c.state.notice, EnrollStrings.of().deviceCancelled);
+      expect(keys.keys, isNull);
     });
 
     test('"Cancel this device" on one that is already cancelled ends clean, with the notice',
         () async {
-      final c = build(cancelStatus: 404);
+      final c = build(cancelStatus: 401, refusal: 'device_cancelled');
       await c.signInAndEnroll();
       expect(await c.cancelThisDevice(), isTrue);
       expect(c.cancelError, isNull);
@@ -449,13 +470,124 @@ void main() {
       expect(storage.items, isEmpty);
     });
 
-    test('a server error (500) on cancel is an error, not a cancellation', () async {
-      final c = build(cancelStatus: 500);
+    test('an answer that comes after the device signed out removes nothing of the next enrollment',
+        () async {
+      final c = build(devicesStatus: 401, refusal: 'device_cancelled');
       await c.signInAndEnroll();
-      expect(await c.cancelThisDevice(), isFalse);
-      expect(c.state.phase, EnrollmentPhase.inactive);
-      expect(c.cancelError, isNotNull);
+      final poll = c.pollActivation();
+      c.signOut();
+      await poll;
+      expect(keys.keys, isNotNull);
+      expect(await c.store.read(), isNotNull);
     });
+  });
+
+  // BCHAT-078: everything that is not that one answer keeps the keys.
+  group('a refusal that is not a cancellation', () {
+    Future<void> kept(EnrollmentController c) async {
+      expect(c.state.phase, EnrollmentPhase.inactive);
+      expect(c.state.record, isNotNull);
+      expect(keys.keys, isNotNull);
+      expect(await c.store.read(), isNotNull);
+    }
+
+    for (final status in [401, 403, 404, 500, 503]) {
+      test('a bare $status (a gateway, a maintenance page) changes nothing, on the poll and on cancel',
+          () async {
+        final c = build(devicesStatus: status, cancelStatus: status);
+        await c.signInAndEnroll();
+        await c.pollActivation();
+        await kept(c);
+        expect(c.waitingProblem, isNull);
+        expect(await c.cancelThisDevice(), isFalse);
+        expect(c.cancelError, isNotNull);
+        await kept(c);
+      });
+    }
+
+    test('a refused proof says to check the clock', () async {
+      final broken = build(
+          devicesStatus: 401, cancelStatus: 401, refusal: 'invalid_proof');
+      await broken.signInAndEnroll();
+      await broken.pollActivation();
+      await kept(broken);
+      expect(broken.waitingProblem, WaitingProblem.proofRefused);
+      expect(await broken.cancelThisDevice(), isFalse);
+      await kept(broken);
+    });
+
+    test('an unknown token keeps the keys, and the device does not become active by its own clock, also after a restart',
+        () async {
+      final c = build(devicesStatus: 401, refusal: 'invalid_token');
+      await c.signInAndEnroll();
+      await c.pollActivation();
+      await kept(c);
+      expect(c.waitingProblem, WaitingProblem.notRecognised);
+
+      // The app starts again two days later: the waiting time is over, the device still not active.
+      final later = build(now: t0.add(const Duration(days: 2)), devices: () => [
+            {
+              'kid': c.state.record!.kid,
+              'current': true,
+              'active': true,
+              'active_at': t0.millisecondsSinceEpoch ~/ 1000,
+            }
+          ]);
+      await later.refresh();
+      expect(later.state.phase, EnrollmentPhase.inactive);
+      expect(later.waitingProblem, WaitingProblem.notRecognised);
+      // Biatec OIDC knows it again: it was no cancellation.
+      await later.pollActivation();
+      expect(later.waitingProblem, isNull);
+      expect(later.state.phase, EnrollmentPhase.activeRecoveryPending);
+    });
+
+    test('a list without this device is no cancellation either', () async {
+      final c = build(devices: () => []);
+      await c.signInAndEnroll();
+      await c.pollActivation();
+      await kept(c);
+      expect(c.waitingProblem, WaitingProblem.notRecognised);
+    });
+
+    test('a device key that cannot sign is told apart from being offline', () async {
+      final c = build(proof: _NoProof());
+      await c.signInAndEnroll();
+      await c.pollActivation();
+      await kept(c);
+      expect(c.waitingProblem, WaitingProblem.keyUnavailable);
+      expect(requests.where((r) => r.method == 'GET'), isEmpty,
+          reason: 'the token is not sent without a proof');
+    });
+
+    test('the user can remove the enrollment from this device', () async {
+      final c = build(devicesStatus: 401, refusal: 'invalid_token');
+      await c.signInAndEnroll();
+      await c.pollActivation();
+      await c.removeFromThisDevice();
+      expect(c.state.phase, EnrollmentPhase.notEnrolled);
+      expect(c.state.notice, EnrollStrings.of().removedHere);
+      expect(storage.items, isEmpty);
+      expect(keys.keys, isNull);
+    });
+  });
+
+  group('a waiting device whose time ran out while the app was closed', () {
+    for (final (refusal, phase) in [
+      ('device_cancelled', EnrollmentPhase.notEnrolled),
+      ('invalid_token', EnrollmentPhase.inactive),
+    ]) {
+      test('its first call as an active one is refused with $refusal: it is not active', () async {
+        final c = build();
+        await c.signInAndEnroll();
+        final later = build(
+            now: t0.add(const Duration(days: 2)), recoveryRefusal: refusal);
+        await later.refresh();
+        expect(later.state.phase, phase);
+        expect(later.recoveryCodeToShow, isNull);
+        expect(keys.keys, phase == EnrollmentPhase.notEnrolled ? isNull : isNotNull);
+      });
+    }
   });
 
   group('the browser flow outlives the screen', () {

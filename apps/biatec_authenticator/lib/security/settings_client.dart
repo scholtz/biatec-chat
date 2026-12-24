@@ -287,6 +287,14 @@ class ConsentRequiredException extends ApprovalException {
   const ConsentRequiredException(super.message);
 }
 
+/// A device call that Biatec OIDC refused ([refusal] says why, when it said so), or that was not sent because no proof could be made ([keyUnavailable]).
+class DeviceCallException extends ApprovalException {
+  const DeviceCallException(super.message,
+      {super.status, this.refusal, this.keyUnavailable = false});
+  final DeviceRefusal? refusal;
+  final bool keyUnavailable;
+}
+
 /// The device and settings calls of Biatec OIDC (the mock in development),
 /// using `Authorization: Device <token>`. Biatec OIDC has no such API yet; the
 /// shapes are in `docs/required-changes-biatec-oidc.md`, rows 21 and 22.
@@ -302,30 +310,24 @@ class SettingsClient {
 
   static const _timeout = Duration(seconds: 15);
 
+  /// A proof that cannot be made is a refusal of the call, not an unexplained crash and not a silent fall back to the bearer token alone.
   Future<Map<String, String>> _auth(String method, Uri url, String token,
-          [Map<String, String> extra = const {}]) async =>
-      {
-        'Authorization': 'Device $token',
-        ...extra,
-        ...?await _proof(method, url, token),
-      };
-
-  /// The proof of possession, or null when none is configured. A proof that cannot be made is a refusal of the call, not an unexplained crash
-  /// and not a silent fall back to the bearer token alone.
-  Future<Map<String, String>?> _proof(String method, Uri url, String token) async {
-    final signer = proof;
-    if (signer == null) return null;
+      [Map<String, String> extra = const {}]) async {
     try {
-      return await signer.headers(method, url, token);
+      return await deviceCallHeaders(proof, method, url, token, extra);
     } on Object catch (e) {
-      throw ApprovalException(
-          SecurityTexts.of().text('proofFailed', {'reason': '$e'}));
+      throw DeviceCallException(
+          SecurityTexts.of().text('proofFailed', {'reason': '$e'}),
+          keyUnavailable: true);
     }
   }
 
   Future<http.Response> _send(Future<http.Response> Function() call) async {
     try {
       return await call().timeout(_timeout);
+    } on ApprovalException {
+      // No proof could be made: nothing was sent, and it is not "offline".
+      rethrow;
     } on PinningException catch (e) {
       // Not "offline": retrying will not help, and the user is told to update. The same words as PinningException.message (which stays English: the enrollment screen recognises it), in the phone's language.
       throw ApprovalException(
@@ -366,12 +368,13 @@ class SettingsClient {
     final res = await _send(
         () async => _client.get(url, headers: await _auth('GET', url, token)));
     if (res.statusCode != 200) {
-      throw ApprovalException(
+      throw DeviceCallException(
           SecurityTexts.of().text('loadDevicesFailed', {
             'status': '${res.statusCode}',
             'detail': _detail(_lenient(res)),
           }),
-          status: res.statusCode);
+          status: res.statusCode,
+          refusal: DeviceRefusal.of(res));
     }
     final json = _object(res);
     try {
@@ -392,12 +395,13 @@ class SettingsClient {
     if (res.statusCode == 200) return;
     final json = _lenient(res);
     final t = SecurityTexts.of();
-    throw ApprovalException(
+    throw DeviceCallException(
         res.statusCode == 409
             ? t.text('onlyPending')
             : t.text('cancelFailed',
                 {'status': '${res.statusCode}', 'detail': _detail(json)}),
-        status: res.statusCode);
+        status: res.statusCode,
+        refusal: DeviceRefusal.of(res));
   }
 
   /// `POST /devices/{kid}/activate`: an active device activates the pending device [kid] with [approval], the `biatec_device_approval` it signed with its approval key

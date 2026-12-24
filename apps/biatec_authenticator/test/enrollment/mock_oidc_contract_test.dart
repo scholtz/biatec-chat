@@ -11,7 +11,9 @@ import 'package:biatec_authenticator/enrollment/enrollment_state.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
+import 'package:biatec_authenticator/enrollment/enrollment_strings.dart';
 import 'package:biatec_authenticator/security/device_proof.dart';
+import 'package:biatec_authenticator/security/settings_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../approvals/support.dart';
@@ -21,7 +23,7 @@ void main() {
   const url = String.fromEnvironment('MOCK_OIDC_URL');
   final baseUrl = url.isNotEmpty ? url : null;
 
-  /// An install, and the signer of its device proofs. The app's enrollment client takes no signer yet (BCHAT-076, T-279), so only the test's own call uses it.
+  /// An install, and the signer of its device proofs: its clients use it as in the app, and so does the test's own call.
   (EnrollmentController, DeviceProofSigner) install(DateTime Function() clock) {
     final keys = randomSoftwareKeyStore();
     final store = ObservableEnrollmentStore(MemoryEnrollmentStore());
@@ -29,7 +31,8 @@ void main() {
     final controller = EnrollmentController(
       keys: keys,
       store: store,
-      client: OidcEnrollmentClient(baseUrl: baseUrl!),
+      client: OidcEnrollmentClient(baseUrl: baseUrl!, proof: proof),
+      devices: SettingsClient(baseUrl: baseUrl, proof: proof),
       clock: clock,
     );
     return (controller, proof);
@@ -49,7 +52,6 @@ void main() {
     expect(a.state.phase, EnrollmentPhase.inactive, reason: a.state.error);
     // Bob has none: his first device is active at once (rule 7, T-252), and the app goes on to the recovery code.
     expect(b.state.phase, EnrollmentPhase.activeRecoveryPending, reason: b.state.error);
-    // infra/ci/authenticator_contract.mjs reads this reason: with device proofs required, it is the one failure that is "not yet".
     expect(b.recoveryCodeToShow, matches(RegExp(r'^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$')),
         reason: b.recoveryCodeError);
     expect(a.state.record!.kid, isNot(b.state.record!.kid));
@@ -75,5 +77,19 @@ void main() {
     await a.acknowledgeRecoveryCode();
     expect(a.state.phase, EnrollmentPhase.active);
     expect(a.recoveryCodeToShow, isNull);
+
+    // A waiting device asks whether it is active, and is told when it was cancelled from another one.
+    final (c, _) = install(() => now);
+    await c.enroll(loginToken: 'login-alice');
+    now = DateTime.now().toUtc();
+    await c.pollActivation();
+    expect(c.state.phase, EnrollmentPhase.inactive, reason: c.state.error);
+    expect(c.waitingProblem, isNull);
+    await SettingsClient(baseUrl: baseUrl!, proof: proofOfA)
+        .cancelDevice(token, c.state.record!.kid);
+    await c.pollActivation();
+    expect(c.state.phase, EnrollmentPhase.notEnrolled);
+    expect(c.state.notice, EnrollStrings.of().deviceCancelled);
+    expect(await c.store.read(), isNull);
   }, skip: baseUrl == null ? 'set MOCK_OIDC_URL to run' : false);
 }

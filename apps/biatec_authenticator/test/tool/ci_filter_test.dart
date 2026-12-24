@@ -50,8 +50,7 @@ void main() {
     final proof = text.indexOf('MOCK_DEVICE_PROOF: "1"');
     expect(proof, greaterThan(runs.first.start));
     expect(proof, lessThan(runs.last.start));
-    expect(text,
-        contains(RegExp(r'ENROLLMENT_WITH_PROOF: (not-yet|required)\s')));
+    expect(text, contains(RegExp(r'ENROLLMENT_WITH_PROOF: required\s')));
   });
 
   test('everything that is not a pull request runs the authenticator jobs', () {

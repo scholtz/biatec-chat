@@ -1,7 +1,7 @@
 // The authenticator's contract tests against the repository's own mock Biatec OIDC, started here on 127.0.0.1 (BCHAT-090). No real Biatec OIDC,
 // no secrets. Needs Node 22.18+, Flutter, `pnpm install --filter mock-oidc...` and `flutter pub get`. Run from anywhere:
 //   MOCK_OIDC_URL=http://127.0.0.1:8089 node infra/ci/authenticator_contract.mjs
-//   MOCK_OIDC_URL=http://127.0.0.1:8089 MOCK_DEVICE_PROOF=1 ENROLLMENT_WITH_PROOF=not-yet node infra/ci/authenticator_contract.mjs
+//   MOCK_OIDC_URL=http://127.0.0.1:8089 MOCK_DEVICE_PROOF=1 ENROLLMENT_WITH_PROOF=required node infra/ci/authenticator_contract.mjs
 //   node infra/ci/authenticator_contract.mjs --self-test
 // Without MOCK_DEVICE_PROOF: every contract test file, except the one that needs a mock in proof mode. With it: that file, and the enrollment. The tests skip themselves when something is missing, so a skipped test, or a file in which none ran, fails here.
 import { spawn } from "node:child_process";
