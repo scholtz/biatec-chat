@@ -418,7 +418,7 @@ class OnboardingTexts extends Texts {
     'checking': 'Kontroluje sa…',
     'loginTokenLabel': 'Prihlasovací token',
     'loginTokenHelpMock':
-        'Iba ladiace verzie: pripravený token testovacieho servera (mock)',
+        'Iba ladiace verzie: token servera mock',
     'loginTokenHelp': 'Z nového prihlásenia do Biatec OIDC',
     'hideToken': 'Skryť token',
     'showToken': 'Zobraziť token',

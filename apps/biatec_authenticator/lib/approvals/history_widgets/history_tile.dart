@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
 import '../history_store.dart';
+import '../widgets/amount_text.dart';
 import 'day_groups.dart';
 import 'history_shown.dart';
 import 'history_status.dart';
@@ -63,7 +64,7 @@ class HistoryTile extends StatelessWidget {
                     children: [
                       StatusChip(decision: entry.decision),
                       const SizedBox(height: AppSpacing.s),
-                      Text(summary,
+                      AmountText(summary,
                           style: theme.textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w600)),
                       const SizedBox(height: AppSpacing.xs),

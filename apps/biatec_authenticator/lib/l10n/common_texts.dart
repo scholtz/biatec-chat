@@ -66,7 +66,7 @@ class CommonTexts extends Texts {
         'Zabezpečené úložisko tohto zariadenia sa neotvorilo. Vaša registrácia sa nestratila. Skúste to znova, a ak to stále nepôjde, reštartujte aplikáciu.',
     'recoveryTitle': 'Uložte si obnovovací kód',
     'recoveryMessage':
-        'Zobrazí sa iba raz a ak toto zariadenie stratíte, umožní vám nahradiť ho.',
+        'Zobrazí sa iba raz a umožní vám nahradiť toto zariadenie, ak ho stratíte.',
     'showCode': 'Zobraziť kód',
     'newRequest': 'Nová žiadosť o schválenie',
     'open': 'Otvoriť',

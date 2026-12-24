@@ -455,7 +455,7 @@ navigator, so back goes up inside a tab first, then to Codes, and only then leav
 ## Language (T-251)
 
 - The app is in English and Slovak and follows the phone's language (Slovak for `sk`, English for every other). Each area has one class of texts with an `en` and an `sk` map (`lib/l10n/texts.dart`); tests check that both have the same keys and placeholders, and `test/l10n/no_literal_text_test.dart` refuses a sentence written into a widget or into native code.
-- Amounts and dates on a screen go through `lib/l10n/formats.dart`: `1 500,000000 USDC` and `20. 10. 2026 14:30` in Slovak, the value as received in English. It works on the text of the amount, so no digit is lost or rounded. What is signed, sent, compared and stored keeps the original form; the history makes its line from the signed details when it is shown.
+- Amounts and dates on a screen go through `lib/l10n/formats.dart`: `1 500,000000 USDC` and `20. 10. 2026 14:30` in Slovak, the value as received in English. It works on the text of the amount, so no digit is lost or rounded, and a large amount gets smaller letters instead of breaking inside its number (`AmountText`). What is signed, sent, compared and stored keeps the original form; the history makes its line from the signed details when it is shown.
 - The prompts the system draws (biometric check, vault) get their title and Cancel button from Dart. The words for a failed prompt come from its error code (`KeyTexts`).
 
 ## Privacy and erase (T-233)

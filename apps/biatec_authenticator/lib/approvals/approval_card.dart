@@ -11,6 +11,7 @@ import 'cards/relying_party_card.dart';
 import 'consent_request.dart';
 import 'receipt.dart';
 import 'widgets/amount_hero.dart';
+import 'widgets/amount_text.dart';
 import 'widgets/fact_row.dart';
 
 /// The approval card: every fact comes from the fetched authorization
@@ -147,12 +148,12 @@ class ApprovalCard extends StatelessWidget {
             key: Key('transfer-$i'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(amountWithUnit(e.amount, e.asset.symbol, locale),
-                  key: Key('transfer-$i-amount'),
+              AmountText(amountWithUnit(e.amount, e.asset.symbol, locale),
+                  textKey: Key('transfer-$i-amount'),
                   style: theme.textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.w700)),
-              Text(e.fiat?.textIn(locale) ?? t.text('valueUnknown'),
-                  key: Key('transfer-$i-fiat')),
+              AmountText(e.fiat?.textIn(locale) ?? t.text('valueUnknown'),
+                  textKey: Key('transfer-$i-fiat')),
               Fact(t.text('to'), e.receiver,
                   mono: true, key: Key('transfer-$i-receiver')),
               Text(t.text('assetLine', {

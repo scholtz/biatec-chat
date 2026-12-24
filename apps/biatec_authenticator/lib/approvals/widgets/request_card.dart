@@ -7,6 +7,7 @@ import '../../text/rp_strings.dart';
 import '../approval_texts.dart';
 import '../approval_controller.dart' show clientLabel, summarize;
 import '../consent_request.dart';
+import 'amount_text.dart';
 import 'expiry.dart';
 
 /// One pending request in the list: who asks, what for (the amount first), and how long is left, as words and as a ring. The whole card opens the request. A screen reader hears it as one button with everything in full.
@@ -109,7 +110,7 @@ class RequestCard extends StatelessWidget {
                     children: [
                       Text(who, style: theme.textTheme.labelLarge),
                       const SizedBox(height: AppSpacing.xs),
-                      Text(headline,
+                      AmountText(headline,
                           style: theme.textTheme.titleLarge
                               ?.copyWith(fontWeight: FontWeight.w700)),
                       Text(sub, style: theme.textTheme.bodyMedium),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
 import '../approval_texts.dart';
+import 'amount_text.dart';
 
 /// What the user is approving, large: the amount and its value in the user's currency. The two texts have every digit of the authorization details. A screen reader hears one sentence with both, in full.
 class AmountHero extends StatelessWidget {
@@ -34,11 +35,11 @@ class AmountHero extends StatelessWidget {
               style: theme.textTheme.labelLarge
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           const SizedBox(height: AppSpacing.xs),
-          Text(amount,
-              key: amountKey,
+          AmountText(amount,
+              textKey: amountKey,
               style: theme.textTheme.headlineMedium
                   ?.copyWith(fontWeight: FontWeight.w700)),
-          Text(fiat, key: fiatKey, style: theme.textTheme.titleMedium),
+          AmountText(fiat, textKey: fiatKey, style: theme.textTheme.titleMedium),
         ]),
       ),
     );

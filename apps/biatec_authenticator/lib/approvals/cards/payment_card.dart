@@ -4,6 +4,7 @@ import '../../l10n/formats.dart';
 import '../../text/rp_strings.dart';
 import '../../theme.dart';
 import '../consent_request.dart';
+import '../widgets/amount_text.dart';
 import '../widgets/fact_row.dart';
 import 'relying_party_card.dart';
 
@@ -29,8 +30,8 @@ class PaymentCardBody extends StatelessWidget {
         container: true,
         label: '${s.t('paymentHeading')}: $shown',
         child: ExcludeSemantics(
-          child: Text(shown,
-              key: const Key('payment-amount'),
+          child: AmountText(shown,
+              textKey: const Key('payment-amount'),
               style: theme.textTheme.displaySmall
                   ?.copyWith(fontWeight: FontWeight.w800)),
         ),

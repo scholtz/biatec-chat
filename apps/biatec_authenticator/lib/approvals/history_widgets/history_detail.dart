@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../theme.dart';
 import '../../ui/ui.dart';
 import '../history_store.dart';
+import '../widgets/amount_text.dart';
 import '../widgets/fact_row.dart';
 import '../widgets/mono.dart';
 import 'day_groups.dart';
@@ -64,8 +65,8 @@ class HistoryDetailScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.s),
           Semantics(
             header: true,
-            child: Text(shownSummary(entry, format.locale),
-                key: const Key('receipt-summary'),
+            child: AmountText(shownSummary(entry, format.locale),
+                textKey: const Key('receipt-summary'),
                 style: theme.textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.w700)),
           ),

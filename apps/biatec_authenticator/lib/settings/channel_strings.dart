@@ -50,7 +50,7 @@ class ChannelStrings {
     'stayOn':
         'On: the app keeps a connection to Biatec OIDC and shows a notification as soon as a request arrives, also when the app is closed.',
     'stayBattery':
-        'This keeps the app running in the background with a permanent notification, which uses battery.',
+        'When it is on, the app keeps running in the background with a permanent notification, which uses battery.',
     'batteryTitle': 'Allow background use',
     'batteryBody':
         'To stay connected, the app should be exempt from battery optimisation. You can change this later in the system settings.',
@@ -73,7 +73,7 @@ class ChannelStrings {
     'stayOn':
         'Zapnuté: aplikácia udržiava spojenie s Biatec OIDC a hneď po príchode žiadosti zobrazí upozornenie, aj keď je zatvorená.',
     'stayBattery':
-        'Aplikácia vtedy beží na pozadí so stálym upozornením, čo spotrebúva batériu.',
+        'Po zapnutí aplikácia beží na pozadí so stálym upozornením, čo spotrebúva batériu.',
     'batteryTitle': 'Povoliť beh na pozadí',
     'batteryBody':
         'Aby aplikácia zostala pripojená, mala by byť vyňatá z optimalizácie batérie. Neskôr to môžete zmeniť v nastaveniach systému.',

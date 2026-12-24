@@ -100,7 +100,7 @@ class SecurityTexts extends Texts {
     'readFirst': 'Najprv si prečítajte',
     'phoneAsks': 'Telefón si overí, že ste to vy',
     'phoneAsksBody':
-        'Zmena sa uplatní až potom, čo ju potvrdíte odtlačkom prsta alebo tvárou.',
+        'Akcia sa vykoná až potom, čo ju potvrdíte odtlačkom prsta alebo tvárou.',
     'notEnrolled': 'Toto zariadenie nie je zaregistrované.',
     'cancelledHere':
         'Táto registrácia bola zrušená. Ak chcete toto zariadenie používať, zaregistrujte ho znova.',
