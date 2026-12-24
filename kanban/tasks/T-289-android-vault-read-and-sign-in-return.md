@@ -11,7 +11,7 @@ conflicts_with: [T-279, T-281, T-282]
 issue: "#510"
 branch: "task/T-289"
 owner: "worker-T-289"
-taken_by: ""
+taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-24
 updated: 2026-12-24
