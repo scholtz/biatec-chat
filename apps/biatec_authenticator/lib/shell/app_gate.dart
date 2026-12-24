@@ -96,6 +96,7 @@ class _AppGateState extends State<AppGate> {
   }
 
   Future<void> _checkRelease() async {
+    if (!mounted) return;
     final record = _enrollment.state.record;
     if (record == null) return;
     bool released;
@@ -106,6 +107,7 @@ class _AppGateState extends State<AppGate> {
     }
     if (mounted && released != _released) setState(() => _released = released);
   }
+
   Timer? _timeout;
   _Startup _startup = _Startup.loading;
 
@@ -181,7 +183,10 @@ class _AppGateState extends State<AppGate> {
     final active = _usable;
     final enrolled = _enrollment.state.record != null;
     if (enrolled && _wasWithout) {
-      widget.lock.acceptForNewEnrollment(_release.forgetHistory);
+      // The app may still be open from before (it was signed out a moment ago), so what was set aside is settled here too, not only at the next unlock.
+      widget.lock
+          .acceptForNewEnrollment(_release.forgetHistory)
+          .whenComplete(_checkRelease);
     }
     // Only a store that answered "nothing" counts, not a start that has not read it yet.
     _wasWithout = !enrolled &&

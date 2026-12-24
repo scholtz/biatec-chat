@@ -289,7 +289,10 @@ class _AppShellState extends State<AppShell> {
         SafeArea(bottom: false, child: Column(children: header)),
       Expanded(
           child: MediaQuery.removePadding(
-              context: context, removeTop: header.isNotEmpty, child: tabs)),
+              context: context,
+              removeTop: header.isNotEmpty,
+              // A container of its own: the navigator of a tab hides from a screen reader what is painted before it, which is the header.
+              child: Semantics(container: true, child: tabs))),
     ]);
     return PopScope(
       canPop: false,

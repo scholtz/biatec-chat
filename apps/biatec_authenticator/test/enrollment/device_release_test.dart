@@ -149,6 +149,7 @@ void main() {
 
     testWidgets('going on without a backup: the accounts that still open stay, and the phone is enrolled again when the user wants',
         (tester) async {
+      final semantics = tester.ensureSemantics();
       final (rig, auth, lock) = await changed(tester);
       await rig.codes.addAccount(account(seed: 1));
       await tester.ensureVisible(find.byKey(const Key('continue-without-backup')));
@@ -161,6 +162,8 @@ void main() {
       expect(await rig.codes.vault.list(), hasLength(1),
           reason: 'its key still works, so it is not given up');
       expect(find.byKey(const Key('enroll-again')), findsOneWidget);
+      expect(spoken(tester), contains('Enroll this phone again'),
+          reason: 'a screen reader finds it too');
 
       // On every tab, also after another lock.
       rig.shell.select(AppTab.codes);
@@ -174,6 +177,16 @@ void main() {
       await tester.tap(find.byKey(const Key('confirm-enroll-again')));
       await tester.pumpAndSettle();
       expect(find.byType(EnrollmentScreen), findsOneWidget);
+
+      // Enrolled anew while the app is still open: settled at once.
+      await rig.settings.enrollment.write(enrolled('new', 'alice'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byKey(const Key('enroll-again')), findsNothing);
+      expect(await storage.read(key: releasedStorageKey), isNull);
+      semantics.dispose();
       await rig.dispose(tester);
     });
 
