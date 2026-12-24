@@ -18,8 +18,9 @@
     <!-- Hardening (BCHAT-008): nothing is backed up or transferred, cleartext traffic is forbidden (the debug manifest allows it for the local
          mock only), MainActivity (the launcher) and LoginRedirectActivity (the browser's way back) are the only exported components; the one service (StayConnectedService) and the boot receiver are not exported. Libraries add their own components when the
          manifests are merged; test/platform_hardening_test.dart checks this file, and CI checks the merged release manifest after the release build.
-         taskAffinity="" (for every activity, those of the libraries too): no other app can name this app's task and place its own activity in it, which Android up to
-         version 10 allows (StrandHogg). Any other value could be read from the APK and copied. -->
+         taskAffinity="" (for every activity, those of the libraries too): no other app can get its activity into this app's task by declaring the same affinity, which
+         Android up to version 10 allows (StrandHogg). Any other value could be read from the APK and copied. It does not stop two other things: StrandHogg 2.0
+         (CVE-2020-0096) on Android 9 without the security patch of May 2020, which only that patch prevents, and another app that opens MainActivity inside its own task. -->
     <application
         android:label="Biatec Authenticator"
         android:name="${applicationName}"
@@ -66,7 +67,7 @@
         <!-- The in-app login (T-242): flutter_appauth opens the system browser and the browser returns to this activity through the app link below (Android verifies
              the link against https://<host>/.well-known/assetlinks.json: a deployment prerequisite of Biatec OIDC, docs/required-changes-biatec-oidc.md). It is exported
              because the browser must be able to start it, so its one filter is a verified https link on the two Biatec OIDC hosts and nothing else; the custom scheme a debug
-             build uses is declared in the debug manifest only. It passes the answer on to AppAuth's receiver in the app's own task (LoginRedirectActivity.kt says why). -->
+             build uses is declared in the debug manifest only. The hosts and the path come from build.gradle.kts. It passes the answer, and nothing else, on to AppAuth's receiver in the app's own task (LoginRedirectActivity.kt says why). -->
         <activity
             android:name=".LoginRedirectActivity"
             android:exported="true"
@@ -75,13 +76,13 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="https" android:host="oidc.biatec.io" android:pathPrefix="/app/authenticator/callback"/>
+                <data android:scheme="https" android:host="${loginHost}" android:pathPrefix="${loginPath}"/>
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="https" android:host="stage.oidc.biatec.io" android:pathPrefix="/app/authenticator/callback"/>
+                <data android:scheme="https" android:host="${loginStageHost}" android:pathPrefix="${loginPath}"/>
             </intent-filter>
         </activity>
         <!-- AppAuth's two activities, started by the app only and always in its own task. tools:node="replace" drops the receiver's own filter (a custom scheme any app

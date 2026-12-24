@@ -2,6 +2,7 @@
 // files (flutter test runs from the package root); the merged release manifest, which also holds what libraries add, is checked in CI after the release build.
 import 'dart:io';
 
+import 'package:biatec_authenticator/config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Every data domain Android can back up or transfer; the extraction rules must exclude each one.
@@ -192,7 +193,7 @@ void main() {
       expect(redirect, isNot(contains('android:scheme="io.biatec')));
       // The custom scheme fallback of a debug build.
       expect(debugManifest, contains('".LoginRedirectActivity"'));
-      expect(debugManifest, contains('android:scheme="io.biatec.authenticator"'));
+      expect(debugManifest, contains('android:scheme="\${loginDebugScheme}"'));
       expect(profileManifest, isNot(contains('RedirectActivity')));
       expect(profileManifest, isNot(contains('RedirectUriReceiverActivity')));
     });
@@ -206,6 +207,29 @@ void main() {
       for (final m in [manifest, debugManifest, profileManifest]) {
         expect(affinities(m), everyElement(isEmpty));
       }
+    });
+
+    test('#510: the filters and the check of the return address have one source, which agrees with the Dart side',
+        () {
+      for (final host in ['loginHost', 'loginStageHost']) {
+        expect(manifest,
+            contains('android:host="\${$host}" android:pathPrefix="\${loginPath}"'));
+      }
+      String value(String name) =>
+          RegExp('val $name = "([^"]*)"').firstMatch(gradle)!.group(1)!;
+      expect({value('loginHost'), value('loginStageHost')}, AppConfig.appLinkHosts);
+      expect(value('loginPath'), AppConfig.appLinkPath);
+      expect(
+          value('loginDebugLink')
+              .replaceFirst(r'$loginDebugScheme', value('loginDebugScheme')),
+          AppConfig.debugRedirectUri);
+      // The activity checks with the values the build puts there, not with its own.
+      final redirect = read(
+          'android/app/src/main/kotlin/io/biatec/authenticator/LoginRedirectActivity.kt');
+      expect(redirect,
+          contains('isLoginAnswer(answer.toString(), BuildConfig.LOGIN_REDIRECTS)'));
+      expect(gradle, contains('javaArray(loginLinks))'));
+      expect(gradle, contains('javaArray(loginLinks + loginDebugLink))'));
     });
 
     test('#510: the login finds its way back without an affinity', () {
@@ -355,6 +379,12 @@ void main() {
           .allMatches(redirect)
           .map((m) => m.group(1))
           .toSet();
+      expect(
+          RegExp(r'android:host="([^"]*)"')
+              .allMatches(redirect)
+              .map((m) => m.group(1))
+              .toSet(),
+          AppConfig.appLinkHosts);
       expect(schemes, {'https'},
           reason: 'a release build returns from the browser through an app link only');
     },

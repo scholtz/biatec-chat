@@ -5,6 +5,10 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.os.Bundle
 
+/** Whether [address] is one of the [redirects], with or without a query. They are whole addresses (scheme, host and path), so nothing else can match. */
+internal fun isLoginAnswer(address: String, redirects: Array<String>): Boolean =
+    redirects.any { address == it || address.startsWith("$it?") }
+
 /**
  * Where the browser returns after the in-app login. It has no screen: it hands the address to AppAuth's receiver in the app's own task and closes.
  *
@@ -13,14 +17,20 @@ import android.os.Bundle
  * affinity, and up to Android 10 it then gets its activity into this app's task (StrandHogg). So the task is named here instead of being looked up:
  * [ActivityManager.AppTask] reaches the tasks of this app only.
  *
- * Any app can start this activity, as it could AppAuth's receiver: AppAuth accepts an answer only when a sign-in waits and its `state` matches.
+ * Any app can start this activity, as it could AppAuth's receiver. Only a return address of this build is passed on ([isLoginAnswer]); anything else closes the
+ * activity and leaves a waiting sign-in alone (AppAuth crashes on an opaque address, such as `mailto:x`). An app that knows the return address can still end
+ * a waiting sign-in: AppAuth takes an answer with `error=` before it looks at `state`. It cannot complete one: an answer without an error needs the right `state`.
  */
 class LoginRedirectActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val answer = intent.data
+        if (answer == null || !isLoginAnswer(answer.toString(), BuildConfig.LOGIN_REDIRECTS)) {
+            close()
+            return
+        }
         val task = appTask()
-        if (answer != null && task != null) {
+        if (task != null) {
             // By name: the class is an implementation detail of flutter_appauth, not on this module's compile classpath.
             val receiver = Intent().setClassName(this, "net.openid.appauth.RedirectUriReceiverActivity").setData(answer)
             task.startActivity(this, receiver, null)
@@ -28,7 +38,11 @@ class LoginRedirectActivity : Activity() {
             // The app was closed meanwhile, so nothing waits for the answer: open the app instead of leaving the user in the browser.
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        // The browser usually started this in a task of its own, which must not stay in the recent apps list.
+        close()
+    }
+
+    /** The browser usually started this in a task of its own, which must not stay in the recent apps list. */
+    private fun close() {
         if (isTaskRoot) finishAndRemoveTask() else finish()
     }
 
