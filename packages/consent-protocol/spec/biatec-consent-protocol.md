@@ -161,6 +161,36 @@ details_hash (base64url)    3D1GsRmJXZ2aRlpkmod9SNQRSLWJsxi1dfgV3XaZF7c
 
 The origin is part of the hashed object: the same payment without it hashes to `b2PVUKD24wUOKSiIlgXGGUi5aGY0xDrOEbTynZ7A-HA`. One character of the creditor IBAN changed (`DE89370400440532013001` instead of `DE89370400440532013000`) gives `7GT9fJfJrRbKOcU278OAD0xH25t7eMzkLTbZkPnwlbk`, and the altered IBAN also fails its check digits; `vectors/receipts-1.2.json` contains a receipt signed over such an altered payment next to the original hash (`payment-approve-iban-altered-REFUSED`) that every verifier MUST refuse.
 
+### 3.7 What a device does not know, and how a member is added
+
+The device signs `authorization_details` exactly as it received them, so everything in them MUST be on the card. A device that finds something there it cannot show never approves the request:
+
+- **Inside `authorization_details`, at every depth**: a member that is not in the schema of the type the device was built with, whatever its value (a `null` member is a member, and names are compared exactly), a value of another type than the schema says, or a `biatec_transaction` that contradicts itself (`value_known` true with a transfer without `fiat_value` or an application that is not trusted, neither a transfer nor an application, application 0 marked trusted). The same holds for a `binding_message` that breaks the text rules. The device draws nothing of such a request, tells the user that the request cannot be shown and the app may need an update, and refuses to approve. The user can still **deny**: a `deny` receipt restates the details as received, and the server that sent them MUST accept it like any other `deny` (the schema of a server that sends a member has it). When a server refuses it all the same, nothing was approved and the request runs out. The exception is a request for which no valid receipt could exist (an unknown `type`, a relying-party object with a value or a text its schema and chapter 15 refuse, a relying-party `bound_hash` that is not the hash of the details): it can only be dismissed on the device and runs out.
+- **In the request object around the details and in `client`**: a member the device does not know is ignored. It is not signed. A server MUST NOT rely on the user having seen it, and its value MUST NOT change while the request is open (the device compares the whole object with what it showed before it signs, and shows the request again when they differ). Whatever a user has to know before approving belongs in `authorization_details`.
+- **What else is signed.** Every signed member outside the details is either on the card or in this list (a 1.0 request is never approved, so its client is not listed). The device checks its form first; one of another form makes the request one that can only be denied, like an unknown member.
+
+  | Signed member | On the card | Checked by the device |
+  | --- | --- | --- |
+  | `client_fingerprint` (from `client.fingerprint`) | for a client without a proven domain; with one, the domain stands for it | 16 lowercase hex characters |
+  | `client.domain` (signed only as `domain` of a link statement, section 14.3; elsewhere it names the client) | yes, when proven | the host pattern of the schema |
+  | `binding_message` | yes, in the area for text of the client; empty for a client without a proven domain | chapter 15 |
+  | `expiry` | as the time left | 0 to 8640000000000, the last second a Dart or JavaScript date can hold; a link with a later time is refused |
+  | `binding_code`, `decision`, `remember` | what the user typed, pressed and ticked | - |
+  | `details_hash` (1.2) | no: it is computed by the device from the details on the card | equal to `bound_hash` |
+  | `auth_req_id` | **no**: the identifier of the request | equal to the one the device asked for |
+  | `sub` | **no**: the pairwise subject, which means nothing to the user | a string |
+  | `link_id`, `nonce`, `issued_at`, `kid` (link statement) | **no**: identifiers, the time and the key of the signature | the first two against their patterns |
+
+- **Names that occur twice.** RFC 8785 requires I-JSON (RFC 7493), so a server MUST NOT send an object with a repeated member name. A device whose JSON parser keeps the last one draws and signs that same one.
+
+**Adding a member** to the details of an existing type, or allowing a value the schema refuses today, is therefore a change that installed apps refuse until they are updated. The order is:
+
+1. The schema and the specification change, and a release of the authenticator shows the new member.
+2. Biatec OIDC raises the minimum build (`X-Biatec-Min-App-Build`) to that release, so older apps ask for the update before they are asked for an approval.
+3. Only then does Biatec OIDC send the member. An app that did not see the new minimum yet refuses to approve, and never signs what it does not show.
+
+Authenticator builds from before this rule show a transaction without the member and sign it. The minimum build of step 2 is what stops them, so step 3 MUST NOT come before it. A new `type` follows the same order. A member that must reach old apps without any effect on them goes outside the details.
+
 ## 4. Step-up entry
 
 The client calls a wallet endpoint (`POST /wallet/{network}/{address}/sign` or `PUT /wallet/limits`) with an ordinary token. The CIBA request inherits that token's scopes and audience, so the elevated token carries the same `sign` or `manage-limits` scope and resource and can be presented straight back to the wallet endpoint. Biatec OIDC decides consent is needed (value above the user's threshold, an unknown value, a client the user has not linked yet or that registered less than 24 hours ago, the client sent `requireConsent: true`, or the user set "always ask" for this client), opens the request itself and answers with an RFC 9470 challenge:
@@ -685,7 +715,7 @@ A party removes pins that no longer appear in the list (a phone the user removed
 
 One normative section for every string a relying party supplies (`creditor_name`, `creditor_account.identification`, `creditor_account.scheme`, `remittance`, the `context` members of a login, the `title`, `label` and `value` of an action, the `user_label` of a link), for the `binding_message` of any client (section 5) and for the user's own text (the `label` of a settings change, section 8.2). Everything in this chapter is an input rule: a violation is **refused, never stripped, normalized or truncated**, by the server that receives the string and again by the device that renders it, because the device does not trust the server. A string that would be accepted on one reading and refused on another is refused.
 
-1. **Normalization.** Unicode NFC.
+1. **Normalization.** Unicode NFC, checked in full: the text equals its own normalization. A letter followed by a combining mark is refused only when it is not NFC, for example because a precomposed letter exists (`e` and U+0301). Where none exists the pair is ordinary NFC text and MUST be accepted: the "ọ́" (U+1ECD, U+0301) of Yoruba, a stressed Cyrillic "а́". `text-rules.json` has both kinds. An implementation without a normaliser needs the decomposition data of Unicode, not a rule about scripts.
 2. **Length.** Counted in code points (not UTF-16 units, not bytes): at least 1 and at most the maximum of the member. An optional member is absent, never empty.
 3. **No control characters** (general category Cc: U+0000 to U+001F and U+007F to U+009F, which includes the tab).
 4. **No bidirectional controls**: U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F and U+061C.
@@ -715,10 +745,12 @@ Version 1.2 is additive: nothing of 1.1 changes, `biatec_transaction` and `biate
 
 ## 17. Rules added to 1.2
 
-These rules only refuse more. No signed member, no constraint of a schema and no existing vector changed, so every receipt issued before stays valid, verifiers need no change, and an authenticator that does not know the rules shows and signs only what passed them at the server.
+These rules only refuse more (rule 4 on the device, the others at the server). No signed member, no constraint of a schema and no existing vector changed, so every receipt issued before stays valid, verifiers need no change, and an authenticator that does not know the rules shows and signs only what passed them at the server.
 
 1. **Fee ceiling** (section 3.1): at most 300,000 microalgos for a group, otherwise `403 consent_unsupported_operation`.
 2. **Application calls** (section 3.1): only a plain call and an opt-in; update, delete, close-out and clear-state are `403 consent_unsupported_operation`. Trusting an application covers no more than that.
 3. **`binding_message`** (section 5) obeys the relying-party profile of the text rules, for every client, otherwise `400 invalid_request`.
 
-A signed `fee` or `operation` member was not added on purpose: an authenticator already installed does not show a member it does not know and would sign it all the same.
+4. **Unknown members** (section 3.7): a device approves nothing whose details it cannot show in full, and can still deny it. Members are added in the order given there.
+
+A signed `fee` or `operation` member was not added on purpose: an authenticator from before rule 4 does not show a member it does not know and would sign it all the same, and a newer one refuses to approve the request until it is updated.

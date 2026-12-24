@@ -220,6 +220,22 @@ class ActionDetail extends RelyingPartyDetail {
   }
 }
 
+/// A request of a type this app knows that it cannot show in full: a member it does not know at any depth of the details, a value that breaks the schema, or a
+/// `binding_message` that breaks the text rules. Nothing of it is drawn and it is never approved. It can be denied: the receipt restates what Biatec OIDC holds,
+/// and refusing something is safe without seeing all of it.
+class UnshownDetail extends AuthorizationDetail {
+  const UnshownDetail(this.reason, {this.detailsHash});
+
+  /// For tests and diagnostics only; never shown.
+  final String reason;
+
+  /// The `details_hash` of a relying party's details; null for a wallet type.
+  final String? detailsHash;
+
+  @override
+  String get boundHash => detailsHash ?? '';
+}
+
 /// A detail this app cannot show: an unknown type, a relying-party type of a build without them, a schema failure or a text-rule violation. Nothing of it is drawn and it cannot be approved or
 /// denied here (a receipt over it could not be a valid one).
 class UnsupportedDetail extends AuthorizationDetail {

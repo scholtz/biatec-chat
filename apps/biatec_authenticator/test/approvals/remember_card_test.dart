@@ -253,7 +253,7 @@ void main() {
         'domain': 'bücher.example',
         'linked': true
       };
-      final c = ConsentRequest.fromJson(json).client;
+      final c = ConsentRequest.received(json).client;
       expect(clientLabel(c), 'Unproven application 68dc-f7ce-89a9-43b0');
     });
 

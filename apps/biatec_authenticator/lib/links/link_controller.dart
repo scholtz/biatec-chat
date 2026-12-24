@@ -212,6 +212,7 @@ class LinkController extends ChangeNotifier {
   Future<void> approve(String typed, {bool confirmedUnproven = false}) async {
     final shown = _request;
     if (_phase != LinkPhase.ready || shown == null) return;
+    final erases = history.erases;
     final s = RpStrings.of();
     typed = typed.trim();
     if (!_codeFormat.hasMatch(typed)) {
@@ -270,9 +271,9 @@ class LinkController extends ChangeNotifier {
       _sent = false;
       switch (outcome) {
         case LinkDone(status: 'linked'):
-          await _remember(shown, LinkDecision.approve, body);
           _set(LinkPhase.linked);
           _notifyLinked();
+          await _remember(shown, LinkDecision.approve, body, erases);
         case LinkWrongCode(:final attemptsRemaining):
           _attemptsRemaining = attemptsRemaining;
           _set(LinkPhase.ready,
@@ -301,6 +302,7 @@ class LinkController extends ChangeNotifier {
   Future<void> deny() async {
     final shown = _request;
     if (_phase != LinkPhase.ready || shown == null) return;
+    final erases = history.erases;
     _set(LinkPhase.working);
     try {
       final (token, device) = await _device();
@@ -318,8 +320,8 @@ class LinkController extends ChangeNotifier {
       _sent = false;
       switch (outcome) {
         case LinkDone(status: 'denied'):
-          await _remember(shown, LinkDecision.deny, body);
           _set(LinkPhase.denied);
+          await _remember(shown, LinkDecision.deny, body, erases);
         case LinkClosed():
           _set(LinkPhase.closed);
         case LinkWrongCode():
@@ -354,16 +356,25 @@ class LinkController extends ChangeNotifier {
     }
   }
 
-  Future<void> _remember(
-      LinkRequest request, LinkDecision decision, Map<String, Object?> body) async {
-    try {
+  late final HistoryRecorder _recorder = HistoryRecorder(history, () {
+    if (!_disposed) notifyListeners();
+  });
+
+  /// The decision went through and is not in the history of this phone (see [HistoryRecorder.notSaved]).
+  bool get recordNotSaved => _recorder.notSaved;
+
+  /// Called after the result is shown. [erases] is that of the history when the decision began (see [HistoryStore.add]).
+  Future<void> _remember(LinkRequest request, LinkDecision decision,
+      Map<String, Object?> body, int erases) {
+    final decidedAt = now;
+    return _recorder.add(() {
       final signed = (body['signed'] as Map).cast<String, Object?>();
-      await history.add(HistoryEntry(
+      return HistoryEntry(
         authReqId: request.linkId,
         decision: decision.wire,
         summary: RpStrings.en.t('linkSummary'),
         clientLabel: clientLabel(request.client, const Locale('en')),
-        decidedAt: now,
+        decidedAt: decidedAt,
         receipt: {
           'version': 'link',
           'signed': signed,
@@ -371,9 +382,7 @@ class LinkController extends ChangeNotifier {
           'signature': body['signature'],
           'device': {'kid': signed['kid']},
         },
-      ));
-    } on Object {
-      // History is a convenience; the server holds the statement.
-    }
+      );
+    }, erases: erases);
   }
 }

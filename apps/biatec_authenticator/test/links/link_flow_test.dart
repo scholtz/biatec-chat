@@ -113,7 +113,8 @@ class FakeLinkServer {
 }
 
 class Rig {
-  Rig(this.server, {this.pass = true}) {
+  Rig(this.server, {this.pass = true, HistoryStore? history})
+      : history = history ?? MemoryHistoryStore() {
     keys = SoftwareKeyStore(deviceTestKey());
     store = MemoryEnrollmentStore()
       ..write(EnrollmentRecord(
@@ -124,13 +125,12 @@ class Rig {
         presenceKid: 'alice-device-presence',
         presenceAttestation: 'h.p.presence',
       ));
-    history = MemoryHistoryStore();
     services = LinkServices(
       client: ApprovalClient(proof: const FakeDeviceProof(), 
           baseUrl: 'http://oidc', client: server.client, relyingParties: true),
       keys: keys,
       enrollment: store,
-      history: history,
+      history: this.history,
       enrolledOrigin: _origin,
       clock: _now,
     );
@@ -140,7 +140,7 @@ class Rig {
   final bool pass;
   late final SoftwareKeyStore keys;
   late final MemoryEnrollmentStore store;
-  late final MemoryHistoryStore history;
+  final HistoryStore history;
   late final LinkServices services;
 
   LinkCode get code => LinkCode(issuer: _origin, linkId: _linkId, secret: _secret);
@@ -206,6 +206,27 @@ void main() {
       expect(rig.server.fetches, 1);
       expect(rig.server.posted, isEmpty);
     });
+
+    for (final (key, title) in [('link', 'Linked.'), ('dont-link', 'Not linked.')]) {
+      testWidgets('$key: a history that never answers does not hide the result, and is told', (tester) async {
+        final history = StuckHistory();
+        final rig = Rig(FakeLinkServer(), history: history);
+        var linked = 0;
+        await _open(tester, rig, onLinked: () => linked++);
+        await _type(tester, _code);
+        await _tap(tester, key);
+        expect(tester.widget<Text>(find.byKey(const Key('approval-message'))).data, title);
+        expect(linked, key == 'link' ? 1 : 0);
+        expect(find.byKey(const Key('result-notice')), findsNothing);
+        await tester.pump(HistoryRecorder.patience);
+        expect(find.byKey(const Key('result-notice')), findsOneWidget);
+        history.release();
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const Key('result-notice')), findsNothing);
+        expect(await history.read(), hasLength(1));
+      });
+    }
 
     testWidgets('no label, no area: a service that gave none', (tester) async {
       final rig = Rig(FakeLinkServer(userLabel: null));

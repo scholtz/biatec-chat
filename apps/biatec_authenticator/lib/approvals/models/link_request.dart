@@ -1,5 +1,7 @@
+import '../../clients/client_rules.dart';
 import '../../text/text_rules.dart';
 import '../consent_request.dart';
+import '../unix_time.dart';
 
 /// What the device fetches with `GET /consent/links/{id}` (`schemas/link-request.schema.json`): the service that wants to be linked, as Biatec OIDC knows it, the label the service
 /// gave this user, a nonce and the time the link runs out. Parsed strictly: anything the screen could not show faithfully throws [FormatException] and the link is never offered.
@@ -25,8 +27,7 @@ class LinkRequest {
   /// Unix seconds.
   final int expiresAt;
 
-  DateTime get expiresAtTime =>
-      DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000, isUtc: true);
+  DateTime get expiresAtTime => unixTime(expiresAt);
 
   bool isExpired(DateTime now) => !expiresAtTime.isAfter(now);
 
@@ -35,9 +36,6 @@ class LinkRequest {
 
   static final _linkId = RegExp(r'^[A-Za-z0-9_-]{16,128}$');
   static final _nonce = RegExp(r'^[A-Za-z0-9_-]{16,128}$');
-  static final _fingerprint = RegExp(r'^[0-9a-f]{16}$');
-  static final _domain = RegExp(
-      r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$');
 
   factory LinkRequest.fromJson(Map<String, Object?> json) {
     final id = json['link_id'];
@@ -50,21 +48,19 @@ class LinkRequest {
     if (nonce is! String || !_nonce.hasMatch(nonce)) {
       throw const FormatException('link: nonce');
     }
-    if (expires is! int) throw const FormatException('link: expires_at');
+    if (expires is! int || expires < 0 || expires > maxUnixSeconds) {
+      throw const FormatException('link: expires_at');
+    }
     if (client is! Map) throw const FormatException('link: client');
     final fingerprint = client['fingerprint'];
     final proven = client['domain_proven'];
     final domain = client['domain'];
-    if (fingerprint is! String ||
-        !_fingerprint.hasMatch(fingerprint) ||
-        proven is! bool) {
+    if (!isClientFingerprint(fingerprint) || proven is! bool) {
       throw const FormatException('link: client');
     }
     if (proven) {
       // The host Biatec OIDC checked, in ASCII (A-label) form: what is drawn and what is signed are the same string.
-      if (domain is! String ||
-          domain.length > 253 ||
-          !_domain.hasMatch(domain)) {
+      if (!isClientDomain(domain)) {
         throw const FormatException('link: client.domain');
       }
     } else if (domain != null) {
@@ -79,7 +75,7 @@ class LinkRequest {
       client: ConsentClient(
         domainProven: proven,
         domain: proven ? domain as String : null,
-        fingerprint: fingerprint,
+        fingerprint: fingerprint as String,
         linked: false,
       ),
       userLabel: label as String?,

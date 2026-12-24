@@ -22,6 +22,8 @@ class RpStrings extends Texts {
     // The cards.
     'cannotShow': 'This request cannot be shown; update the app',
     'cannotShowBody': 'It cannot be approved here. Nothing was approved.',
+    'cannotShowInFull':
+        'This app cannot show all of what would be signed, so the request cannot be approved here. You can deny it. If you expected it, update the app and open the request again.',
     'writtenByService': 'Written by the service',
     'reportedByService': 'Reported by the service',
     'originLabel': 'Origin, as reported by the service',
@@ -108,6 +110,8 @@ class RpStrings extends Texts {
   static const sk = RpStrings._({
     'cannotShow': 'Túto žiadosť nemožno zobraziť; aktualizujte aplikáciu',
     'cannotShowBody': 'Nemožno ju tu schváliť. Nič sa neschválilo.',
+    'cannotShowInFull':
+        'Táto aplikácia nedokáže zobraziť všetko, čo by sa podpísalo, preto sa tu žiadosť nedá schváliť. Môžete ju zamietnuť. Ak ste ju očakávali, aktualizujte aplikáciu a otvorte žiadosť znova.',
     'writtenByService': 'Text od služby',
     'reportedByService': 'Údaje od služby',
     'originLabel': 'Pôvod, ako ho uviedla služba',

@@ -260,6 +260,7 @@ class ApprovalController extends ChangeNotifier {
   Future<void> approve(String code) async {
     final shown = _request;
     if (_phase != ApprovalPhase.ready || shown == null) return;
+    final erases = history.erases;
     // A request this version cannot show is never approved, whatever surface asks (the screen also turns the button off).
     if (!shown.isShowable) return;
     code = code.trim();
@@ -336,8 +337,8 @@ class ApprovalController extends ChangeNotifier {
       final outcome = await client.postReceipt(token, authReqId, receipt);
       switch (outcome) {
         case ReceiptAccepted(status: 'approved'):
-          await _remember(fresh, Decision.approve, receipt);
           _set(ApprovalPhase.approved);
+          await _remember(fresh, Decision.approve, receipt, erases);
         case WrongCode(:final attemptsRemaining):
           _attemptsRemaining = attemptsRemaining;
           _set(ApprovalPhase.ready,
@@ -347,7 +348,7 @@ class ApprovalController extends ChangeNotifier {
               });
         case CodeFailed():
           _attemptsRemaining = 0;
-          await _finishCodeFailed(token, device, fresh);
+          await _finishCodeFailed(token, device, fresh, erases);
         case ReceiptAccepted():
         case ReceiptRefused():
           _refused(outcome);
@@ -361,9 +362,10 @@ class ApprovalController extends ChangeNotifier {
 
   /// The server ended the request after the third wrong code: the device
   /// records that with a signed code_failed receipt.
-  Future<void> _finishCodeFailed(
-      String token, DeviceIdentity device, ConsentRequest request) async {
+  Future<void> _finishCodeFailed(String token, DeviceIdentity device,
+      ConsentRequest request, int erases) async {
     String? warning;
+    Map<String, Object?>? accepted;
     try {
       final receipt = await signReceipt(
         keys: keys,
@@ -376,7 +378,7 @@ class ApprovalController extends ChangeNotifier {
       );
       final outcome = await client.postReceipt(token, authReqId, receipt);
       if (outcome is ReceiptAccepted) {
-        await _remember(request, Decision.codeFailed, receipt);
+        accepted = receipt;
       } else {
         warning = _t('codeFailedNotAccepted');
       }
@@ -387,6 +389,9 @@ class ApprovalController extends ChangeNotifier {
     }
     // The request is over either way; Biatec OIDC already refused it.
     _set(ApprovalPhase.codeFailed, error: warning);
+    if (accepted != null) {
+      await _remember(request, Decision.codeFailed, accepted, erases);
+    }
   }
 
   /// Denies. Deny is signed like approve (rule 10) but needs no code and no
@@ -395,6 +400,7 @@ class ApprovalController extends ChangeNotifier {
   Future<void> deny() async {
     final shown = _request;
     if (_phase != ApprovalPhase.ready || shown == null) return;
+    final erases = history.erases;
     // A receipt over a request that cannot be shown could not be a valid one.
     if (shown.detail is UnsupportedDetail) return;
     _set(ApprovalPhase.working);
@@ -417,15 +423,15 @@ class ApprovalController extends ChangeNotifier {
       final outcome = await client.postReceipt(token, authReqId, receipt);
       switch (outcome) {
         case ReceiptAccepted(status: 'denied'):
-          await _remember(fresh, Decision.deny, receipt);
           _set(ApprovalPhase.denied);
+          await _remember(fresh, Decision.deny, receipt, erases);
         case CodeFailed():
           // Already ended by wrong codes; record it if a code was typed here.
           _attemptsRemaining = 0;
           if (_lastCode.isEmpty) {
             _set(ApprovalPhase.codeFailed);
           } else {
-            await _finishCodeFailed(token, device, fresh);
+            await _finishCodeFailed(token, device, fresh, erases);
           }
         default:
           _refused(outcome);
@@ -465,21 +471,28 @@ class ApprovalController extends ChangeNotifier {
     }
   }
 
+  late final HistoryRecorder _recorder = HistoryRecorder(history, () {
+    if (!_disposed) notifyListeners();
+  });
+
+  /// The decision went through and is not in the history of this phone (see [HistoryRecorder.notSaved]).
+  bool get recordNotSaved => _recorder.notSaved;
+
+  /// Called after the result is shown. [erases] is that of the history when the decision began: a decision that was on its way when the phone was erased is not recorded.
   Future<void> _remember(ConsentRequest request, Decision decision,
-      Map<String, Object?> receipt) async {
-    try {
-      await history.add(HistoryEntry(
-        authReqId: request.authReqId,
-        decision: decision.wire,
-        // Stored in English with the amounts as received; the history screen writes both in its own language (`shownSummary`).
-        summary: summarize(request.detail, const Locale('en')),
-        clientLabel: clientLabel(request.client, const Locale('en')),
-        decidedAt: now,
-        receipt: receipt,
-      ));
-    } on Object {
-      // History is a convenience; the server holds the receipt.
-    }
+      Map<String, Object?> receipt, int erases) {
+    final decidedAt = now;
+    return _recorder.add(
+        () => HistoryEntry(
+              authReqId: request.authReqId,
+              decision: decision.wire,
+              // Stored in English with the amounts as received; the history screen writes both in its own language (`shownSummary`).
+              summary: summarize(request.detail, const Locale('en')),
+              clientLabel: clientLabel(request.client, const Locale('en')),
+              decidedAt: decidedAt,
+              receipt: receipt,
+            ),
+        erases: erases);
   }
 }
 
@@ -503,7 +516,9 @@ String summarize(AuthorizationDetail d, [Locale? locale]) {
           {'amount': amountWithUnit(d.amount, d.currency, locale)}),
     LoginDetail() => t.text('signIn'),
     ActionDetail() => t.text('actionRequested'),
-    UnsupportedDetail() => t.text('summaryCannotShow'),
+    UnshownDetail() ||
+    UnsupportedDetail() =>
+      t.text('summaryCannotShow'),
   };
 }
 

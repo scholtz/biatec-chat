@@ -1,0 +1,15 @@
+/// The two members that say who a service is, as the schemas define them (`consent-request.schema.json`, `link-request.schema.json`). One check for everything: what a screen draws and
+/// what the device signs pass the same one.
+library;
+
+final RegExp _fingerprint = RegExp(r'^[0-9a-f]{16}$');
+final RegExp _domain = RegExp(
+    r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$');
+
+/// 16 lowercase hex characters.
+bool isClientFingerprint(Object? value) =>
+    value is String && _fingerprint.hasMatch(value);
+
+/// A host in ASCII (A-label) form, lower case, at most 253 characters.
+bool isClientDomain(Object? value) =>
+    value is String && value.length <= 253 && _domain.hasMatch(value);

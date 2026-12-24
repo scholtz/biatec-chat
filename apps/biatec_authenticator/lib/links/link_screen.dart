@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../approvals/approval_texts.dart';
 import '../approvals/cards/relying_party_card.dart' show WrittenByServiceBox;
 import '../approvals/widgets/approval_actions.dart';
 import '../approvals/widgets/binding_code_field.dart';
@@ -219,6 +220,9 @@ class _LinkScreenState extends State<LinkScreen> {
   Widget _body(BuildContext context) {
     final c = _controller;
     final s = RpStrings.of(Localizations.maybeLocaleOf(context));
+    final notSaved = c.recordNotSaved
+        ? ApprovalTexts.ofContext(context).text('recordNotSaved')
+        : null;
     switch (c.phase) {
       case LinkPhase.loading:
         return const LoadingSkeleton(key: Key('link-loading'), rows: 4);
@@ -238,6 +242,7 @@ class _LinkScreenState extends State<LinkScreen> {
             icon: Icons.check_circle,
             title: s.t('linkedTitle'),
             message: s.t('linkedBody'),
+            notice: notSaved,
             actionLabel: s.t('done'),
             onAction: _close);
       case LinkPhase.denied:
@@ -245,6 +250,7 @@ class _LinkScreenState extends State<LinkScreen> {
             icon: Icons.block,
             title: s.t('deniedTitle'),
             message: s.t('deniedBody'),
+            notice: notSaved,
             actionLabel: s.t('done'),
             onAction: _close);
       case LinkPhase.closed:

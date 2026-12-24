@@ -2,9 +2,10 @@
 /// at most 40 code points, no control, bidirectional, zero-width, line-break or invisible characters, no padding, not blank, no stacked or bare combining marks. A violation is
 /// refused, never stripped.
 ///
-/// Dart has no Unicode normaliser, so NFC cannot be checked here. Instead a combining mark after a Latin, Greek or Cyrillic letter is refused (those letters have precomposed forms,
-/// so such a text may not be NFC); the server still checks NFC for everything else.
+/// Unicode NFC is checked by `isNfc`, with the same verdict as the `normalize("NFC")` of the server.
 library;
+
+import '../text/nfc.dart';
 
 const int labelMaxLength = 40;
 
@@ -20,9 +21,6 @@ final RegExp _invisible = RegExp(
 
 final RegExp _joinerRun = RegExp(r'[‌‍]{2,}');
 final RegExp _bareOrStackedMark = RegExp(r'(?:^|\s)\p{M}|\p{M}{4}', unicode: true);
-final RegExp _markAfterComposable = RegExp(
-    r'[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]\p{M}',
-    unicode: true);
 
 /// The allowed zero-width joiners and emoji selectors removed, once (the same two replacements as the server).
 String _withoutJoiners(String text) => text
@@ -59,7 +57,7 @@ LabelProblem? labelProblem(String text) {
   if (text.trim() != text) return LabelProblem.padded;
   if (_joinerRun.hasMatch(text)) return LabelProblem.notAllowed;
   if (_bareOrStackedMark.hasMatch(text)) return LabelProblem.notAllowed;
-  if (_markAfterComposable.hasMatch(text)) return LabelProblem.notAllowed;
+  if (!isNfc(text)) return LabelProblem.notAllowed;
   final plain = _withoutJoiners(text);
   if (_notAllowedSpaceOrFormat.hasMatch(plain) || _invisible.hasMatch(plain)) {
     return LabelProblem.notAllowed;

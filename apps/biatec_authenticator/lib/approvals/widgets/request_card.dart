@@ -58,7 +58,7 @@ class RequestCard extends StatelessWidget {
           t.text('confirmActionRequest'),
           detail.title
         ),
-      UnsupportedDetail() => (
+      UnshownDetail() || UnsupportedDetail() => (
           t.text('cannotShowTitle'),
           t.text('updateApp'),
           null

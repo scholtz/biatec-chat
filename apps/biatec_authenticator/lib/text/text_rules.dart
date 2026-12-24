@@ -1,8 +1,7 @@
 /// The text rules of protocol 1.2 for every string a relying party supplies (specification chapter 15, the relying-party profile; `isRelyingPartyText` in
 /// `packages/consent-protocol/scripts/lib.mjs`). A violation is refused, never stripped, normalised or truncated: the phone does not trust the server that sent the string.
 ///
-/// 1. Unicode NFC. Dart has no Unicode normaliser, so NFC cannot be computed here; instead a combining mark after a Latin, Greek or Cyrillic letter (which all have precomposed forms) is refused,
-///    which is what text that is not in NFC looks like in practice. The server and every verifier still check NFC for everything else.
+/// 1. Unicode NFC (`isNfc`, the same verdict as the `normalize("NFC")` of the protocol kit).
 /// 2. Length counted in code points, at least 1 and at most `max`.
 /// 3. No control character, 4. no bidirectional control, 5. no zero-width character (ZWNJ and ZWJ included: this profile has no exception), 6. no line break.
 /// 7. No other format or private-use character, no white space other than a plain space, no padding, no run of spaces, no blank text, no filler or invisible character,
@@ -10,6 +9,8 @@
 ///
 /// Look-alike letters of another script are not detected: the text is always drawn as written by the service, beside the proven domain or the fingerprint and never instead of them.
 library;
+
+import 'nfc.dart';
 
 /// Format, control, private-use, line and paragraph separators; white space other than a plain space; a run of spaces.
 final RegExp _notAllowedSpaceOrFormat =
@@ -22,10 +23,6 @@ final RegExp _invisible = RegExp(
 
 final RegExp _bareOrStackedMark =
     RegExp(r'(?:^|\s)\p{M}|\p{M}{4}', unicode: true);
-
-final RegExp _markAfterComposable = RegExp(
-    r'[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]\p{M}',
-    unicode: true);
 
 /// What [visibleText] writes for a character that cannot be seen.
 const unseenMark = '\uFFFD';
@@ -62,6 +59,6 @@ bool isRelyingPartyText(Object? text, int max) {
   // No padding, not blank (the trim of Dart and of JavaScript cover the same white space).
   if (text.trim() != text || text.trim().isEmpty) return false;
   if (_bareOrStackedMark.hasMatch(text)) return false;
-  if (_markAfterComposable.hasMatch(text)) return false;
+  if (!isNfc(text)) return false;
   return !_notAllowedSpaceOrFormat.hasMatch(text) && !_invisible.hasMatch(text);
 }

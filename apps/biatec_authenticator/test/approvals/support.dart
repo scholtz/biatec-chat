@@ -1,10 +1,12 @@
 // Test support: a software P-256 key in place of the hardware keystore, and
 // access to the consent-protocol vectors.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:biatec_authenticator/approvals/history_store.dart';
 import 'package:biatec_authenticator/keys/device_key_store.dart';
 import 'package:biatec_authenticator/keys/key_security_level.dart';
 import 'package:pointycastle/export.dart';
@@ -217,4 +219,17 @@ SoftwareKeyStore randomSoftwareKeyStore() {
       presenceJwk: presence,
       approvalKid: key(KeyUse.approve, approval).kid,
       presenceKid: key(KeyUse.presence, presence).kid);
+}
+
+/// A history whose first change does not end until [release].
+class StuckHistory extends MemoryHistoryStore {
+  final _hold = Completer<void>();
+
+  void release() => _hold.complete();
+
+  @override
+  Future<void> add(HistoryEntry entry, {int? erases}) async {
+    await _hold.future;
+    await super.add(entry, erases: erases);
+  }
 }

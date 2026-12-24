@@ -10,6 +10,7 @@ class ResultView extends StatelessWidget {
     required this.icon,
     required this.title,
     this.message,
+    this.notice,
     this.actionLabel,
     this.onAction,
   });
@@ -17,6 +18,9 @@ class ResultView extends StatelessWidget {
   final IconData icon;
   final String title;
   final String? message;
+
+  /// Something else to know, that does not change the result.
+  final String? notice;
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -45,6 +49,15 @@ class ResultView extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          ],
+          if (notice != null) ...[
+            const SizedBox(height: AppSpacing.m),
+            StatusBanner(
+              key: const Key('result-notice'),
+              severity: StatusSeverity.warning,
+              icon: Icons.history_toggle_off,
+              message: notice!,
+            ),
           ],
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: AppSpacing.l),

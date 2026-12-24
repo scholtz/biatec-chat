@@ -51,7 +51,11 @@ class _FlakyHistory implements HistoryStore {
   }
 
   @override
-  Future<void> add(HistoryEntry entry) async => entries.insert(0, entry);
+  int get erases => 0;
+
+  @override
+  Future<void> add(HistoryEntry entry, {int? erases}) async =>
+      entries.insert(0, entry);
 }
 
 Future<MemoryHistoryStore> _store(List<HistoryEntry> entries) async {
