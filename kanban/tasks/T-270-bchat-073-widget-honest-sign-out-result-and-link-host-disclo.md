@@ -1,7 +1,7 @@
 ---
 id: T-270
 title: "Widget: honest sign-out result and link host disclosure (BCHAT-073, BCHAT-074)"
-status: in-progress
+status: review
 priority: P2
 epic: "Security"
 blocked_by: [T-268]
@@ -75,3 +75,4 @@ Filled in by the agent when it moves the task to `review`.
 - 2026-12-24 01:08 · kanban-board · blocked → backlog · blockers done: T-268
 - 2026-12-24 01:08 · coordinator · note · scope: the finding of the last review of PR #504, bundle size
 - 2026-12-24 01:08 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-24 02:35 · coordinator · in-progress → review · PR open, in code review
