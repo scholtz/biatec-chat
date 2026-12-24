@@ -323,11 +323,11 @@ internal class BiometricBinding(context: Context) {
         if (!armed && (hadApprovalKey || hadVaultKey)) markers.edit().putBoolean(GONE, true).commit()
     }
 
-    /** A strong biometric just succeeded. False when it is not one of the enrolled set the app was used with: seen here at the first unlock after an update, where the vault's key only now tells. */
+    /** A strong biometric just succeeded. False when only that shows that the enrolled set changed: at the first unlock after an update, where the vault's key tells it (from then on [changed] says so). */
     @Synchronized
     fun arm(): Boolean {
-        if (armed) return true
-        if (changed()) return false
+        // Known to have changed: this is the user going on from there (`LockController.verifyForRestore`).
+        if (armed || changed()) return true
         if (vault.refuses()) {
             markers.edit().putBoolean(GONE, true).commit()
             return false
