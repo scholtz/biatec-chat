@@ -1,7 +1,7 @@
 ---
 id: T-276
 title: "Kubernetes: network policies, token mounts and image signature check (BCHAT-005, BCHAT-015, BCHAT-016, BCHAT-018, BCHAT-021)"
-status: review
+status: done
 priority: P3
 epic: "Security"
 blocked_by: []
@@ -65,8 +65,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-24 01:03 · approve · PR #507 merged into main @ e6a4db8 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → backlog · created from audit cycle 2; taken by scholtz
 - 2026-12-23 23:21 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-24 00:08 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-24 01:03 · user · review → done · PR #507 merged into main @ e6a4db8 (synced by kanban-sync)
