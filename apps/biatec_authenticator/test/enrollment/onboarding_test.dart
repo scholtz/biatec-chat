@@ -816,8 +816,8 @@ void main() {
   group('in Slovak (T-251)', () {
     testWidgets('the app bar, the step line, the problem and "Try again" are Slovak, also the key protection',
         (tester) async {
-      tester.platformDispatcher.localeTestValue = const Locale('sk');
-      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      tester.platformDispatcher.localesTestValue = const [Locale('sk')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
       tester.view.physicalSize = const Size(400, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -849,7 +849,7 @@ void main() {
       expect(find.text('Krok 3 z 5 · Ochrana kľúča'), findsOneWidget);
       expect(find.textContaining('Zostáva: '), findsOneWidget);
       expect(find.text('Kľúč chránený hardvérom'), findsOneWidget);
-      expect(find.textContaining('dôveryhodné prostredie'), findsOneWidget);
+      expect(find.textContaining('zabezpečené prostredie procesora (TEE)'), findsOneWidget);
       await _end(tester);
     });
   });

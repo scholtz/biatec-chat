@@ -21,7 +21,7 @@ class PrivacyTexts extends Texts {
     'never': 'Never collected',
     'erase': 'Erase',
     'eraseBody':
-        'Removes everything the list above says is stored on this phone. It does not remove what Biatec OIDC holds about your account, including its record of this device.',
+        'Removes what the list above says is stored on this phone, except the oldest version Biatec OIDC accepts and, on Android, the “Stay connected for approvals” choice: those stay until you uninstall the app. It does not remove what Biatec OIDC holds about your account, including its record of this device.',
     'refusedTitle': 'Nothing was erased',
     'refusedBody': 'The fingerprint or face check did not pass.',
     'incompleteTitle': 'Some data could not be removed',
@@ -33,16 +33,16 @@ class PrivacyTexts extends Texts {
     'confirmBody':
         'This removes your two-factor accounts, the device key, your enrollment, your approval history and your settings from this phone, and signs the device out. The app goes back to the start.',
     'confirmWarning':
-        'This cannot be undone. Unless you have a backup file of your own, your two-factor accounts are not stored anywhere else: you will have to add them again at each service. Biatec OIDC keeps its record of this device, but it can no longer approve until you enroll it again.',
+        'This cannot be undone. Without a backup file and its passphrase you lose your two-factor accounts: you will have to set them up again at each service, and some may not let you sign in without a code. This device can no longer approve until you enroll it again. Biatec OIDC keeps its record of it.',
     'confirmErase': 'Erase everything',
     'keepData': 'Keep my data',
     // Stored on this phone.
     'accounts.title': 'Your two-factor accounts',
     'accounts.text':
-        'The service, the account name and the settings of each account are in a file in the app\'s private folder. The secret key of each one is encrypted with a key that never leaves the phone\'s security chip and opens only with your fingerprint or face. The secret keys are not shown again. They leave the phone only in a backup file that you make yourself, encrypted with your passphrase.',
+        'The service, the account name and the settings of each account are in a file in the app\'s private folder. The secret key of each one is encrypted with a key that never leaves the phone\'s secure hardware and opens only with your fingerprint or face. The secret keys are not shown again. They leave the phone only in a backup file that you make yourself, encrypted with your passphrase.',
     'deviceKey.title': 'The device key',
     'deviceKey.text':
-        'The key that signs your approvals. It is made inside the security chip and cannot be copied out.',
+        'The key that signs your approvals. It is made in the device\'s secure hardware and cannot be copied out. A Windows computer without a TPM security chip keeps it in your Windows account instead. Settings shows where yours is.',
     'enrollment.title': 'Your enrollment',
     'enrollment.text':
         "The identifier of this device and the token it uses to talk to Biatec OIDC, in the phone's secure storage.",
@@ -51,7 +51,7 @@ class PrivacyTexts extends Texts {
         'What you approved or denied, with the amount, who asked and when, so you can read the receipt later. Nothing that would let someone else act on it.',
     'settings.title': 'Your settings',
     'settings.text':
-        'The light or dark choice, when the app locks, whether codes are hidden until tapped, and the latest time the app showed codes at.',
+        'The light or dark choice, when the app locks, whether codes are hidden until tapped, and the latest time the app showed codes at. On Android also the “Stay connected for approvals” choice and the texts of its notification.',
     'update.title': 'Update information',
     'update.text':
         'The oldest version of the app that Biatec OIDC still accepts, and a marker that says the storage was upgraded.',
@@ -101,7 +101,7 @@ class PrivacyTexts extends Texts {
     'never': 'Nikdy sa nezbiera',
     'erase': 'Vymazanie',
     'eraseBody':
-        'Odstráni z tohto telefónu všetko, čo je v ňom podľa zoznamu vyššie uložené. Neodstráni to, čo o vašom účte uchováva Biatec OIDC, teda ani záznam o tomto zariadení.',
+        'Odstráni to, čo je podľa zoznamu vyššie uložené v tomto telefóne, okrem najstaršej prijímanej verzie aplikácie a v Androide aj voľby „Trvalé pripojenie na príjem žiadostí“: tie zostanú, kým aplikáciu neodinštalujete. Neodstráni to, čo o vašom účte uchováva Biatec OIDC, teda ani záznam o tomto zariadení.',
     'refusedTitle': 'Nič sa nevymazalo',
     'refusedBody': 'Overenie odtlačkom prsta alebo tvárou neprešlo.',
     'incompleteTitle': 'Niektoré údaje sa nepodarilo odstrániť',
@@ -113,15 +113,15 @@ class PrivacyTexts extends Texts {
     'confirmBody':
         'Z tohto telefónu sa odstránia vaše dvojfaktorové účty, kľúč zariadenia, vaša registrácia, história schválení aj nastavenia a zariadenie sa odhlási. Aplikácia sa vráti na začiatok.',
     'confirmWarning':
-        'Vymazanie sa nedá vrátiť späť. Ak nemáte vlastný záložný súbor, vaše dvojfaktorové účty nie sú uložené nikde inde: budete ich musieť znova pridať v každej službe. Záznam o tomto zariadení v Biatec OIDC zostane, ale schvaľovať sa ním už nebude dať, kým ho znova nezaregistrujete.',
+        'Vymazanie sa nedá vrátiť späť. Ak nemáte záložný súbor a jeho prístupovú frázu, o svoje dvojfaktorové účty prídete: v každej službe ich budete musieť nastaviť znova a do niektorej sa možno bez kódu neprihlásite. Týmto zariadením nebudete môcť schvaľovať, kým ho znova nezaregistrujete. Jeho záznam v Biatec OIDC zostane.',
     'confirmErase': 'Vymazať všetko',
     'keepData': 'Ponechať moje údaje',
     'accounts.title': 'Vaše dvojfaktorové účty',
     'accounts.text':
-        'Služba, názov účtu a nastavenia každého účtu sú v súbore v súkromnom priečinku aplikácie. Tajný kľúč každého účtu je zašifrovaný kľúčom, ktorý nikdy neopustí bezpečnostný čip telefónu a použije sa iba po overení odtlačkom prsta alebo tvárou. Tajné kľúče sa už znova nezobrazia. Telefón opustia iba v záložnom súbore, ktorý si sami vytvoríte a ktorý je zašifrovaný vašou prístupovou frázou.',
+        'Služba, názov účtu a nastavenia každého účtu sú v súbore v súkromnom priečinku aplikácie. Tajný kľúč každého účtu je zašifrovaný kľúčom, ktorý nikdy neopustí zabezpečený hardvér telefónu a použije sa iba po overení odtlačkom prsta alebo tvárou. Tajné kľúče sa už znova nezobrazia. Telefón opustia iba v záložnom súbore, ktorý si sami vytvoríte a ktorý je zašifrovaný vašou prístupovou frázou.',
     'deviceKey.title': 'Kľúč zariadenia',
     'deviceKey.text':
-        'Kľúč, ktorým sa podpisujú vaše schválenia. Vzniká v bezpečnostnom čipe a nedá sa z neho skopírovať.',
+        'Kľúč, ktorým sa podpisujú vaše schválenia. Vzniká v zabezpečenom hardvéri zariadenia a nedá sa z neho skopírovať. Počítač s Windows bez bezpečnostného čipu TPM ho uchováva vo vašom účte Windows. Kde je ten váš, vidíte v Nastaveniach.',
     'enrollment.title': 'Vaša registrácia',
     'enrollment.text':
         'Identifikátor tohto zariadenia a token, ktorým komunikuje s Biatec OIDC, v zabezpečenom úložisku telefónu.',
@@ -130,7 +130,7 @@ class PrivacyTexts extends Texts {
         'Čo ste schválili alebo zamietli, suma, kto o to žiadal a kedy, aby ste si potvrdenie mohli neskôr prečítať. Nič, čo by niekomu inému umožnilo použiť ho za vás.',
     'settings.title': 'Vaše nastavenia',
     'settings.text':
-        'Voľba svetlého alebo tmavého vzhľadu, kedy sa aplikácia zamyká, či sú kódy skryté až do ťuknutia, a posledný čas, keď aplikácia zobrazila kódy.',
+        'Voľba svetlého alebo tmavého vzhľadu, kedy sa aplikácia zamyká, či sú kódy skryté až do ťuknutia, a posledný čas, keď aplikácia zobrazila kódy. V Androide aj voľba „Trvalé pripojenie na príjem žiadostí“ a texty jej upozornenia.',
     'update.title': 'Informácie o aktualizácii',
     'update.text':
         'Najstaršia verzia aplikácie, ktorú Biatec OIDC ešte prijíma, a značka, že úložisko prešlo na novú verziu.',

@@ -1,16 +1,6 @@
-import 'package:flutter/widgets.dart' show Locale, WidgetsBinding;
+import 'package:flutter/widgets.dart' show Locale;
 
 import '../l10n/texts.dart';
-
-/// The device's language as the app's binding reports it, or null before there is a binding (then [appLanguageIsSlovak] asks the platform). In the app
-/// it is the platform's language; a test sets it with `tester.platformDispatcher.localeTestValue`, which `PlatformDispatcher.instance` does not see.
-Locale? bindingLocale() {
-  try {
-    return WidgetsBinding.instance.platformDispatcher.locale;
-  } on Object {
-    return null;
-  }
-}
 
 /// The messages of the two-factor engine that a screen shows (T-251): why a setup link, a key or a name was refused, and why a backup was not made or
 /// read. The engine has no `BuildContext`, so it asks the device's language, the same one the screens use.
@@ -18,7 +8,7 @@ class TotpTexts extends Texts {
   const TotpTexts._(super.values);
 
   factory TotpTexts.of([Locale? locale]) =>
-      appLanguageIsSlovak(locale ?? bindingLocale()) ? sk : en;
+      appLanguageIsSlovak(locale) ? sk : en;
 
   static const en = TotpTexts._({
     // The setup link (otpauth://)

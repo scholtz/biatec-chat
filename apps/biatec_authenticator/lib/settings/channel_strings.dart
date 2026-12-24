@@ -1,7 +1,7 @@
 import 'dart:ui';
 import '../l10n/texts.dart';
 
-/// The texts of the device channel: the "Stay connected for approvals" setting, the notifications and the service's notification. English and Slovak, chosen by the phone's language (the rest of the app is English only for now). Notification texts are fixed here; nothing from Biatec OIDC goes into them.
+/// The texts of the device channel: the "Stay connected for approvals" setting, the notifications and the service's notification. English and Slovak. Notification texts are fixed here; nothing from Biatec OIDC goes into them.
 class ChannelStrings {
   const ChannelStrings._(this._t);
 

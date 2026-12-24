@@ -228,6 +228,8 @@ void main() {
         expect(find.text(t), findsOneWidget, reason: t);
       }
       expect(find.text('Stored on this phone'), findsOneWidget);
+      // Kept natively (StayConnectedPrefs), so no storage key names it; an erase leaves it (T-282).
+      expect(find.textContaining('“Stay connected for approvals” choice'), findsOneWidget);
       expect(find.text('Sent to Biatec OIDC'), findsOneWidget);
       expect(find.byKey(const Key('erase-everything')), findsNothing,
           reason: 'no eraser, no button');
@@ -423,7 +425,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('erase-incomplete')), findsOneWidget);
       expect(find.textContaining('The device key'), findsWidgets);
-      expect(find.textContaining('uninstall the app'), findsOneWidget);
+      expect(find.textContaining('or uninstall the app'), findsOneWidget);
     });
   });
 

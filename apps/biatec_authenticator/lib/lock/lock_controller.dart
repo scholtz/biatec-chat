@@ -48,6 +48,9 @@ enum LockDelay {
   /// For the user, in the language of the app (or of [locale]).
   String labelIn([Locale? locale]) => LockTexts.of(locale).text('delay.$name');
 
+  /// The delay inside a sentence ("It locks 30 seconds after you leave it"), in the language of the app (or of [locale]).
+  String awayIn([Locale? locale]) => LockTexts.of(locale).text('away.$name');
+
   /// For the user, in the language of the device.
   String get label => labelIn();
 

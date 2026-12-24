@@ -92,9 +92,9 @@ class SecurityTexts extends Texts {
     'cancel': 'Zrušiť',
     'amountProblem': 'Zadajte sumu ako 250 alebo 250.50, s desatinnou bodkou.',
     'raises':
-        'Týmto sa limit zvýši. Zmenu najprv potvrdíte odtlačkom prsta alebo tvárou.',
-    'lowers': 'Týmto sa limit zníži. Prejaví sa to hneď.',
-    'same': 'Limit je už teraz nastavený na túto sumu.',
+        'Týmto sa hranica zvýši. Zmenu najprv potvrdíte odtlačkom prsta alebo tvárou.',
+    'lowers': 'Týmto sa hranica zníži. Prejaví sa to hneď.',
+    'same': 'Hranica je už teraz nastavená na túto sumu.',
     'lowerRaiseHint':
         'Zníženie platí hneď. Zvýšenie treba schváliť v tomto zariadení.',
     'readFirst': 'Najprv si prečítajte',

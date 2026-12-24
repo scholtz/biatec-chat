@@ -333,6 +333,29 @@ void main() {
       expect(plist, contains('NSFaceIDUsageDescription'));
     });
 
+    test('the camera and Face ID texts are in both languages, in the target, and the plist says the English ones', () {
+      expect(plist, contains('<string>sk</string>'));
+      expect(project, matches(RegExp(r'knownRegions = \([^)]*\bsk\b')));
+      final resources = RegExp(r'/\* Begin PBXResourcesBuildPhase section \*/.*?/\* End', dotAll: true).firstMatch(project)!.group(0)!;
+      expect(resources, contains('InfoPlist.strings in Resources'));
+      Map<String, String> texts(String language) {
+        expect(project, contains('path = $language.lproj/InfoPlist.strings;'));
+        return {
+          for (final m in RegExp(r'^"(\w+)" = "([^"]+)";$', multiLine: true)
+              .allMatches(read('ios/Runner/$language.lproj/InfoPlist.strings').replaceAll('\r', '')))
+            m.group(1)!: m.group(2)!
+        };
+      }
+
+      final en = texts('en'), sk = texts('sk');
+      expect(en.keys, unorderedEquals(['NSCameraUsageDescription', 'NSFaceIDUsageDescription']));
+      expect(sk.keys, unorderedEquals(en.keys));
+      en.forEach((key, text) {
+        expect(plist, matches(RegExp('<key>$key</key>\\s*<string>${RegExp.escape(text)}</string>')));
+        expect(sk[key], isNot(text));
+      });
+    });
+
     test(
         'the Secure Enclave plugin and the screen cover are in the target and started',
         () {

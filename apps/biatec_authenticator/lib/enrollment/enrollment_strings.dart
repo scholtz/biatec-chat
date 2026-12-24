@@ -154,7 +154,7 @@ class EnrollStrings {
     'device_windows': 'Windows computer',
     'activateCodeLabel': 'Pairing code',
     'activateCompare':
-        'Compare it with the code on the new device. Activate only if both devices show the same code. If they differ, or you did not start this, cancel the device.',
+        'Compare it with the code on the new device. Activate only if both devices show the same code. If they differ, or you did not start this, cancel its enrollment.',
     'activateButton': 'Activate',
     'activateConfirmTitle': 'Do the codes match?',
     'activateConfirmMessage':
@@ -165,7 +165,7 @@ class EnrollStrings {
     'activatePromptSubtitle': 'It will be able to approve for your account',
     'activated': '{name} is active.',
     'activateMismatch':
-        'The pairing code from Biatec OIDC does not match the keys of that device. It was not activated: cancel it.',
+        'The pairing code from Biatec OIDC does not match the keys of that device. It was not activated: cancel its enrollment.',
     'activateUnavailable':
         'This device cannot activate others: it needs its approval key and attestation.',
   });
@@ -231,7 +231,7 @@ class EnrollStrings {
     'device_windows': 'počítač s Windows',
     'activateCodeLabel': 'Párovací kód',
     'activateCompare':
-        'Porovnajte ho s kódom v novom zariadení. Aktivujte ho iba vtedy, ak obe zariadenia ukazujú rovnaký kód. Ak sa kódy líšia alebo ste registráciu nezačali vy, zariadenie zrušte.',
+        'Porovnajte ho s kódom v novom zariadení. Aktivujte ho iba vtedy, ak obe zariadenia ukazujú rovnaký kód. Ak sa kódy líšia alebo ste registráciu nezačali vy, zrušte ju.',
     'activateButton': 'Aktivovať',
     'activateConfirmTitle': 'Zhodujú sa kódy?',
     'activateConfirmMessage':
@@ -242,7 +242,7 @@ class EnrollStrings {
     'activatePromptSubtitle': 'Bude môcť schvaľovať za váš účet',
     'activated': 'Aktivované: {name}.',
     'activateMismatch':
-        'Párovací kód z Biatec OIDC sa nezhoduje s kľúčmi daného zariadenia. Zariadenie sa neaktivovalo: zrušte ho.',
+        'Párovací kód z Biatec OIDC sa nezhoduje s kľúčmi daného zariadenia. Zariadenie sa neaktivovalo: zrušte jeho registráciu.',
     'activateUnavailable':
         'Toto zariadenie nemôže aktivovať iné zariadenia: potrebuje na to svoj schvaľovací kľúč a atestáciu.',
   });

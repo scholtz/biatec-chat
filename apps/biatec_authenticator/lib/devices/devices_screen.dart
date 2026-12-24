@@ -207,9 +207,7 @@ class _DeviceCard extends StatelessWidget {
             OutlinedButton(
               key: Key('cancel-${d.kid}'),
               onPressed: busy ? null : () => _confirmCancel(context),
-              child: Text(code != null
-                  ? strings.cancelThisDevice
-                  : t.text('cancelEnrollment')),
+              child: Text(t.text('cancelEnrollment')),
             ),
           ],
         ]),

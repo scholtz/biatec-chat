@@ -34,7 +34,7 @@ class SettingsTexts extends Texts {
         'Applications that have not proven their domain will be able to ask for approvals.',
     'turnOff': 'Turn off',
     'trustedClients': 'Trusted clients and thresholds',
-    'trustedClientsHelp': 'Per-client limits, "always ask" and pauses.',
+    'trustedClientsHelp': 'Per-client thresholds, "always ask" and pauses.',
     'version': 'Version',
     'oidcServer': 'Biatec OIDC server',
     'privacy': 'Privacy',
@@ -58,7 +58,7 @@ class SettingsTexts extends Texts {
     'keySoftware': 'Not in secure hardware ({level}).',
     'lockTitle': 'Lock the app',
     'lockSubtitle':
-        '{delay} after you leave it. It also locks when the screen locks and after 2 minutes without a touch.',
+        'It locks {delay} after you leave it, when the screen locks and after 2 minutes without a touch.',
     'lockFailed': 'Biometric check did not pass. Nothing changed.',
     'endpointMock': 'Mock server for testing. Nothing here is real.',
     'endpointStage': 'Stage server. For testing before release.',
@@ -78,20 +78,20 @@ class SettingsTexts extends Texts {
     'biometricTitle': 'Biometrické overenie',
     'biometricBody':
         'Vždy povinné. Odtlačok prsta alebo tvár otvára aplikáciu a potvrdzuje každé schválenie. Nedá sa vypnúť.',
-    'thresholdTitle': 'Limit na schvaľovanie',
+    'thresholdTitle': 'Hranica pre schvaľovanie',
     'thresholdSubtitle':
         '{amount}. Akcie nad touto sumou schvaľujete v telefóne. Zvýšenie treba schváliť v tomto zariadení.',
     'change': 'Zmeniť',
-    'blockUnverified': 'Blokovať aplikácie bez overenej domény',
+    'blockUnverified': 'Blokovať služby bez overenej domény',
     'blockUnverifiedHelp':
-        'Aplikácie, ktoré nepreukázali svoju doménu, nemôžu žiadať o schválenie. Vypnutie treba schváliť v tomto zariadení.',
-    'blockUnverifiedOffTitle': 'Povoliť aplikácie bez overenej domény?',
+        'Služby, ktoré nepreukázali svoju doménu, nemôžu žiadať o schválenie. Vypnutie treba schváliť v tomto zariadení.',
+    'blockUnverifiedOffTitle': 'Povoliť služby bez overenej domény?',
     'blockUnverifiedOffBody':
-        'Aplikácie, ktoré nepreukázali svoju doménu, budú môcť žiadať o schválenie.',
+        'Služby, ktoré nepreukázali svoju doménu, budú môcť žiadať o schválenie.',
     'turnOff': 'Vypnúť',
-    'trustedClients': 'Dôveryhodní klienti a limity',
+    'trustedClients': 'Dôveryhodní klienti a hranice',
     'trustedClientsHelp':
-        'Limity pre jednotlivých klientov, „vždy sa pýtať“ a pozastavenia.',
+        'Hranice pre jednotlivých klientov, „vždy sa pýtať“ a pozastavenia.',
     'version': 'Verzia',
     'oidcServer': 'Server Biatec OIDC',
     'privacy': 'Súkromie',
@@ -115,7 +115,7 @@ class SettingsTexts extends Texts {
     'keySoftware': 'Nie je v zabezpečenom hardvéri ({level}).',
     'lockTitle': 'Zamykanie aplikácie',
     'lockSubtitle':
-        '{delay}, keď aplikáciu opustíte. Zamkne sa aj pri zamknutí obrazovky a po 2 minútach bez dotyku.',
+        'Zamkne sa {delay} po jej opustení, pri zamknutí obrazovky a po 2 minútach bez dotyku.',
     'lockFailed': 'Biometrické overenie neprešlo. Nič sa nezmenilo.',
     'endpointMock': 'Testovací server (mock). Nič tu nie je skutočné.',
     'endpointStage': 'Testovací server (stage). Na skúšanie pred vydaním.',

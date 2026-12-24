@@ -4,6 +4,7 @@ import 'package:biatec_authenticator/codes/backup_screen.dart';
 import 'package:biatec_authenticator/codes/codes_controller.dart';
 import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
 import 'package:biatec_authenticator/lock/lock_screens.dart';
+import 'package:biatec_authenticator/totp/core/otp_account.dart';
 import 'package:biatec_authenticator/totp/backup/backup_service.dart';
 
 import 'package:biatec_authenticator/theme.dart';
@@ -34,6 +35,16 @@ Future<void> settle(WidgetTester tester) async {
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pump(const Duration(milliseconds: 20));
   }
+}
+
+/// A list that takes one account and refuses the next.
+class _StopsAfterOne extends CodesController {
+  _StopsAfterOne(super.services);
+  int _calls = 0;
+
+  @override
+  Future<CodeEntry> add(OtpAccount account) =>
+      ++_calls > 1 ? Future.error(StateError('the vault is gone')) : super.add(account);
 }
 
 class BackupScreenParts {
@@ -202,6 +213,27 @@ void main() {
       expect(p.controller.entries, hasLength(2));
     });
 
+    testWidgets('when adding stops half way, the title does not say that nothing was added', (tester) async {
+      files.next = await cheapCodec().encrypt([
+        account(issuer: 'A', label: 'a', seed: 1),
+        account(issuer: 'B', label: 'b', seed: 2),
+      ], pass);
+      final p = parts();
+      final controller = _StopsAfterOne(rig.services);
+      addTearDown(controller.dispose);
+      await controller.load();
+      await pumpScreen(tester, ImportBackupScreen(service: p.service, controller: controller));
+      await tester.enterText(find.byKey(const Key('passphrase')), pass);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('restore-choose')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('restore-apply')));
+      await settle(tester);
+      expect(controller.entries, hasLength(1));
+      expect(find.text('Not every account was added'), findsOneWidget);
+      expect(find.text('Nothing was added'), findsNothing);
+    });
+
     testWidgets('a wrong passphrase gives one generic message', (tester) async {
       files.next = await cheapCodec().encrypt([account(seed: 1)], pass);
       final p = parts();
@@ -215,6 +247,7 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('restore-problem')), findsOneWidget);
       expect(find.textContaining('could not be opened'), findsWidgets);
+      expect(find.text('Nothing was added'), findsOneWidget);
       expect(find.byKey(const Key('restore-apply')), findsNothing);
     });
 

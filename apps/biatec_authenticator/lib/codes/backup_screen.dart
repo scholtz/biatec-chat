@@ -319,6 +319,9 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
   bool _shown = false;
   bool _busy = false;
   String? _problem;
+
+  /// The last step was adding the accounts: when it fails, some of them may be in the list already.
+  bool _adding = false;
   ImportPreview? _preview;
   int? _added;
 
@@ -334,6 +337,7 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
     setState(() {
       _busy = true;
       _problem = null;
+      _adding = false;
       _added = null;
     });
     try {
@@ -371,6 +375,7 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
     setState(() {
       _busy = true;
       _problem = null;
+      _adding = true;
     });
     try {
       var n = 0;
@@ -448,7 +453,8 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
                     child: StatusBanner(
                         key: const Key('restore-problem'),
                         severity: StatusSeverity.danger,
-                        title: t.text('nothingAdded'),
+                        title: t.text(
+                            _adding ? 'notAllAdded' : 'nothingAdded'),
                         message: _problem!),
                   ),
                 ),

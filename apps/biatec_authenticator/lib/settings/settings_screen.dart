@@ -542,7 +542,7 @@ class _LockDelayTile extends StatelessWidget {
         key: const Key('lock-delay'),
         leading: const Icon(Icons.lock_clock),
         title: Text(t.text('lockTitle')),
-        subtitle: Text(t.text('lockSubtitle', {'delay': lock.delay.label})),
+        subtitle: Text(t.text('lockSubtitle', {'delay': lock.delay.awayIn()})),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _choose(context),
       ),

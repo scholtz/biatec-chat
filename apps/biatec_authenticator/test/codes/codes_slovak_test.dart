@@ -16,7 +16,10 @@ Future<CodesRig> openSlovak(WidgetTester tester) async {
   tester.view.physicalSize = const Size(400, 1200);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  tester.platformDispatcher.localeTestValue = const Locale('sk');
+  // Czech first: the app has no Czech, so it is Slovak, also in the messages that come from no screen.
+  tester.platformDispatcher.localesTestValue = const [Locale('cs', 'CZ'), Locale('sk', 'SK')];
+  tester.platformDispatcher.localeTestValue = const Locale('cs', 'CZ');
+  addTearDown(tester.platformDispatcher.clearLocalesTestValue);
   addTearDown(tester.platformDispatcher.clearLocaleTestValue);
   await tester.pumpWidget(MaterialApp(
     theme: buildTheme(Brightness.light),

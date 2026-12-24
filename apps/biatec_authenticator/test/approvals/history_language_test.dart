@@ -72,7 +72,7 @@ void main() {
 
   test('a link, and an application that is not proven, are named in the language', () {
     expect(shownSummary(entry({'version': 'link'}), const Locale('sk')), 'Prepojenie služby');
-    expect(shownClient(entry({}, client: 'Unproven application'), const Locale('sk')), 'Neoverená aplikácia');
+    expect(shownClient(entry({}, client: 'Unproven application'), const Locale('sk')), 'Neoverená služba');
     expect(shownClient(entry({}), const Locale('sk')), 'bank.example');
   });
 }

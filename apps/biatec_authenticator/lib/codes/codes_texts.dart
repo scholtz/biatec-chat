@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart' show BuildContext, Locale, Localizations;
 
 import '../l10n/texts.dart';
-import '../totp/totp_texts.dart' show bindingLocale;
 
 /// The texts of the Codes tab (T-251): the list and its tiles, adding an account, the QR scan, and backup and restore. English and Slovak.
 class CodesTexts extends Texts {
@@ -9,7 +8,7 @@ class CodesTexts extends Texts {
 
   /// The texts for [locale], or the device's language when it is null (the controller, which has no `BuildContext`).
   factory CodesTexts.of([Locale? locale]) =>
-      appLanguageIsSlovak(locale ?? bindingLocale()) ? sk : en;
+      appLanguageIsSlovak(locale) ? sk : en;
 
   /// The texts in the language of the widget tree.
   factory CodesTexts.from(BuildContext context) =>
@@ -25,7 +24,8 @@ class CodesTexts extends Texts {
     'showWithoutTap': 'Show codes without tapping',
     'hideUntilTap': 'Hide codes until tapped',
     'addAccount': 'Add account',
-    'copied': 'Code copied. It is cleared from the clipboard in 30 seconds.',
+    'copied':
+        'Code copied. After 30 seconds the app clears it from the clipboard, if the system allows it.',
     'changeNotSaved': 'That could not be saved. Nothing was changed.',
     'deleteTitle': 'Delete this account?',
     'deleteMessage':
@@ -186,6 +186,7 @@ class CodesTexts extends Texts {
     'afterBiometrics':
         'The accounts that were on this phone cannot be opened any more. Restoring a backup replaces them with the accounts in the file.',
     'nothingAdded': 'Nothing was added',
+    'notAllAdded': 'Not every account was added',
     'restored': 'Restored',
     'restoredOne': '{n} account was added.',
     'restoredFew': '{n} accounts were added.',
@@ -211,7 +212,8 @@ class CodesTexts extends Texts {
     'showWithoutTap': 'Zobrazovať kódy bez ťuknutia',
     'hideUntilTap': 'Skryť kódy až do ťuknutia',
     'addAccount': 'Pridať účet',
-    'copied': 'Kód je skopírovaný. Zo schránky sa vymaže o 30 sekúnd.',
+    'copied':
+        'Kód je skopírovaný. O 30 sekúnd ho aplikácia vymaže zo schránky, ak to systém dovolí.',
     'changeNotSaved': 'Zmenu sa nepodarilo uložiť. Nič sa nezmenilo.',
     'deleteTitle': 'Vymazať tento účet?',
     'deleteMessage':
@@ -365,6 +367,7 @@ class CodesTexts extends Texts {
     'afterBiometrics':
         'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Obnovením zo zálohy ich nahradíte účtami zo súboru.',
     'nothingAdded': 'Nič sa nepridalo',
+    'notAllAdded': 'Nepridali sa všetky účty',
     'restored': 'Obnovené',
     'restoredOne': 'Pridal sa {n} účet.',
     'restoredFew': 'Pridali sa {n} účty.',

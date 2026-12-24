@@ -42,7 +42,15 @@ void main() {
   });
 
   group('the engine speaks the language of the device', () {
-    tearDown(binding.platformDispatcher.clearLocaleTestValue);
+    tearDown(() {
+      binding.platformDispatcher.clearLocaleTestValue();
+      binding.platformDispatcher.clearLocalesTestValue();
+    });
+
+    void device(List<Locale> languages) {
+      binding.platformDispatcher.localesTestValue = languages;
+      binding.platformDispatcher.localeTestValue = languages.first;
+    }
 
     String uriProblem(String link) {
       try {
@@ -54,7 +62,7 @@ void main() {
     }
 
     test('Slovak on a Slovak device', () {
-      binding.platformDispatcher.localeTestValue = const Locale('sk');
+      device(const [Locale('sk')]);
       expect(uriProblem('https://example.com'),
           'Toto nie je odkaz na nastavenie kódu.');
       expect(OtpLimits.digitsMessage, 'Kódy musia mať 6 až 8 číslic.');
@@ -66,8 +74,15 @@ void main() {
           startsWith('Použite najmenej 12 znakov.'));
     });
 
+    test('Slovak on a device set to Czech, then Slovak, as the screens are', () {
+      device(const [Locale('cs', 'CZ'), Locale('sk', 'SK')]);
+      expect(CodesTexts.of(), same(CodesTexts.sk));
+      expect(TotpTexts.of(), same(TotpTexts.sk));
+      expect(uriProblem('https://example.com'), 'Toto nie je odkaz na nastavenie kódu.');
+    });
+
     test('English on any other device', () {
-      binding.platformDispatcher.localeTestValue = const Locale('de');
+      device(const [Locale('de')]);
       expect(uriProblem('https://example.com'),
           'This is not a setup link for a code.');
       expect(OtpLimits.digitsMessage, 'Codes must have 6 to 8 digits.');

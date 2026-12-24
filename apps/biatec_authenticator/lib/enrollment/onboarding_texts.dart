@@ -468,7 +468,7 @@ class OnboardingTexts extends Texts {
         'Ochrana kľúča: neznáma. Toto zariadenie neuviedlo, kde je kľúč uložený.',
     'level_secure_enclave': 'Secure Enclave',
     'level_strongbox': 'bezpečnostný čip StrongBox',
-    'level_tee': 'dôveryhodné prostredie na vykonávanie kódu (TEE)',
+    'level_tee': 'zabezpečené prostredie procesora (TEE)',
     'level_hardware': 'zabezpečený hardvér',
     'level_tpm': 'bezpečnostný čip TPM',
     'level_windows_account': 'váš účet vo Windows (softvér)',

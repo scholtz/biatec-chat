@@ -5,6 +5,7 @@ import 'package:biatec_authenticator/l10n/texts.dart';
 import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
 import 'package:biatec_authenticator/lock/lock_controller.dart';
 import 'package:biatec_authenticator/lock/lock_texts.dart';
+import 'package:biatec_authenticator/settings/settings_texts.dart';
 import 'package:biatec_authenticator/shell/shell_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +41,10 @@ void main() {
     expect(AppTab.codes.labelIn(const Locale('sk')), 'Kódy');
     expect(AppTab.codes.labelIn(const Locale('cs')), 'Codes');
     expect(LockDelay.minute1.labelIn(const Locale('sk')), 'Po 1 minúte');
+    // The same delay inside the sentence of the Settings tile.
+    String tile(Locale l, LockDelay d) => SettingsTexts.of(l).text('lockSubtitle', {'delay': d.awayIn(l)});
+    expect(tile(const Locale('sk'), LockDelay.seconds30), startsWith('Zamkne sa 30 sekúnd po jej opustení,'));
+    expect(tile(const Locale('en'), LockDelay.immediately), startsWith('It locks immediately after you leave it,'));
     expect(KeySecurityLevel.tpm.labelIn(const Locale('sk')), 'bezpečnostný čip TPM');
     expect(CommonTexts.sk.text('pendingCount', {'n': 3}), 'Čakajúce: 3');
   });

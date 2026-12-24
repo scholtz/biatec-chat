@@ -134,7 +134,7 @@ class RpStrings extends Texts {
     'notALinkCode': 'Toto nie je kód na prepojenie služby.',
     'differentService': 'Tento kód je pre inú službu autentifikátora',
     'codeProblemTitle': 'Tento kód sa nedá použiť',
-    'linkFailedTitle': 'Službu sa nepodarilo prepojiť',
+    'linkFailedTitle': 'Služba sa neprepojila',
     'linkWhat':
         'Táto služba vám bude môcť posielať žiadosti o schválenie. Bez vášho schválenia nemôže nič presunúť.',
     'serviceCallsYou': 'Služba vás eviduje ako: {label}',
@@ -149,7 +149,7 @@ class RpStrings extends Texts {
         'Táto služba vám teraz môže posielať žiadosti o schválenie. Prepojenie môžete zrušiť v časti Nastavenia › Prepojené služby.',
     'deniedTitle': 'Neprepojené.',
     'deniedBody': 'Služba sa neprepojila. Nič sme jej neposkytli.',
-    'goneTitle': 'Toto prepojenie nie je dostupné',
+    'goneTitle': 'Tento kód prepojenia už neplatí',
     'goneBody':
         'Jeho platnosť vypršala alebo sa už použilo. Začnite v službe odznova a dostanete nový kód.',
     'closedTitle': 'Tri nesprávne kódy. Prepájanie sa skončilo.',
@@ -164,14 +164,14 @@ class RpStrings extends Texts {
     'enterCode': 'Zadajte šesťmiestny kód.',
     'linkCancelled': 'Prepájanie bolo zrušené. Nič sa neodoslalo.',
     'done': 'Hotovo',
-    'expiredTitle': 'Platnosť tohto prepojenia vypršala',
+    'expiredTitle': 'Platnosť kódu prepojenia vypršala',
     'confirmUnproven':
         'Táto služba nepreukázala, kto je. Ak ju chcete aj tak prepojiť, stlačte Prepojiť a potvrďte to.',
     'linkingOff': 'Táto verzia nemôže prepájať služby.',
-    'fromService': 'Od {who}:',
+    'fromService': '{who}:',
     'checkAgain': 'Skontrolovať znova',
-    'stillPending': 'Nič sa nezaznamenalo. Prepojenie je stále otvorené.',
-    'undeterminedTitle': 'Prepojenie už nie je otvorené',
+    'stillPending': 'Nič sa nezaznamenalo. Žiadosť o prepojenie stále čaká.',
+    'undeterminedTitle': 'Žiadosť o prepojenie už nečaká',
     'undeterminedBody':
         'Ak sa prepojenie podarilo, službu nájdete v časti Nastavenia › Prepojené služby.',
     'dismiss': 'Zavrieť',

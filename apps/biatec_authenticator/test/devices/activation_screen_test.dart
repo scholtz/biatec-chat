@@ -102,8 +102,9 @@ void main() {
     expect(find.byKey(const Key('activate-dev-2')), findsOneWidget);
     // This device and an active device have nothing to activate.
     expect(find.byKey(const Key('activate-dev-1')), findsNothing);
-    // The cancel button is there, worded for this case.
-    expect(find.text('Cancel this device'), findsOneWidget);
+    // The card is of another device, so its button does not say "this device".
+    expect(find.text('Cancel enrollment'), findsOneWidget);
+    expect(find.text('Cancel this device'), findsNothing);
   });
 
   testWidgets('without the activation flow (IN_APP_LOGIN off) nothing is offered for activation',
