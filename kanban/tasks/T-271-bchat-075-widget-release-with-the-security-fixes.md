@@ -1,7 +1,7 @@
 ---
 id: T-271
 title: "Widget: release with the security fixes (BCHAT-075)"
-status: blocked
+status: backlog
 priority: P2
 epic: "Security"
 blocked_by: [T-269, T-270]
@@ -14,7 +14,7 @@ owner: ""
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # T-271 · Widget: release with the security fixes (BCHAT-075)
@@ -59,3 +59,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
+- 2026-12-24 03:00 · kanban-board · blocked → backlog · blockers done: T-269, T-270
