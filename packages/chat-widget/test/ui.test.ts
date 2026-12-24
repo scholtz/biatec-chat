@@ -69,6 +69,7 @@ describe("StatusBadge", () => {
     submitted: "Submitted · waiting for confirmation",
     unknown: "Outcome not known",
     completed: "Completed",
+    partial: "Completed in part",
     rejected: "Rejected on your phone",
     failed: "Failed",
     timedOut: "Approval timed out · nothing was signed",

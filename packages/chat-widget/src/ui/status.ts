@@ -10,6 +10,7 @@ export type StatusKey =
   | "submitted"
   | "unknown"
   | "completed"
+  | "partial"
   | "rejected"
   | "failed"
   | "timedOut"
@@ -33,6 +34,7 @@ export const STATUS: Record<StatusKey, StatusSpec> = {
   submitted: { tone: "info", icon: CircleDashed, dashed: false },
   unknown: { tone: "warning", icon: CircleQuestionMark, dashed: false },
   completed: { tone: "success", icon: CircleCheck, dashed: false },
+  partial: { tone: "warning", icon: CircleAlert, dashed: false },
   rejected: { tone: "neutral", icon: X, dashed: false },
   failed: { tone: "danger", icon: CircleAlert, dashed: false },
   timedOut: { tone: "danger", icon: Timer, dashed: false },

@@ -1,5 +1,6 @@
 import { computed, reactive } from "vue";
 import type { ActionPreview, ActionPreviewStatus, ChatEvent, ConsentState } from "@biatec/chat-protocol";
+import { isPartial } from "../cards/model";
 import { OPEN_STEP_STATUSES, decisionHash } from "../chat/previews";
 
 /** Filter groups of the timeline (User Experience 9). */
@@ -65,7 +66,7 @@ export function localDay(ms: number): string {
  */
 export function useActivity(now: () => number = Date.now) {
   const entries = reactive<ActivityEntry[]>([]);
-  const previews = reactive(new Map<string, { status: ActionPreviewStatus; intent: string; groupHash: string }>());
+  const previews = reactive(new Map<string, { status: ActionPreviewStatus; partial: boolean; intent: string; groupHash: string }>());
   const consent = new Map<string, ConsentState>();
   const confirmed = new Set<string>();
   let nextId = 1;
@@ -79,12 +80,14 @@ export function useActivity(now: () => number = Date.now) {
     if (e.type === "preview_card") {
       const p = e.preview;
       const before = previews.get(p.previewId);
-      previews.set(p.previewId, { status: p.status, intent: p.intent, groupHash: decisionHash(p) });
-      if (before?.status === p.status) return;
+      const partial = isPartial(p);
+      previews.set(p.previewId, { status: p.status, partial, intent: p.intent, groupHash: decisionHash(p) });
+      // The user's own Cancel is logged by markCancelled; that earlier steps were done is one more thing to say.
+      if (before?.status === p.status && before.partial === partial) return;
       const detail = clip(p.intent);
       if (!before && OPEN_STEP_STATUSES.includes(p.status)) log({ kind: "preview", title: "previewPrepared", detail, by: "ai" });
       if (before && CONFIRMED.includes(p.status)) recordConfirm(p.previewId);
-      const ev = PREVIEW_EVENT[p.status];
+      const ev = partial ? { kind: "execution" as const, title: "partial" } : PREVIEW_EVENT[p.status];
       if (ev) log({ ...ev, detail, by: "ai" });
     } else if (e.type === "consent_status") {
       const key = `${e.consent.previewId}:${e.consent.stepId}`;

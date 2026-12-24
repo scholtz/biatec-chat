@@ -17,6 +17,7 @@ public enum AgentModeValue
     [JsonStringEnumMemberName("prepare")] Prepare,
 }
 
+/// <summary>One of the two is enough: what is left out stays as it is stored, so a page that shows an old state cannot change it by accident.</summary>
 public sealed record AgentSettingsRequest
 {
     public AgentModeValue? Mode { get; init; }
@@ -77,11 +78,16 @@ public static class AgentModeEndpoints
             if (session is null) return Results.Unauthorized();
             if (session.Tier == Core.Data.SessionTier.Anonymous)
                 return Results.Json(new { error = "anonymous_always_analyze", message = "Sign in to change what Biatec AI may do." }, statusCode: StatusCodes.Status403Forbidden);
-            if (body?.Mode is null || body.Paused is null)
-                return Results.Problem("mode and paused are required.", statusCode: StatusCodes.Status400BadRequest);
+            if (body is null or { Mode: null, Paused: null })
+                return Results.Problem("mode or paused is required.", statusCode: StatusCodes.Status400BadRequest);
 
-            var newMode = body.Mode == AgentModeValue.Analyze ? Core.Data.AgentMode.Analyze : Core.Data.AgentMode.Prepare;
-            var newPaused = body.Paused.Value;
+            var newMode = body.Mode switch
+            {
+                null => session.AgentMode,
+                AgentModeValue.Analyze => Core.Data.AgentMode.Analyze,
+                _ => Core.Data.AgentMode.Prepare,
+            };
+            var newPaused = body.Paused ?? session.Paused;
             if (newMode != session.AgentMode || newPaused != session.Paused)
             {
                 var row = db.ChatSessions.Where(s => s.Id == session.Id);

@@ -61,7 +61,8 @@ The design's fixed status set, mapped onto `ActionPreviewStatus` and `ConsentSta
 | ⛉ Approved (brand, solid) | `Signing` | Approved · signing |
 | ◌ Pending execution (info, solid) | `Submitted` | Submitted · waiting for confirmation |
 | ? Outcome not known (warning, solid) | none: the widget lost track of a confirmed action and asks the backend | Outcome not known |
-| ✓ Completed (success, solid) | `Completed` | Completed |
+| ✓ Completed (success, solid) | `Completed`, every step `Completed` | Completed |
+| ! Completed in part (warning, solid) | none: the preview has ended (`Cancelled`, `Expired`, `Failed`) and some of its steps, not all, are `Completed` | Completed in part; each step shows its own status |
 | ✕ Rejected (neutral, solid) | consent `Denied` | Rejected on your phone |
 | ! Failed (danger, solid) | `Failed` | Failed, with the reason the backend reports |
 | ! Failed (danger, solid) | consent `TimedOut` | Approval timed out · nothing was signed |

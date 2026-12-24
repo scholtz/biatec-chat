@@ -1,6 +1,6 @@
 import type { ActionPreviewStatus, ChatEvent, ConsentState } from "@biatec/chat-protocol";
 
-import { isObj } from "./guards";
+import { isObj, noBidi } from "./guards";
 
 export const CHAT_EVENT_TYPES = [
   "text_delta",
@@ -261,7 +261,8 @@ export async function* readChatEvents(body: ReadableStream<Uint8Array>): AsyncGe
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(frame.data);
+      // Every text of an event is untrusted (a reply, an intent, the name of an asset or a safe) and ends up beside addresses and amounts.
+      parsed = JSON.parse(frame.data, (_key, v: unknown) => (typeof v === "string" ? noBidi(v) : v));
     } catch {
       continue;
     }

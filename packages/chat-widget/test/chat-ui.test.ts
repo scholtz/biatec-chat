@@ -413,6 +413,40 @@ describe("sign out", () => {
     w.unmount();
   });
 
+  it.each([
+    ["Cancel", 10_000],
+    ["the timeout", 20],
+  ])("a sign-out that could not be checked at %s is not reported as signed out and keeps the chat (BCHAT-073)", async (end, timeoutMs) => {
+    const svc = services({ sessions: [authed], openPopup: () => fakePopup() });
+    svc.timeoutMs = timeoutMs;
+    const w = await open(svc);
+    await w.get("textarea").setValue("hello");
+    await w.get("textarea").trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    svc.auth.session = vi.fn(async () => null); // the backend is out of reach
+    await w.get("[data-testid=sign-out]").trigger("click");
+    if (end === "Cancel") {
+      await vi.waitFor(() => expect(w.find("[data-testid=cancel-sign-in]").exists()).toBe(true));
+      await w.get("[data-testid=cancel-sign-in]").trigger("click");
+    }
+    await vi.waitFor(() => expect(w.text()).toContain("Sign-out did not complete. You may still be signed in"));
+    expect(w.get("[data-testid=announcer]").text()).not.toContain("Signed out");
+    expect(w.text()).toContain("hello");
+    expect(w.find("[data-testid=sign-out]").exists()).toBe(true); // still offered
+    w.unmount();
+  });
+
+  it("a sign-out that completed just before the time ran out is reported as signed out", async () => {
+    const svc = services({ openPopup: () => fakePopup() });
+    svc.auth.session = vi.fn(async () => (vi.mocked(svc.auth.session).mock.calls.length > 1 ? anon : authed));
+    svc.timeoutMs = 0; // no poll at all: only the last read sees it
+    const w = await open(svc);
+    await w.get("[data-testid=sign-out]").trigger("click");
+    await vi.waitFor(() => expect(w.get("[data-testid=announcer]").text()).toBe("Signed out"));
+    expect(w.find("[data-testid=sign-in]").exists()).toBe(true);
+    w.unmount();
+  });
+
   it("a sign-out that times out is still reported as not completed", async () => {
     const popup = fakePopup();
     const svc = services({ sessions: [authed], openPopup: () => popup });

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { defineComponent, h } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import type { ActionPreview, ActionPreviewStatus, ChatEvent, ConsentStatus } from "@biatec/chat-protocol";
+import { useActivity } from "../src/components/activity/model";
+import { isPartial } from "../src/components/cards/model";
 import ActionPreviewCard from "../src/components/cards/ActionPreviewCard.vue";
 import { ConsentClient, type ConsentApi, type ConsentPoll, type ConsentStreamEvent } from "../src/components/chat/consent";
 import { previewValueEur, toConfirmResult, type ConfirmResult } from "../src/components/chat/previews";
@@ -82,7 +84,7 @@ async function mountChat(consent: ConsentApi | undefined, events: ChatEvent[], e
   const wrapper: VueWrapper = mount(defineComponent({ setup: () => ((chat = useChat(svc)), () => h("div")) }));
   await chat.send("swap");
   await settle();
-  return { chat, wrapper, confirm, cancelPreview, onEvent, onConfirmed, entry: () => chat.messages[1]!.previews![0]! };
+  return { svc, chat, wrapper, confirm, cancelPreview, onEvent, onConfirmed, entry: () => chat.messages[1]!.previews![0]! };
 }
 
 /** Let promise continuations (and timers due now) run. */
@@ -384,6 +386,46 @@ describe("following a phone approval", () => {
     if (state === "Denied") expect(m.entry().consent).toBeNull(); // not shown as rejected on the phone
   });
 
+  describe("Activity: rejected on the phone, or cancelled somewhere else", () => {
+    async function logged(errorCode: string | null, path: "stream" | "poll") {
+      const end = errorCode === null ? null : result("failed", { errorCode });
+      const consent = fakeConsent({
+        stream: vi.fn(async function* () {
+          if (path === "poll") return;
+          yield status(ended("Denied"));
+          if (end) yield done(end);
+        }),
+        poll: vi.fn(async (): Promise<ConsentPoll> => ({ ok: true, consent: ended("Denied"), result: end })),
+      });
+      const activity = useActivity();
+      const m = await mountChat(consent, [], { onEvent: (e) => activity.record(e), onCancelled: (id) => activity.markCancelled(id) });
+      wrapper = m.wrapper;
+      m.chat.messages.length = 0;
+      activity.record({ type: "preview_card", preview: preview() });
+      m.svc.transport.send = async function* () {
+        yield { type: "preview_card", preview: preview() } as ChatEvent;
+      };
+      await m.chat.send("swap");
+      await m.chat.confirmPreview("p1");
+      await advance(2_000);
+      expect(m.entry().preview.status).toBe("Cancelled");
+      return activity.entries.map((e) => e.title);
+    }
+    it.each(["stream", "poll"] as const)("a cancel in another tab is not logged as rejected on the phone (%s)", async (path) => {
+      const titles = await logged("action_cancelled", path);
+      expect(titles).not.toContain("consentDenied");
+      expect(titles).toContain("previewCancelled");
+    });
+    it.each([
+      ["consent_denied", "stream"],
+      ["consent_denied", "poll"],
+      [null, "stream"],
+      [null, "poll"],
+    ] as const)("a real denial (%s, %s) is logged once", async (code, path) => {
+      expect((await logged(code, path)).filter((t) => t === "consentDenied")).toHaveLength(1);
+    });
+  });
+
   it("a NotRequired consent state does not close the card: it keeps being followed", async () => {
     const consent = fakeConsent({
       stream: vi.fn(async function* () {
@@ -421,6 +463,31 @@ describe("following a phone approval", () => {
     expect(m.onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: "preview_card", preview: expect.objectContaining({ status: "Completed" }) }));
     expect(m.entry().note).not.toContain("Nothing was signed");
     expect(m.entry().preview.steps[0]!.status).toBe("Completed");
+    expect(m.entry().preview.status).toBe("Cancelled");
+  });
+
+  it("an earlier step that lands after a later one ended does not make the whole action completed", async () => {
+    const p = preview("AwaitingConfirmation", {
+      steps: [
+        { stepId: "s1", index: 0, title: "One", status: "Submitted", groupHash: "H1", transactionId: "TX1" },
+        { stepId: "s2", index: 1, title: "Two", status: "AwaitingConfirmation", groupHash: "H2" },
+      ],
+    });
+    let landed = false;
+    const activity = useActivity();
+    const m = await mountChat(undefined, [{ type: "preview_card", preview: p }], {
+      previews: { confirm: vi.fn(), reconcile: vi.fn(async () => (landed ? result("landed", { txIds: ["TX1"] }) : result("submitted"))) },
+      onEvent: (e) => activity.record(e),
+    });
+    wrapper = m.wrapper;
+    await m.chat.cancelPreview("p1");
+    expect(m.entry().preview.status).toBe("Submitted");
+    landed = true;
+    m.chat.checkPreview("p1");
+    await settle();
+    expect(m.entry().preview.steps.map((s) => s.status)).toEqual(["Completed", "Cancelled"]);
+    expect(isPartial(m.entry().preview)).toBe(true);
+    expect(activity.entries.map((e) => e.title)).toEqual(["partial"]); // not "Completed · receipt"
   });
 
   it("an older prediction answer that arrives late does not overwrite the refreshed one", async () => {
@@ -593,6 +660,8 @@ describe("following a phone approval", () => {
 
     it.each([["consent", "Completed"], ["reconcile", "Completed"], ["consent", "Submitted"], ["reconcile", "Submitted"]] as const)("(%s) says only that about step 2 when step 1 is %s", async (path, first) => {
       const e = await end(path, steps(first), "s2");
+      expect(isPartial(e.preview)).toBe(first === "Completed");
+      expect(e.preview.status).not.toBe("Completed");
       expect(e.preview.steps[0]!.status).toBe(first);
       expect(e.note).toBe(`${reason} This step was not completed. Earlier steps are not affected.`);
     });

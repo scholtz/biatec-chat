@@ -44,6 +44,9 @@ function inline(nodes: Inline[]): VNodeArrayChildren {
         return n.text;
       case "code":
         return h("code", { class: "bc-inline-code" }, n.text);
+      case "host":
+        // An isolate: no text around it, whatever its direction, can reorder it.
+        return h("bdi", { dir: "ltr" }, n.text);
       case "strong":
         return h("strong", inline(n.children));
       case "em":

@@ -5,6 +5,13 @@ version may change the public API. Releases are tagged `chat-widget-v<version>`.
 
 ## Unreleased
 
+- "Signed out" is shown only when the backend has confirmed it. When the check fails, the chat and the Sign out button stay and the widget says that the user may still be signed in.
+- When the session cannot be read right after a completed sign-in, the widget tries a few more times before it clears the chat. If an action was under way then, it says that its outcome is not known and where to look.
+- An action of which only some steps were done reads "Completed in part", never "Completed".
+- A link in a reply always shows its real host, unless its label is exactly that host. Invisible characters that change the direction of text are removed from replies and cards, so they cannot reverse the host, an address or an amount.
+- A change of the agent mode sends only the mode, and Pause or Resume only the pause, so a tab with an old state does not undo what was set in another one. If the permissions were changed elsewhere at the same moment, the dialog shows the current state and says so. Raising the mode and Resume need a backend of the same release or newer; Pause and lowering the mode also work with an older one.
+- Activity no longer logs "Rejected on phone" for an action that was cancelled in another tab.
+- The standalone build is about 5 kB smaller (gzip): the message compiler of `vue-i18n` is left out.
 - When a different user signs in, the widget clears the previous user's messages, cards, Activity, conversation list and unsent draft. The same user signing in again keeps them. A sign-in that completes after the widget stopped waiting for it is recognised too.
 - The bundled `vue-i18n` is 11.4.29 (was 11.4.16), which fixes GHSA-9qc3-h48f-7h96, GHSA-7356-3q55-jvxm and GHSA-786j-gfwp-vhm5. The widget does not use the affected function (HTML messages with `escapeParameter`), and nothing changes for host pages; the bundles grow by about 3 to 4 kB gzipped.
 - While the widget waits for a sign-in, scope elevation or sign-out in the popup, the header shows a Cancel button. The widget no longer treats a closed popup (`popup.closed`) as a cancel, so the identity provider can send `Cross-Origin-Opener-Policy: same-origin` on its pages; a wait ends by the status poll, the timeout or Cancel. Cancel is not reported as a failure: the widget returns to idle with a neutral announcement, and a sign-in or sign-out that completed just before the press is reported as it really ended.
