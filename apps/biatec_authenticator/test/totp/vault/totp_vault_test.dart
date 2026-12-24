@@ -551,6 +551,20 @@ void main() {
       expect(await r.vault.secretsLost(), isTrue);
     });
 
+    test('secrets that nothing opens are found lost, also when the keystore does not say so',
+        () async {
+      // Seen on an emulator with Android 10: a new key was there already, the old one was gone, and the app stayed closed for good.
+      final r = Rig();
+      await r.vault.add(account(seed: 1));
+      expect(await r.vault.secretsLost(), isFalse);
+      r.keys.invalidated = true;
+      r.keys.platform.hidesLoss = true;
+      expect(await r.vault.secretsLost(), isTrue);
+      r.keys.invalidated = false;
+      r.keys.denyAuth = true;
+      expect(await r.vault.secretsLost(), isFalse, reason: 'refused is not lost');
+    });
+
     test('an empty vault only loses the old key', () async {
       final r = Rig();
       r.keys.platform.beOldAndroid();

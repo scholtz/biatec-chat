@@ -192,6 +192,8 @@ internal class VaultSession private constructor(context: Context) {
         val sealed = wrapped()
         val cipher = PerUseKey.newCipher()
         if (sealed == null) {
+            // Secrets were sealed on this phone and their key is gone: a new one would hide that it is lost.
+            if (markers.getBoolean("secret", false) && !hasWeakKey()) throw KeyPermanentlyInvalidatedException("The key is gone")
             // Nothing was ever wrapped with a key that may be left from an interrupted start.
             if (ks.containsAlias(WRAPPING_ALIAS)) ks.deleteEntry(WRAPPING_ALIAS)
             cipher.init(Cipher.ENCRYPT_MODE, PerUseKey.make(WRAPPING_ALIAS))

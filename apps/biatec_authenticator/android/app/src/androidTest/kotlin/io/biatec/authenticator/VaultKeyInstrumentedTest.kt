@@ -2,6 +2,7 @@ package io.biatec.authenticator
 
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -72,6 +73,24 @@ class VaultKeyInstrumentedTest {
         assertTrue(session.applies())
         assertNull(call("dropWeakKey").errorCode)
         assertEquals(false, call("hasWeakKey").value)
+    }
+
+    @Test
+    fun aLostKeyIsNotReplacedBeforeItsSecretsAreGivenUp() {
+        assumeTrue(Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+        // As after a first release: secrets were sealed, and their weak key was dropped because the biometrics changed.
+        session.markers.edit().putBoolean("secret", true).commit()
+        assertEquals(true, call("secretLost").value)
+        try {
+            session.opening()
+            fail("a new key was made over lost secrets")
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            // As expected.
+        }
+        assertEquals(true, call("secretLost").value)
+        call("deleteKeys")
+        assertEquals(false, call("secretLost").value)
+        assertTrue(session.opening().firstTime)
     }
 
     @Test

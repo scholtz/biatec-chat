@@ -74,6 +74,9 @@ class FakeVaultPlatform implements BinaryMessenger {
   final Random _random;
   final Map<VaultKeyPurpose, Uint8List> _keys = {};
   bool invalidated = false;
+
+  /// The keystore does not know that the secrets are lost: only opening one tells.
+  bool hidesLoss = false;
   bool denyAuth = false;
   int prompts = 0;
   int sessionsEnded = 0;
@@ -139,7 +142,7 @@ class FakeVaultPlatform implements BinaryMessenger {
         _newKeys();
         return null;
       case 'secretLost':
-        return invalidated;
+        return invalidated && !hidesLoss;
       case 'hasWeakKey':
         return weakKey != null;
       case 'dropWeakKey':

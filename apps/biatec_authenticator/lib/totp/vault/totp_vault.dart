@@ -207,8 +207,22 @@ class TotpVault {
         await keys.endSession();
       });
 
-  /// Whether the secrets cannot be opened any more because the phone's biometrics changed. Needs no biometric.
-  Future<bool> secretsLost() => _serial(keys.secretLost);
+  /// Whether a secret cannot be opened any more because the phone's biometrics changed: what the keystore says, and else each secret is tried, so an account that nothing opens never keeps the app closed. Call it right after a successful biometric, or it asks for one.
+  Future<bool> secretsLost() => _serial(() async {
+        if (await keys.secretLost()) return true;
+        try {
+          for (final e in (await _load()).entries) {
+            final secret = await _prompted(keys.open(
+                VaultKeyPurpose.secret, e.record, _recordAad(e.info.id)));
+            secret.fillRange(0, secret.length, 0);
+          }
+        } on VaultBiometricsChanged {
+          return true;
+        } on VaultException {
+          // Damaged, or the biometric was refused: not lost for this reason. The Codes tab says what is wrong.
+        }
+        return false;
+      });
 
   /// Moves the secrets of a phone with Android 9 or 10 from the key the first releases made there, which the phone's PIN opens too, to a proper one, and deletes the old key.
   ///
