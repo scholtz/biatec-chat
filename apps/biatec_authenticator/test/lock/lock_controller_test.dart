@@ -144,6 +144,17 @@ void main() {
       await Future.wait([a, b]);
     });
 
+    test('a prompt that shows the biometrics changed leads to that screen, not to "did not match"', () async {
+      final r = make();
+      r.auth.pending = Completer<BiometricOutcome>();
+      final opening = r.lock.unlock();
+      await Future<void>.delayed(Duration.zero);
+      r.auth.changed = true;
+      r.auth.pending!.complete(BiometricOutcome.failed);
+      await opening;
+      expect(r.lock.state, AppLockState.biometricsChanged);
+    });
+
     test('biometrics changed and compromised cannot be unlocked', () async {
       for (final mark in [
         (LockController l) => l.markBiometricsChanged(),

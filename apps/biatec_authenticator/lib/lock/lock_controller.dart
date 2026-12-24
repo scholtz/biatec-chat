@@ -236,6 +236,12 @@ class LockController extends ChangeNotifier {
     }
     // The state may have moved while the prompt was open (the screen locked, biometrics changed): that wins over a late success.
     if (_state != AppLockState.unlocking) return;
+    if (outcome == BiometricOutcome.failed) {
+      // The first unlock after an update may show only now that the biometrics changed: say that, not "did not match".
+      final after = await authenticator.status();
+      if (_disposed || attempt != _attempt) return;
+      if (after == BiometricStatus.changed) return markBiometricsChanged();
+    }
     _lastOutcome = outcome;
     switch (outcome) {
       case BiometricOutcome.success:
