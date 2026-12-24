@@ -25,6 +25,7 @@ import 'package:biatec_authenticator/security/settings_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../security/fake_proof.dart';
 import '../approvals/approval_test.dart' show FakeGate;
 import '../approvals/rp_support.dart' show nodeSkip, runNode, verifiedByKit;
 import '../approvals/support.dart';
@@ -113,7 +114,7 @@ void main() {
     final keys = SoftwareKeyStore(deviceTestKey());
     final enrollment = ObservableEnrollmentStore(store);
     final history = MemoryHistoryStore();
-    final client = ApprovalClient(baseUrl: baseUrl!, relyingParties: true);
+    final client = ApprovalClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!, relyingParties: true);
     final links = LinkServices(
       client: client,
       keys: keys,
@@ -135,7 +136,7 @@ void main() {
         trustSettings: true,
       ),
       settings: SettingsServices(
-        client: SettingsClient(baseUrl: baseUrl),
+        client: SettingsClient(proof: const FakeDeviceProof(), baseUrl: baseUrl),
         keys: keys,
         enrollment: enrollment,
         gate: FakeGate(),

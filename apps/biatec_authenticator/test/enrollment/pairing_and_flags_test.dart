@@ -16,6 +16,7 @@ import 'package:biatec_authenticator/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../security/fake_proof.dart';
 import '../keys/fake_two_keys.dart';
 import 'in_app_login_test.dart' show FakeAuth;
 
@@ -266,7 +267,7 @@ void main() {
         EnrollmentController(
           keys: FakeTwoKeyStore(),
           store: ObservableEnrollmentStore(MemoryEnrollmentStore()),
-          client: OidcEnrollmentClient(baseUrl: 'http://oidc'),
+          client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc'),
           auth: withAuth ? FakeAuth(['t']) : null,
           loginRequest: withAuth ? AuthRequest.forConfig(AppConfig.resolve('')) : null,
         );

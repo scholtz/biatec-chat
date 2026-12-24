@@ -9,6 +9,7 @@ import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/integrity/attestation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../security/fake_proof.dart';
 import '../keys/fake_two_keys.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -96,7 +97,7 @@ void main() {
       keys: FakeTwoKeyStore(),
       store: ObservableEnrollmentStore(store ?? MemoryEnrollmentStore(),
           clock: () => clock),
-      client: OidcEnrollmentClient(baseUrl: 'http://mock', client: client),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://mock', client: client),
       clock: () => clock,
       attestation: attestation,
       attestationTimeout: attestationTimeout,

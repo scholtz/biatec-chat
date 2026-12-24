@@ -19,6 +19,7 @@ import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import '../security/fake_proof.dart';
 import 'support.dart';
 
 class _Pass implements BiometricGate {
@@ -89,7 +90,7 @@ void main() {
       presenceAttestation: (d['presence'] as Map)['attestation'] as String,
     ));
     return ApprovalServices(
-      client: ApprovalClient(baseUrl: baseUrl!),
+      client: ApprovalClient(proof: const FakeDeviceProof(), baseUrl: baseUrl!),
       keys: SoftwareKeyStore(deviceTestKey()),
       enrollment: ObservableEnrollmentStore(store),
       gate: _Pass(),

@@ -434,7 +434,7 @@ export function createMockOidc(options: MockOptions = {}) {
   const pushRegistrations = new Map<string, number[]>(); // kid -> times of the last registrations
 
   function badProof(why: string): never {
-    throw new HttpError(401, "invalid_token", "device proof: " + why, {}, { "WWW-Authenticate": 'Device error="invalid_proof"' });
+    throw new HttpError(401, "invalid_proof", "device proof: " + why, {}, { "WWW-Authenticate": 'Device error="invalid_proof"' });
   }
 
   /** DPoP-style proof of possession of the device key (BCHAT-030): the bearer token alone does not authenticate a device call. */
@@ -450,8 +450,9 @@ export function createMockOidc(options: MockOptions = {}) {
     } catch {
       badProof("not JSON");
     }
-    // Two keys: the proof is the presence key's (it needs no prompt); the approval key never signs one.
-    const proofKey = options.twoKeys ? d.presence : { kid: d.kid, publicKey: d.publicKey };
+    // Two keys: the proof is the presence key's (it needs no prompt); the approval key never signs one. Without MOCK_TWO_KEYS a device may also have one key
+    // only, and either key it enrolled is taken.
+    const proofKey = options.twoKeys || (d.presence && header?.kid === d.presence.kid) ? d.presence : { kid: d.kid, publicKey: d.publicKey };
     if (!proofKey) badProof("this device has no presence key");
     if (header?.alg !== "ES256" || header?.typ !== DEVICE_PROOF_TYP || header?.kid !== proofKey.kid) badProof("wrong header");
     let signatureOk = false;
@@ -481,8 +482,10 @@ export function createMockOidc(options: MockOptions = {}) {
   function deviceAuth(req: IncomingMessage): Device {
     const h = req.headers.authorization;
     const value = h?.startsWith("Device ") ? h.slice(7) : "";
-    const d = [...devices.values()].find((x) => !x.cancelled && safeEqual(x.token, value));
-    if (!d) throw new HttpError(401, "invalid_token", "unknown device token");
+    const d = [...devices.values()].find((x) => safeEqual(x.token, value));
+    if (!d) throw new HttpError(401, "invalid_token", "unknown device token", {}, { "WWW-Authenticate": 'Device error="invalid_token"' });
+    // The one answer that lets the app delete its keys (BCHAT-078). An unknown token is not one: another deployment or a lost record answers that too.
+    if (d.cancelled) throw new HttpError(401, "device_cancelled", "this device was cancelled", {}, { "WWW-Authenticate": 'Device error="device_cancelled"' });
     if (options.deviceProof) checkDeviceProof(req, d);
     return d;
   }
@@ -944,13 +947,7 @@ export function createMockOidc(options: MockOptions = {}) {
   }
 
   function attestationChallenge(req: IncomingMessage) {
-    const sub = req.headers.authorization?.startsWith("Device ") ? (() => {
-      const d = deviceAuth(req);
-      if (d.cancelled) throw new HttpError(403, "access_denied", "this device was cancelled");
-      return d.sub;
-    })() : (() => {
-      return enrollmentToken(req).sub;
-    })();
+    const sub = req.headers.authorization?.startsWith("Device ") ? deviceAuth(req).sub : enrollmentToken(req).sub;
     for (const [n, c] of attestationChallenges) if (c.expires < now()) attestationChallenges.delete(n);
     if (attestationChallenges.size > 1000) throw new HttpError(429, "too_many_requests", "too many open challenges");
     const nonce = randomBytes(24).toString("base64url");
@@ -960,7 +957,6 @@ export function createMockOidc(options: MockOptions = {}) {
 
   function putAttestation(req: IncomingMessage, body: Record<string, any>) {
     const d = deviceAuth(req);
-    if (d.cancelled) throw new HttpError(403, "access_denied", "this device was cancelled");
     d.platformAttestation = takePlatformAttestation(d.sub, body);
     return { status: 200, body: { kid: d.kid, attestation_refresh_after: now() + ATTESTATION_REFRESH_SECONDS } };
   }

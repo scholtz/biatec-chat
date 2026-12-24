@@ -8,6 +8,7 @@ import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/keys/key_security_level.dart';
+import '../security/fake_proof.dart';
 import '../keys/fake_two_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,7 +73,7 @@ void main() {
       keys: keys,
       // As in the app: the store keeps an enrollment whose write failed.
       store: ObservableEnrollmentStore(store, clock: () => clock),
-      client: OidcEnrollmentClient(baseUrl: 'http://mock', client: client),
+      client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://mock', client: client),
       clock: () => clock,
     );
   }
@@ -360,7 +361,7 @@ void main() {
       final b = EnrollmentController(
         keys: FakeTwoKeyStore(KeySecurityLevel.trustedEnvironment, 10),
         store: ObservableEnrollmentStore(otherStore),
-        client: OidcEnrollmentClient(
+        client: OidcEnrollmentClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://mock',
             client: MockClient((r) async {
               if (r.url.path == '/devices/challenge') {

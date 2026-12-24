@@ -42,11 +42,8 @@ that changes only `pnpm-lock.yaml` does not start it; the mock's own tests and t
 - **Contract tests:** the seven known files are listed by name in the script, and one that is missing is a failure. A new file is found by
   itself when it is named `mock_oidc*_contract_test.dart` or contains the text `MOCK_OIDC_URL`. A skipped test or a file without a test that
   ran is a failure.
-- **With device proofs required** (`MOCK_DEVICE_PROOF=1`): `device_proof_test.dart` must pass. The enrollment test cannot pass yet, because
-  the app sends no proof there (BCHAT-076, task T-279). It runs, and only the known failure (the mock refuses the recovery code with "device proof: missing")
-  is shown as a warning that starts with "NOT YET" in a green job; a failure for any other reason fails the job. When it passes, which needs
-  the fix in the app and the proof signer passed to the client in the test, the job fails until `ENROLLMENT_WITH_PROOF` in `ci.yml` is
-  changed from `not-yet` to `required`. The
+- **With device proofs required** (`MOCK_DEVICE_PROOF=1`): `device_proof_test.dart` and the enrollment test must pass (`ENROLLMENT_WITH_PROOF: required` in
+  `ci.yml`; the value `not-yet`, which accepted one known failure of the enrollment, was for the time before BCHAT-076 was fixed). The
   other contract test files build their clients without a proof signer, so they run without proofs only.
 
 ## Promoting an older version

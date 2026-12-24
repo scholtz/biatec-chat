@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/support.dart';
 import '../settings/support.dart';
 
@@ -63,7 +64,7 @@ class _Rig {
       return http.Response.fromStream(await inner.send(again));
     });
     services = SettingsServices(
-      client: SettingsClient(baseUrl: 'http://oidc.test', client: wrapped),
+      client: SettingsClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc.test', client: wrapped),
       keys: rig.keys,
       enrollment: rig.enrollment,
       gate: rig.gate,
@@ -218,7 +219,7 @@ void main() {
       'pairing': {'new_approval_jwk_thumbprint': 5, 'nonce': null},
     };
     final odd = {'kid': 'dev-4', 'current': false, 'active': false, 'active_at': 1, 'pairing': 'x'};
-    final client = SettingsClient(
+    final client = SettingsClient(proof: const FakeDeviceProof(), 
         baseUrl: 'http://oidc.test',
         client: MockClient((_) async => http.Response(
             jsonEncode({'devices': [_pending(), bad, odd]}), 200)));

@@ -263,13 +263,12 @@ jobs:
         run: node infra/ci/authenticator_contract.mjs --self-test
       - name: Contract tests
         run: node infra/ci/authenticator_contract.mjs
-      # Enrollment does not send the proof yet (BCHAT-076): the mock's refusal "device proof: missing" of the recovery code is reported as
-      # "not yet"; any other failure fails this step. So does a pass: then the value here must become "required" (T-279).
+      # Every device call of the enrollment carries a proof (BCHAT-076): with "required" the enrollment test must pass.
       - name: Contract tests with device proofs required
         if: ${{ !cancelled() }}
         env:
           MOCK_DEVICE_PROOF: "1"
-          ENROLLMENT_WITH_PROOF: not-yet
+          ENROLLMENT_WITH_PROOF: required
         run: node infra/ci/authenticator_contract.mjs
 
   # The checks that keep docs/AUTHENTICATOR-SECURITY.md true (T-230). Separate from the build job so a failing release build still reports them.

@@ -7,7 +7,6 @@ import '../keys/device_key_store.dart';
 import '../security/device_proof.dart';
 import '../keys/key_security_level.dart';
 import '../keys/prompt_free_key.dart';
-import '../approvals/approval_client.dart' show ApprovalException;
 import '../security/settings_client.dart';
 import 'auth_client.dart';
 import 'enrollment_proof.dart';
@@ -32,6 +31,18 @@ enum EnrollResult {
 
   /// Not started: this device is already enrolling or enrolled.
   ignored,
+}
+
+/// Why a waiting device cannot learn from Biatec OIDC whether it is active.
+enum WaitingProblem {
+  /// Biatec OIDC did not accept the proof of the device key: usually a wrong clock.
+  proofRefused,
+
+  /// Biatec OIDC does not know this device (any more).
+  notRecognised,
+
+  /// The device key could not sign.
+  keyUnavailable,
 }
 
 /// Drives the enrollment state machine. Time is injected so the 24 h delay is
@@ -59,18 +70,19 @@ class EnrollmentController extends ChangeNotifier {
     DeviceProofSigner? proof,
     AuthClient? authClient,
     bool? twoKeys,
-  }) =>
-      EnrollmentController(
-        keys: keys,
-        store: store,
-        client: OidcEnrollmentClient(baseUrl: config.oidcBaseUrl),
-        twoKeys: twoKeys ?? config.twoKeys,
-        auth: config.signIn ? (authClient ?? authClientFor(config)) : null,
-        loginRequest: config.signIn ? AuthRequest.forConfig(config) : null,
-        devices: SettingsClient(
-            baseUrl: config.oidcBaseUrl,
-            proof: proof ?? KeystoreDeviceProofSigner(keys: keys, enrollment: store)),
-      );
+  }) {
+    final signer =
+        proof ?? KeystoreDeviceProofSigner(keys: keys, enrollment: store);
+    return EnrollmentController(
+      keys: keys,
+      store: store,
+      client: OidcEnrollmentClient(baseUrl: config.oidcBaseUrl, proof: signer),
+      twoKeys: twoKeys ?? config.twoKeys,
+      auth: config.signIn ? (authClient ?? authClientFor(config)) : null,
+      loginRequest: config.signIn ? AuthRequest.forConfig(config) : null,
+      devices: SettingsClient(baseUrl: config.oidcBaseUrl, proof: signer),
+    );
+  }
 
   /// The system browser login (null: no in-app login, `AppConfig.inAppLogin` is off and the token comes from outside) and what it asks for.
   final AuthClient? auth;
@@ -162,6 +174,9 @@ class EnrollmentController extends ChangeNotifier {
     _refreshing = null;
     _recoveryCode = null;
     _recoveryCodeError = null;
+    _problem = null;
+    _cancelError = null;
+    _cancelRequested = false;
     // A fetch for the old enrollment that is still running must not stop the next enrollment's.
     _fetchingCode = false;
     _keyLevel = null;
@@ -704,7 +719,55 @@ class EnrollmentController extends ChangeNotifier {
 
   bool _polling = false;
 
-  /// A device that is waiting can be activated by another device. Asks Biatec OIDC whether this one is active now (call about every 5 seconds while the enrollment screen is open); when it is, the record says so and the app opens. Quiet when Biatec OIDC cannot be reached.
+  WaitingProblem? _problem;
+
+  /// Why the waiting device gets no answer about its activation, for the screen; null when all is well. Biatec OIDC being out of reach is not one.
+  WaitingProblem? get waitingProblem => _state.record?.refused ?? false
+      ? WaitingProblem.notRecognised
+      : _problem;
+
+  /// A device call was refused, or not sent. Only [DeviceRefusal.cancelled] removes the keys; anything else keeps them and says what is wrong.
+  Future<void> _onRefusal(EnrollmentRecord record, int session,
+      {DeviceRefusal? refusal,
+      bool keyUnavailable = false,
+      bool? askedHere}) async {
+    if (_disposed || session != _session) return;
+    switch (refusal) {
+      case DeviceRefusal.cancelled:
+        // Who cancelled is only said when it was not (or may not have been) the user on this device.
+        final strings = EnrollStrings.of();
+        await _removeHere(
+            record,
+            askedHere ?? _cancelRequested
+                ? strings.removedHere
+                : strings.deviceCancelled);
+      case DeviceRefusal.unknownToken:
+        await _setRefused(record, session);
+      case DeviceRefusal.invalidProof:
+        _problem = WaitingProblem.proofRefused;
+        notifyListeners();
+      case null:
+        if (!keyUnavailable) return;
+        _problem = WaitingProblem.keyUnavailable;
+        notifyListeners();
+    }
+  }
+
+  /// Biatec OIDC does not know this device: it is not shown as active, whatever its own clock says, until Biatec OIDC lists it again.
+  Future<void> _setRefused(EnrollmentRecord record, int session) async {
+    if (record.refused) return;
+    final next = record.copyWith(refused: true);
+    try {
+      await store.write(next);
+    } on Object {
+      // Kept in memory; the store writes it again.
+    }
+    if (_disposed || session != _session) return;
+    _recoveryCode = null;
+    _set(EnrollmentState.fromRecord(next, _clock()));
+  }
+
+  /// A device that is waiting can be activated by another device. Asks Biatec OIDC whether this one is active now (call about every 5 seconds while the enrollment screen is open); when it is, the record says so and the app opens. Quiet when Biatec OIDC cannot be reached; a refusal is in [waitingProblem].
   Future<void> pollActivation() async {
     final record = _state.record;
     final api = devices;
@@ -719,17 +782,19 @@ class EnrollmentController extends ChangeNotifier {
     try {
       final list = await api.devices(record.deviceToken);
       if (_disposed || session != _session) return;
+      _problem = null;
       final me = list.where((d) => d.kid == record.kid).firstOrNull;
-      // A device that is no longer listed was cancelled.
+      // Not a cancellation: Biatec OIDC refuses the token of a cancelled device, so a list without the device that asked is a fault.
       if (me == null) {
-        await _cancelledElsewhere(session);
+        await _setRefused(record, session);
         return;
       }
-      if (!me.active) return;
+      if (!me.active && !record.refused) return;
       // A server clock a little ahead of the phone's must not leave an activated device "inactive".
       final now = _clock();
-      final done =
-          record.copyWith(activeAt: me.activeAt.isAfter(now) ? now : me.activeAt);
+      final done = record.copyWith(
+          activeAt: me.active && me.activeAt.isAfter(now) ? now : me.activeAt,
+          refused: false);
       try {
         await store.write(done);
       } on Object {
@@ -738,9 +803,9 @@ class EnrollmentController extends ChangeNotifier {
       if (_disposed || session != _session) return;
       _set(EnrollmentState.fromRecord(done, _clock()));
       await _ensureRecoveryCode();
-    } on ApprovalException catch (e) {
-      // Biatec OIDC no longer knows this device's token: it was cancelled (the email link, another phone). Not a hiccup to retry.
-      if (_isCancelledStatus(e.status)) await _cancelledElsewhere(session);
+    } on DeviceCallException catch (e) {
+      await _onRefusal(record, session,
+          refusal: e.refusal, keyUnavailable: e.keyUnavailable);
     } on Object {
       // Quiet: the next poll tries again.
     } finally {
@@ -748,75 +813,84 @@ class EnrollmentController extends ChangeNotifier {
     }
   }
 
-  /// 401, 403 and 404 on a call of a waiting device: the device was cancelled (or never existed for this account).
-  static bool _isCancelledStatus(int? status) =>
-      status == 401 || status == 403 || status == 404;
-
-  /// This device was cancelled elsewhere: its record and keys go, it is signed out, and the start screen says so.
-  Future<void> _cancelledElsewhere(int session) async {
-    await _removeLocalEnrollment();
-    if (_disposed || session != _session) return;
-    signOut();
-    _set(EnrollmentState(EnrollmentPhase.notEnrolled,
-        notice: EnrollStrings.of().deviceCancelled));
-  }
-
-  /// Removes the stored enrollment and the keys; a failure of either is not allowed to stop the sign-out.
-  Future<void> _removeLocalEnrollment() async {
-    final record = _state.record;
+  /// Removes the stored enrollment [record] and its keys and signs this device out; the start screen shows [notice]. Does nothing when this device signed out of [record] meanwhile: what is stored may be a new enrollment. A failure to remove is not allowed to stop the sign-out.
+  Future<void> _removeHere(EnrollmentRecord record, String? notice) async {
+    if (_state.record?.deviceToken != record.deviceToken) return;
     try {
       await store.clearAlias();
     } on Object {
       // A stale alias would only be reused for the next key.
     }
+    if (_state.record?.deviceToken != record.deviceToken) return;
     try {
       await store.clear();
     } on Object {
       // Cleared in memory; the disk is retried by the store.
     }
-    if (record != null) {
-      try {
-        await deleteDeviceKeys(keys, record);
-      } on Object {
-        // The keys are useless without the enrollment; a new enrollment removes them again.
-      }
+    try {
+      await deleteDeviceKeys(keys, record);
+    } on Object {
+      // The keys are useless without the enrollment; a new enrollment removes them again.
     }
+    // The app gate signs out by itself when the store is cleared.
+    if (_state.record?.kid == record.kid) signOut();
+    if (notice != null && _state.phase == EnrollmentPhase.notEnrolled) {
+      _set(EnrollmentState(EnrollmentPhase.notEnrolled, notice: notice));
+    }
+  }
+
+  /// The user takes the enrollment off this device without Biatec OIDC (offered when it does not recognise the device, or cannot be asked to cancel it).
+  Future<void> removeFromThisDevice() async {
+    final record = _state.record;
+    if (record == null) return;
+    await _removeHere(record, EnrollStrings.of().removedHere);
   }
 
   String? _cancelError;
 
+  /// The user asked here to cancel this enrollment, and the answer may have been lost: a cancellation found later may be this one.
+  bool _cancelRequested = false;
+
   /// Why [cancelThisDevice] did not work.
   String? get cancelError => _cancelError;
 
-  /// "Cancel this device": the pending enrollment is cancelled at Biatec OIDC (`POST /devices/{kid}/cancel`), this device's keys and record are removed and the app is back at the start. Returns false (and says why in [cancelError]) when Biatec OIDC could not be reached.
+  /// "Cancel this device": the pending enrollment is cancelled at Biatec OIDC (`POST /devices/{kid}/cancel`), this device's keys and record are removed and the app is back at the start. Returns false (and says why in [cancelError]) when Biatec OIDC did not confirm it; [removeFromThisDevice] is then what is left.
   Future<bool> cancelThisDevice() async {
     final record = _state.record;
     final api = devices;
     if (record == null || api == null) return false;
     _cancelError = null;
-    var already = false;
+    final session = _session;
+    final askedBefore = _cancelRequested;
+    _cancelRequested = true;
     try {
       await api.cancelDevice(record.deviceToken, record.kid);
-    } on ApprovalException catch (e) {
-      // Already cancelled elsewhere (the token is no longer known): the same end, with the notice that says so.
-      if (!_isCancelledStatus(e.status)) {
-        _cancelError = e.message;
-        notifyListeners();
-        return false;
+    } on DeviceCallException catch (e) {
+      if (session != _session) return true;
+      // Certainly not cancelled by this request: nothing was sent, or Biatec OIDC refused it. What is found later is then somebody else's doing. An answer
+      // of 5xx or none leaves it open.
+      final status = e.status ?? 0;
+      if (e.keyUnavailable || (status >= 400 && status < 500)) {
+        _cancelRequested = askedBefore;
       }
-      already = true;
+      // Already cancelled elsewhere: the same end, with the notice that says so.
+      if (e.refusal != DeviceRefusal.cancelled) _cancelError = e.message;
+      await _onRefusal(record, session,
+          refusal: e.refusal,
+          keyUnavailable: e.keyUnavailable,
+          askedHere: askedBefore);
+      notifyListeners();
+      return e.refusal == DeviceRefusal.cancelled;
     } on Object catch (e) {
+      if (session != _session) return true;
       _cancelError = '$e';
       notifyListeners();
       return false;
     }
+    // Signed out while the answer was on its way (the poll found the cancellation first): the user may have enrolled again, and that enrollment stays.
+    if (session != _session) return true;
     // The server cancelled it: whatever the local clean-up meets, the device ends signed out (the store signs out in memory first, see ObservableEnrollmentStore.clear).
-    await _removeLocalEnrollment();
-    signOut();
-    if (already) {
-      _set(EnrollmentState(EnrollmentPhase.notEnrolled,
-          notice: EnrollStrings.of().deviceCancelled));
-    }
+    await _removeHere(record, null);
     return true;
   }
 
@@ -859,6 +933,10 @@ class EnrollmentController extends ChangeNotifier {
     } on Object catch (e) {
       if (session == _session) {
         _recoveryCodeError = e is EnrollmentException ? e.message : '$e';
+        // A device whose waiting time ran out here may have been cancelled meanwhile: this is its first call as an active one.
+        if (e is EnrollmentException) {
+          await _onRefusal(record, session, refusal: e.refusal);
+        }
       }
     } finally {
       if (session == _session) _fetchingCode = false;
@@ -897,6 +975,9 @@ class EnrollmentController extends ChangeNotifier {
     } on Object catch (e) {
       if (session != _session) return;
       _recoveryCodeError = e is EnrollmentException ? e.message : '$e';
+      if (e is EnrollmentException) {
+        await _onRefusal(record, session, refusal: e.refusal);
+      }
       notifyListeners();
       return;
     }

@@ -16,6 +16,7 @@ import 'package:biatec_authenticator/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../security/fake_proof.dart';
 import 'approval_test.dart' show FakeGate, FakeOidc, vectorNow, vectorRequest;
 import 'support.dart';
 
@@ -66,7 +67,7 @@ class _Rig {
         presenceAttestation: 'h.p.presence',
       ));
     services = ApprovalServices(
-      client: ApprovalClient(baseUrl: 'http://oidc', client: oidc.client),
+      client: ApprovalClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc', client: oidc.client),
       keys: keys,
       enrollment: ObservableEnrollmentStore(store),
       gate: FakeGate(),

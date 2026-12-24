@@ -440,26 +440,32 @@ class _EnrollmentScreenState extends State<EnrollmentScreen> {
           child: _title(context, t.text('inactiveTitle')),
         ),
         const SizedBox(height: AppSpacing.s),
-        Text(t.text('inactiveText')),
-        ..._activationHelp(context, s),
-        const SizedBox(height: AppSpacing.l),
-        Center(
-          child: Column(children: [
-            const ExcludeSemantics(child: Icon(Icons.hourglass_top, size: 40)),
-            const SizedBox(height: AppSpacing.s),
-            // The spoken label only changes when the minute does, so a screen reader is not given a new sentence every second.
-            Semantics(
-              container: true,
-              label: t.spokenTimeLeft(left),
-              child: ExcludeSemantics(
-                child: Text(t.text('timeLeft', {'time': _format(left)}),
-                    key: const Key('activation-countdown'),
-                    style: theme.textTheme.headlineSmall),
+        ..._waitingProblem(),
+        // A device Biatec OIDC does not recognise waits for nothing.
+        if (_controller.waitingProblem != WaitingProblem.notRecognised) ...[
+          Text(t.text('inactiveText')),
+          ..._activationHelp(context, s),
+          const SizedBox(height: AppSpacing.l),
+          Center(
+            child: Column(children: [
+              const ExcludeSemantics(
+                  child: Icon(Icons.hourglass_top, size: 40)),
+              const SizedBox(height: AppSpacing.s),
+              // The spoken label only changes when the minute does, so a screen reader is not given a new sentence every second.
+              Semantics(
+                container: true,
+                label: t.spokenTimeLeft(left),
+                child: ExcludeSemantics(
+                  child: Text(t.text('timeLeft', {'time': _format(left)}),
+                      key: const Key('activation-countdown'),
+                      style: theme.textTheme.headlineSmall),
+                ),
               ),
-            ),
-          ]),
-        ),
-        ..._cancelThisDevice(context),
+            ]),
+          ),
+          ..._cancelThisDevice(context),
+        ],
+        ..._removeFromThisDevice(context),
         ..._keyLevel(),
       ];
     }
@@ -555,6 +561,67 @@ class _EnrollmentScreenState extends State<EnrollmentScreen> {
           }
         },
         child: Text(strings.cancelThisDevice),
+      ),
+    ];
+  }
+
+  /// Why Biatec OIDC gives no answer about this device, when the user has to know.
+  List<Widget> _waitingProblem() {
+    final t = _t;
+    final (title, message) = switch (_controller.waitingProblem) {
+      null => (null, ''),
+      WaitingProblem.notRecognised => (
+          t.text('unknownDeviceTitle'),
+          t.text('msgDeviceUnknown')
+        ),
+      WaitingProblem.proofRefused => (
+          t.text('proofRefusedTitle'),
+          t.text('msgDeviceProofRefused')
+        ),
+      WaitingProblem.keyUnavailable => (
+          t.text('keyUnavailableTitle'),
+          t.text('msgDeviceKeyUnavailable')
+        ),
+    };
+    if (title == null) return const [];
+    return [
+      StatusBanner(
+        key: const Key('waiting-problem'),
+        severity: StatusSeverity.warning,
+        title: title,
+        message: message,
+      ),
+      const SizedBox(height: AppSpacing.m),
+    ];
+  }
+
+  /// The way out when Biatec OIDC does not recognise this device or did not cancel it: the user decides to delete the enrollment here. Nothing else removes it.
+  List<Widget> _removeFromThisDevice(BuildContext context) {
+    final problem = _controller.waitingProblem;
+    if (_controller.cancelError == null &&
+        problem != WaitingProblem.notRecognised &&
+        problem != WaitingProblem.keyUnavailable) {
+      return const [];
+    }
+    final strings = _strings;
+    return [
+      const SizedBox(height: AppSpacing.m),
+      OutlinedButton(
+        key: const Key('remove-from-this-device'),
+        onPressed: () async {
+          final yes = await confirmSheet(
+            context,
+            title: strings.removeHereTitle,
+            message: strings.removeHereMessage,
+            confirmLabel: strings.removeHereConfirm,
+            cancelLabel: strings.keep,
+            confirmKey: const Key('confirm-remove-from-this-device'),
+            cancelKey: const Key('keep-enrollment'),
+            icon: Icons.phone_android,
+          );
+          if (yes) await _controller.removeFromThisDevice();
+        },
+        child: Text(strings.removeHere),
       ),
     ];
   }

@@ -936,7 +936,13 @@ test("T-084: the device list shows pending enrollments and any device of the use
   assert.equal((await call("POST", "/devices/bob-phone/cancel", { auth: alice.auth })).status, 404, "another user's device");
   assert.equal((await call("POST", "/devices/alice-cancel-me/cancel", { auth: alice.auth })).status, 200);
   assert.ok(!((await call("GET", "/devices", { auth: alice.auth })).json.devices as any[]).some((d) => d.kid === "alice-cancel-me"));
-  assert.equal((await call("GET", "/devices/requests", { auth: "Device " + e.json.device_token })).status, 401, "a cancelled device is locked out");
+  // The device itself is told in so many words; only this answer lets the app delete its keys (BCHAT-078).
+  for (const [auth, error] of [["Device " + e.json.device_token, "device_cancelled"], ["Device nobody", "invalid_token"]]) {
+    const refused = await fetch(`${base}/devices/requests`, { headers: { Authorization: auth } });
+    assert.equal(refused.status, 401);
+    assert.equal(refused.headers.get("www-authenticate"), `Device error="${error}"`);
+    assert.equal(((await refused.json()) as any).error, error);
+  }
   assert.equal((await call("POST", "/devices/alice-cancel-me/cancel", { auth: alice.auth })).status, 404);
 });
 
@@ -1105,8 +1111,11 @@ test("BCHAT-030: with proof mode on the device token alone is refused; a correct
     };
     const get = (p?: string) => fetch(`${b}/devices/requests`, { headers: { Authorization: "Device " + token, ...(p ? { "X-Device-Proof": p } : {}) } });
 
-    assert.equal((await get()).status, 401, "the bearer alone is not enough");
+    const alone = await get();
+    assert.equal(alone.status, 401, "the bearer alone is not enough");
+    assert.equal(alone.headers.get("www-authenticate"), 'Device error="invalid_proof"');
     assert.equal((await get(proof())).status, 200);
+    assert.equal((await get(proof({ header: { kid: d.presence.kid } }))).status, 401, "the presence key's kid with the approval key's signature");
     const replay = proof();
     assert.equal((await get(replay)).status, 200);
     assert.equal((await get(replay)).status, 401, "a proof is single use");

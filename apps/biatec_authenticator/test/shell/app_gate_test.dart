@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/approval_test.dart' show firstVector;
 import '../codes/support.dart';
 import '../settings/support.dart';
@@ -56,7 +57,7 @@ class _SlowEnrollment extends EnrollmentController {
       : super(
           keys: rig.approvals.keys,
           store: store ?? rig.approvals.enrollment,
-          client: OidcEnrollmentClient(baseUrl: 'http://oidc.test'),
+          client: OidcEnrollmentClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc.test'),
         );
 
   final _gate = Completer<void>();
@@ -217,7 +218,7 @@ void main() {
       var nowSeconds = 1792425620;
       final settings = SettingsRig();
       final approvals = ApprovalServices(
-        client: ApprovalClient(
+        client: ApprovalClient(proof: const FakeDeviceProof(), 
             baseUrl: 'http://oidc.test',
             client: MockClient((req) async {
               if (!online) throw http.ClientException('network is unreachable');

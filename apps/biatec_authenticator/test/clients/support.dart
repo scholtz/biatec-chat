@@ -11,6 +11,7 @@ import 'package:biatec_authenticator/security/settings_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import '../approvals/support.dart';
 import '../settings/support.dart' show FakeGate;
 
@@ -258,7 +259,7 @@ class TrustRig {
       attestation: 'att',
     ));
     services = SettingsServices(
-      client: SettingsClient(baseUrl: 'http://oidc.test', client: this.oidc.client),
+      client: SettingsClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc.test', client: this.oidc.client),
       keys: keys,
       enrollment: enrollment,
       gate: gate,

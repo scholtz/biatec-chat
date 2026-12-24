@@ -35,7 +35,6 @@ class ApprovalServices {
     required this.history,
     this.twoKeys = true,
     this.trustSettings = false,
-    this.proof,
     this.touchGuard = const NoTouchGuard(),
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now;
@@ -58,7 +57,6 @@ class ApprovalServices {
       history: SecureHistoryStore(),
       twoKeys: config.twoKeys,
       trustSettings: config.trustSettings,
-      proof: proof,
       touchGuard: const PlatformTouchGuard(),
     );
   }
@@ -77,8 +75,8 @@ class ApprovalServices {
   /// `AppConfig.trustSettings`: the approval card offers "don't ask again" and says when a service is new.
   final bool trustSettings;
 
-  /// Adds the proof of possession to device calls; null in tests that talk to a fake.
-  final DeviceProofSigner? proof;
+  /// Adds the proof of possession to device calls: the same signer for every client of the app.
+  DeviceProofSigner get proof => client.proof;
 
   /// Checked on the approve action (Android 10 and 11, see [TouchGuard]).
   final TouchGuard touchGuard;

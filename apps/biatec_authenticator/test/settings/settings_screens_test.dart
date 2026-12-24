@@ -15,6 +15,7 @@ import 'package:biatec_authenticator/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../security/fake_proof.dart';
 import '../lock/support.dart';
 import 'support.dart';
 
@@ -365,7 +366,7 @@ void main() {
               attestation: 'att',
               recoveryCodeShown: true));
       final approvals = ApprovalServices(
-        client: ApprovalClient(baseUrl: 'http://oidc.test'),
+        client: ApprovalClient(proof: const FakeDeviceProof(), baseUrl: 'http://oidc.test'),
         keys: rig.keys,
         enrollment: rig.enrollment,
         gate: rig.gate,
