@@ -30,4 +30,18 @@ Protection Protect(HWND window, const Api& api) {
   return Protection::kNone;
 }
 
+void KeepProtected(HWND window, UINT message, LPARAM lparam, const Api& api) {
+  if (message == WM_WINDOWPOSCHANGED) {
+    // Sent after every move too: only a change of what is visible counts. SWP_STATECHANGED (minimized, restored) is not in the headers.
+    constexpr UINT kStateChanged = 0x8000;
+    const UINT flags = reinterpret_cast<const WINDOWPOS*>(lparam)->flags;
+    if ((flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW | kStateChanged)) == 0) return;
+  } else if (message != WM_SHOWWINDOW) {
+    return;
+  }
+  DWORD affinity = WDA_NONE;
+  if (api.get(window, &affinity) && affinity != WDA_NONE) return;
+  Protect(window, api);
+}
+
 }  // namespace capture_guard

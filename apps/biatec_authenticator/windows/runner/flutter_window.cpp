@@ -4,6 +4,7 @@
 
 #include <wtsapi32.h>
 
+#include "capture_guard.h"
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -15,6 +16,9 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+
+  // Before anything is drawn or shown (BCHAT-091). The app still runs when Windows refuses; capture_guard.cpp writes that to the debug output.
+  capture_guard::Protect(GetHandle());
 
   RECT frame = GetClientArea();
 
@@ -67,6 +71,8 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  capture_guard::KeepProtected(hwnd, message, lparam);
+
   if (key_channels_) {
     if (message == KeyChannels::kRunQueuedMessage) {
       key_channels_->RunQueued();

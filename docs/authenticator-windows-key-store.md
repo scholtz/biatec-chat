@@ -20,6 +20,7 @@ This page says what is protected, what is not, how to check it, and what a bank 
 | Refused | A key of the TPM that the provider does not report as hardware, and a software key that can be exported, are refused and removed. A closed PIN dialog makes no keys and enrolls nothing. |
 | Security level | `tpm` when the Platform Crypto Provider says it is hardware (`NCRYPT_IMPL_TYPE_PROPERTY` of the provider has the hardware flag) and the key's export policy allows nothing; read back, never assumed. `windows_account` for a key of the software store. |
 | Reported as | The approval key is `appGated` (the app's own gate), **not** `authBound` (which says the hardware enforces the gesture, as on a phone). The app accepts either for approving (`DeviceKey.gestureRequired`) and keeps them apart. |
+| Screen capture | The window is left out of screenshots, recordings and shared screens (`capture_guard.cpp`, `SetWindowDisplayAffinity`), on every screen, also after it was minimized or hidden; before Windows 10 version 2004 it is a black window there. Not covered: the Windows Hello prompt, the file picker and the share dialog, which are windows of Windows, and a camera. It is no barrier for malware that runs as the user. |
 | New keys | Every enrollment deletes any old pair and makes new keys: a TPM key outlives an uninstall, and an old pair must not reach the server as a new device. |
 | Single-key mode | Real Biatec OIDC has no two-key enrollment yet (`TWO_KEY_DEVICE` is off). Then only the presence key is made, in the TPM, and an approval is gated by the app lock's Windows Hello check, as before T-241 on a phone. |
 
@@ -170,9 +171,20 @@ Without Windows Hello (the PIN of the app):
     "locked".
 13. **Remove the device**: `certutil` lists none of the three keys. Enroll again: a new PIN is asked.
 
+Screen capture:
+
+14. **Capture.** With the app open on an approval or the recovery code, take a screenshot, record the screen and share it
+    in a meeting: the app is missing. Do the same with a menu and a dialog open, and after minimizing and restoring the
+    window. Over Remote Desktop, record what the remote side shows and what a screenshot made there contains.
+
 Record the result of each step (and the computer: Windows build, TPM manufacturer) in the hand-off of the task.
 
 ## Tests that do run
+
+On a Windows machine, in the CI job `authenticator-windows` (`apps/biatec_authenticator/windows/test`), compiled with the
+settings of the app: `key_error_test.cpp` (the text of an error is the one that was thrown, without a status of Windows),
+`capture_guard_test.cpp` (the protection of a window, a screenshot of it, and the window of the built app) and
+`keystore_test.cpp` with the software store. The TPM form of the last one is still run by hand.
 
 `test/keys/device_key_store_test.dart` pins every channel method, argument, level and error code the Dart side uses
 against `key_channels.cpp` and `keystore.cpp` (and that the code makes P-256 keys in the TPM provider, never sets an

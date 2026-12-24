@@ -372,6 +372,11 @@ void main() {
       ]) {
         expect(body.indexOf(later), greaterThan(protect), reason: later);
       }
+      // Windows can drop the protection of a window that is hidden or minimized: every message goes through the guard.
+      expect(
+          window.substring(window.indexOf('FlutterWindow::MessageHandler(')),
+          contains(RegExp(
+              r'noexcept \{\s*capture_guard::KeepProtected\(hwnd, message, lparam\);')));
       // Always, as on Android: not a choice of a build or of the Dart side.
       expect(body.substring(0, protect), isNot(contains('#if')));
       expect(read('windows/runner/CMakeLists.txt'),

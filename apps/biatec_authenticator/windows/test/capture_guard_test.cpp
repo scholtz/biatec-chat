@@ -15,6 +15,7 @@
 #endif
 
 using capture_guard::Api;
+using capture_guard::KeepProtected;
 using capture_guard::Protect;
 using capture_guard::Protection;
 
@@ -41,10 +42,17 @@ static LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
 
 constexpr COLORREF kColour = RGB(255, 0, 254);
 
+// The window procedure of the app in short: every message goes to KeepProtected first.
+static bool g_guarded = true;
+static LRESULT CALLBACK OnMessage(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (g_guarded) KeepProtected(window, message, lparam);
+  return ::DefWindowProcW(window, message, wparam, lparam);
+}
+
 static HWND MakeWindow(int x, int y) {
   static const ATOM window_class = [] {
     WNDCLASSW c = {};
-    c.lpfnWndProc = ::DefWindowProcW;
+    c.lpfnWndProc = OnMessage;
     c.hInstance = ::GetModuleHandleW(nullptr);
     c.hbrBackground = ::CreateSolidBrush(kColour);
     c.lpszClassName = L"biatec_capture_guard_test";
@@ -86,12 +94,27 @@ static void TestWindows() {
   Check(Protect(window) == Protection::kExcluded, "a window is left out of captures");
   Check(AffinityOf(window) == WDA_EXCLUDEFROMCAPTURE, "Windows says so");
   Check(g_logged.empty(), "nothing to log");
-  bool kept = true;
-  for (const int how : {SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_HIDE, SW_SHOWNA}) {
-    ::ShowWindow(window, how);
-    kept = kept && AffinityOf(window) == WDA_EXCLUDEFROMCAPTURE;
+  struct Step {
+    int how;
+    const char* name;
+  };
+  constexpr Step kSteps[] = {{SW_SHOWNOACTIVATE, "shown"}, {SW_SHOWMINNOACTIVE, "minimized"}, {SW_SHOWNOACTIVATE, "restored"},
+                             {SW_HIDE, "hidden"},          {SW_SHOWNA, "shown again"}};
+  for (const Step& step : kSteps) {
+    ::ShowWindow(window, step.how);
+    Check(AffinityOf(window) == WDA_EXCLUDEFROMCAPTURE, (std::string("still protected after it is ") + step.name).c_str());
   }
-  Check(kept, "still protected after it is shown, minimized, restored, hidden and shown again");
+  // What Windows does by itself, for whoever reads the log: this is why KeepProtected is there.
+  g_guarded = false;
+  const HWND bare = MakeWindow(-5000, -5000);
+  Protect(bare);
+  for (const Step& step : kSteps) {
+    ::ShowWindow(bare, step.how);
+    printf("  (without KeepProtected, %s: %#lx)\n", step.name, AffinityOf(bare));
+    Protect(bare);
+  }
+  ::DestroyWindow(bare);
+  g_guarded = true;
 
   const HWND child = ::CreateWindowExW(0, L"STATIC", L"", WS_CHILD, 0, 0, 10, 10, window, nullptr, nullptr, nullptr);
   g_logged.clear();
@@ -137,6 +160,15 @@ static void TestStandIns() {
   Check(Protect(nullptr, refusing) == Protection::kNone, "refused: not protected");
   Check(g_logged.find(L"error 5") != std::wstring::npos, "the log names the error");
 
+  const auto moved = [&refusing](UINT flags) {
+    WINDOWPOS position = {};
+    position.flags = flags;
+    g_logged.clear();
+    KeepProtected(nullptr, WM_WINDOWPOSCHANGED, reinterpret_cast<LPARAM>(&position), refusing);
+    return !g_logged.empty();
+  };
+  Check(!moved(SWP_NOSIZE) && moved(SWP_SHOWWINDOW), "a refusal is logged when the window is shown, not at every move");
+
   Api silent = older;
   silent.set = [](HWND, DWORD) -> BOOL { return TRUE; };
   Check(Protect(nullptr, silent) == Protection::kNone, "accepted without an effect: not protected");
@@ -156,6 +188,11 @@ static void TestPixels() {
   Protect(window);
   Pump(500);
   Check(Screenshot(140, 140) != kColour, "with protection it is not");
+  ::ShowWindow(window, SW_HIDE);
+  Pump(200);
+  ::ShowWindow(window, SW_SHOWNOACTIVATE);
+  Pump(500);
+  Check(Screenshot(140, 140) != kColour, "and not after it was hidden and shown again");
   ::DestroyWindow(window);
 }
 
@@ -191,7 +228,15 @@ static void TestApp(const char* path) {
     if (::WaitForSingleObject(process.hProcess, 100) == WAIT_OBJECT_0) break;
   }
   Check(search.found != nullptr, "the app shows its window");
-  if (search.found != nullptr) Check(AffinityOf(search.found) == WDA_EXCLUDEFROMCAPTURE, "the window of the app is left out of captures");
+  if (search.found != nullptr) {
+    Check(AffinityOf(search.found) == WDA_EXCLUDEFROMCAPTURE, "the window of the app is left out of captures");
+    bool kept = true;
+    for (const int how : {SW_MINIMIZE, SW_RESTORE, SW_HIDE, SW_SHOW}) {
+      ::ShowWindow(search.found, how);
+      kept = kept && AffinityOf(search.found) == WDA_EXCLUDEFROMCAPTURE;
+    }
+    Check(kept, "and still is after it is minimized, restored, hidden and shown again");
+  }
   ::TerminateProcess(process.hProcess, 0);
   ::WaitForSingleObject(process.hProcess, 10000);
   ::CloseHandle(process.hThread);
