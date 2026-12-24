@@ -1,7 +1,7 @@
 ---
 id: T-289
 title: "Authenticator on Android: saved codes open after a lock, sign-in returns to the app"
-status: backlog
+status: in-progress
 priority: P1
 epic: "Security"
 blocked_by: []
@@ -9,8 +9,8 @@ area: ["apps/biatec_authenticator/lib/totp/vault/**", "apps/biatec_authenticator
 parallel: no
 conflicts_with: [T-279, T-281, T-282]
 issue: "#510"
-branch: ""
-owner: ""
+branch: "task/T-289"
+owner: "worker-T-289"
 taken_by: ""
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-24
@@ -22,7 +22,7 @@ updated: 2026-12-24
 ## Context
 
 Two defects on `main` that make the Android app unusable for its main purposes. Found with the mock OIDC server on an Android 14 emulator.
-Fixing them is waiting for the owner's go-ahead (asked together with PR #430).
+The owner approved the fix on 2026-12-24.
 
 ## Goal
 
@@ -52,3 +52,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-24 03:14 · coordinator · (new) → backlog · found in the emulator run of 2026-12-23
+- 2026-12-24 15:20 · coordinator · backlog → in-progress · dispatched to worker
