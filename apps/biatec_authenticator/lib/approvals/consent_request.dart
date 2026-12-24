@@ -3,6 +3,7 @@ import 'dart:ui' show Locale;
 
 import 'package:crypto/crypto.dart';
 
+import '../l10n/formats.dart';
 import '../text/text_rules.dart';
 import 'approval_texts.dart';
 import 'jcs.dart';
@@ -352,14 +353,14 @@ class TransactionDetail extends AuthorizationDetail {
   /// The amount line in the language of [locale] (the device's when null).
   String headlineIn(Locale? locale) {
     final g = group;
-    if (g == null) return '$amount $assetSymbol';
+    if (g == null) return amountWithUnit(amount!, assetSymbol!, locale);
     if (g.transfers.length == 1) {
       final t = g.transfers.single;
-      return '${t.amount} ${t.asset.symbol}';
+      return amountWithUnit(t.amount, t.asset.symbol, locale);
     }
     final texts = ApprovalTexts.of(locale);
     if (g.transfers.isEmpty) return texts.text('noTransfers');
-    return texts.text('nTransfers', {'n': g.transfers.length});
+    return texts.count('transfers', g.transfers.length);
   }
 
   /// The value line: the group total, or "Value unknown", in the device's language.
@@ -368,9 +369,9 @@ class TransactionDetail extends AuthorizationDetail {
   /// The value line in the language of [locale] (the device's when null).
   String valueTextIn(Locale? locale) {
     final g = group;
-    if (g == null) return '$fiatAmount $fiatCurrency';
+    if (g == null) return amountWithUnit(fiatAmount!, fiatCurrency!, locale);
     return g.valueKnown
-        ? '${g.total}'
+        ? g.total!.textIn(locale)
         : ApprovalTexts.of(locale).text('valueUnknown');
   }
 

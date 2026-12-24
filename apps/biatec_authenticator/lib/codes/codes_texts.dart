@@ -15,16 +15,6 @@ class CodesTexts extends Texts {
   factory CodesTexts.from(BuildContext context) =>
       CodesTexts.of(Localizations.maybeLocaleOf(context));
 
-  /// A text with a count [n]: the key with `One` (1), `Few` (2 to 4) or `Many` after it, as Slovak needs; `{n}` is filled in.
-  String count(String key, int n, [Map<String, Object?> args = const {}]) {
-    final form = n == 1
-        ? 'One'
-        : n >= 2 && n <= 4
-            ? 'Few'
-            : 'Many';
-    return text('$key$form', {...args, 'n': n});
-  }
-
   static const en = CodesTexts._({
     // The list
     'codesTitle': 'Codes',
@@ -155,7 +145,8 @@ class CodesTexts extends Texts {
         'A backup is a file with all your two-factor accounts, locked with a passphrase you choose. Keep it somewhere safe. '
             'Nothing is sent to any server, and without the passphrase the file is useless: a lost passphrase cannot be recovered.',
     'createBackup': 'Create a backup',
-    'createBackupText': 'Asks for your fingerprint or face, then a passphrase.',
+    'createBackupText':
+        'You choose a passphrase, then confirm with your fingerprint or face.',
     'restoreTitle': 'Restore from a backup',
     'restoreText':
         'Adds the accounts of a backup file. Accounts you already have are skipped.',
@@ -167,6 +158,7 @@ class CodesTexts extends Texts {
     'passphrase': 'Passphrase',
     'passphraseHelp':
         'At least 12 characters. A phrase of several words is best.',
+    'restorePassphraseHelp': 'The passphrase the backup is locked with.',
     'hidePassphrase': 'Hide the passphrase',
     'showPassphrase': 'Show the passphrase',
     'typeAgain': 'Type it again',
@@ -217,15 +209,14 @@ class CodesTexts extends Texts {
     'closeSearch': 'Zavrieť hľadanie',
     'backupAndRestore': 'Záloha a obnova',
     'showWithoutTap': 'Zobrazovať kódy bez ťuknutia',
-    'hideUntilTap': 'Skrývať kódy do ťuknutia',
+    'hideUntilTap': 'Skryť kódy až do ťuknutia',
     'addAccount': 'Pridať účet',
     'copied': 'Kód je skopírovaný. Zo schránky sa vymaže o 30 sekúnd.',
     'changeNotSaved': 'Zmenu sa nepodarilo uložiť. Nič sa nezmenilo.',
     'deleteTitle': 'Vymazať tento účet?',
     'deleteMessage':
-        '{name} sa z tohto telefónu odstráni. Jeho kódy tu už nedostanete a kľúč sa už nedá znova zobraziť. '
-            'Ak sa s ním ešte potrebujete prihlasovať, najprv ho znova nastavte v danej službe.',
-    'deleteWarning': 'Toto sa nedá vrátiť späť.',
+        '{name} sa odstráni z tohto telefónu. Kódy k tomuto účtu tu už nedostanete a kľúč sa nebude dať znova zobraziť. Ak sa s ním ešte potrebujete prihlasovať, najprv si ho v danej službe nastavte znova.',
+    'deleteWarning': 'Vymazanie sa nedá vrátiť späť.',
     'delete': 'Vymazať',
     'keep': 'Ponechať',
     'deleteAuthFailed':
@@ -233,11 +224,10 @@ class CodesTexts extends Texts {
     'openFailedTitle': 'Vaše kódy sa nepodarilo otvoriť',
     'tryAgain': 'Skúste to znova.',
     'retry': 'Skúsiť znova',
-    'clockResetTitle': 'Hodiny vášho telefónu sú zrejme nesprávne',
+    'clockResetTitle': 'Hodiny telefónu zrejme ukazujú nesprávny čas',
     'clockResetMessage':
-        'Dátum je skorší ako dátum, ktorý už táto aplikácia videla, preto by časové kódy boli nesprávne a sú skryté. '
-            'V nastaveniach telefónu zapnite automatický dátum a čas.',
-    'clockOffTitle': 'Hodiny vášho telefónu nesedia',
+        'Dátum je skorší než dátum, ktorý táto aplikácia už zaznamenala. Časové kódy by preto boli nesprávne a sú skryté. V nastaveniach telefónu zapnite automatický dátum a čas.',
+    'clockOffTitle': 'Hodiny telefónu nejdú presne',
     'clockOffMessage':
         'Oproti serveru {offBy}. Kódy vytvorené podľa nesprávnych hodín služba odmietne. '
             'V nastaveniach telefónu zapnite automatický dátum a čas.',
@@ -279,7 +269,7 @@ class CodesTexts extends Texts {
     'authFailedTryAgain':
         'Overenie odtlačkom prsta alebo tvárou neprešlo. Skúste to znova.',
     'rolledBack':
-        'Uložené účty sú staršie ako tie, ktoré už tento telefón videl, preto sa neotvoria. Obnovte ich zo záložného súboru.',
+        'Uložené účty sú staršie než tie, ktoré už tento telefón zaznamenal, preto sa neotvoria. Obnovte ich zo záložného súboru.',
     'corrupt':
         'Uložené účty sú poškodené, preto sa neotvoria. Obnovte ich zo záložného súboru.',
     'openFailed': 'Uložené účty sa nepodarilo otvoriť. Skúste to znova.',
@@ -292,7 +282,7 @@ class CodesTexts extends Texts {
     'addTitle': 'Pridať účet',
     'checkTitle': 'Skontrolujte účet',
     'notAdded': 'Účet sa nepridal',
-    'qrNotAccount': 'Tento QR kód nie je dvojfaktorový účet. {why}',
+    'qrNotAccount': 'Tento QR kód neobsahuje dvojfaktorový účet. {why}',
     'saveAuthFailed':
         'Overenie odtlačkom prsta alebo tvárou neprešlo. Nič sa neuložilo.',
     'saveBiometricsChanged':
@@ -300,8 +290,8 @@ class CodesTexts extends Texts {
     'saveFailed': 'Účet sa nepodarilo uložiť. Skúste to znova.',
     'pickWay': 'Vyberte spôsob, akým vám služba účet poskytuje.',
     'scanText':
-        'O kameru sa aplikácia žiada až teraz. Žiadny obrázok sa neukladá.',
-    'linkText': 'Odkaz, ktorý začína na otpauth://',
+        'O prístup ku kamere aplikácia požiada až teraz. Žiadny obrázok sa neukladá.',
+    'linkText': 'Odkaz, ktorý sa začína na otpauth://',
     'keyText': 'Písmená a číslice, ktoré služba zobrazuje vedľa QR kódu.',
     'linkLabel': 'Odkaz otpauth://',
     'linkHelp': 'Vložte celý odkaz.',
@@ -311,7 +301,7 @@ class CodesTexts extends Texts {
     'setupKey': 'Kľúč na nastavenie',
     'setupKeyHelp': 'Na medzerách a veľkých písmenách nezáleží.',
     'moreSettings': 'Ďalšie nastavenia',
-    'moreSettingsHelp': 'Meňte ich, len ak to služba vyžaduje.',
+    'moreSettingsHelp': 'Meňte ich iba vtedy, ak to služba vyžaduje.',
     'algorithm': 'Algoritmus',
     'digits': 'Počet číslic',
     'period': 'Platnosť kódu v sekundách',
@@ -321,25 +311,24 @@ class CodesTexts extends Texts {
     'digitsLine': '{digits} číslic, {algorithm}',
     'keyStrength': 'Sila kľúča: {bits} bitov',
     'checkText':
-        'Skontrolujte, či je to účet, ktorý ste mali na mysli. Po uložení sa kľúč už nikdy nezobrazí.',
+        'Skontrolujte, či je to účet, ktorý chcete pridať. Po uložení sa kľúč už nikdy nezobrazí.',
     'saving': 'Ukladá sa',
     'scanHelp':
         'Namierte kameru na QR kód, ktorý zobrazuje služba. Nič sa nenahráva.',
     'cameraUnavailable': 'Kamera nie je dostupná',
     'cameraDenied':
-        'Povoľte tejto aplikácii kameru v nastaveniach telefónu, alebo namiesto toho vložte odkaz či zadajte kľúč na nastavenie.',
+        'V nastaveniach telefónu povoľte tejto aplikácii prístup ku kamere alebo namiesto toho vložte odkaz či zadajte kľúč na nastavenie.',
     'cameraOther':
         'Namiesto toho môžete vložiť odkaz alebo zadať kľúč na nastavenie.',
     'backupTitle': 'Záloha',
     'backupIntro':
-        'Záloha je súbor so všetkými vašimi dvojfaktorovými účtami, zamknutý prístupovou frázou, ktorú si zvolíte. Uložte ho na bezpečné miesto. '
-            'Nič sa neposiela na žiadny server a bez prístupovej frázy je súbor nepoužiteľný: stratená prístupová fráza sa nedá obnoviť.',
+        'Záloha je súbor so všetkými vašimi dvojfaktorovými účtami, zamknutý prístupovou frázou, ktorú si zvolíte. Uložte ho na bezpečné miesto. Nič sa neposiela na žiadny server a bez prístupovej frázy je súbor nepoužiteľný: stratená prístupová fráza sa nedá obnoviť.',
     'createBackup': 'Vytvoriť zálohu',
     'createBackupText':
-        'Vyžiada si odtlačok prsta alebo tvár, potom prístupovú frázu.',
+        'Zvolíte si prístupovú frázu a potvrdíte to odtlačkom prsta alebo tvárou.',
     'restoreTitle': 'Obnoviť zo zálohy',
     'restoreText':
-        'Pridá účty zo záložného súboru. Účty, ktoré už máte, sa preskočia.',
+        'Pridá účty zo záložného súboru. Tie, ktoré už máte, sa preskočia.',
     'strengthRefused': 'Príliš slabá',
     'strengthFair': 'Priemerná',
     'strengthGood': 'Dobrá',
@@ -348,6 +337,7 @@ class CodesTexts extends Texts {
     'passphrase': 'Prístupová fráza',
     'passphraseHelp':
         'Najmenej 12 znakov. Najlepšia je fráza z niekoľkých slov.',
+    'restorePassphraseHelp': 'Zadajte frázu, ktorou je záloha zamknutá.',
     'hidePassphrase': 'Skryť prístupovú frázu',
     'showPassphrase': 'Zobraziť prístupovú frázu',
     'typeAgain': 'Zadajte ju znova',
@@ -366,21 +356,21 @@ class CodesTexts extends Texts {
     'backupDoneMany':
         'V súbore je {n} účtov. Uložte ho tam, kam sa dostanete len vy, a prístupovú frázu uchovávajte oddelene od neho.',
     'protecting':
-        'Záloha sa zabezpečuje. Zámerne to trvá niekoľko sekúnd: práve vďaka tomu sa prístupová fráza ťažko uhádne.',
+        'Záloha sa zabezpečuje. Trvá to niekoľko sekúnd, a to zámerne: práve vďaka tomu sa prístupová fráza ťažko uhádne.',
     'working': 'Pracuje sa',
     'createTheBackup': 'Vytvoriť zálohu',
     'readFailed': 'Súbor sa nepodarilo prečítať. Nič sa nepridalo.',
     'addAllFailed':
         'Nepodarilo sa pridať všetky účty. Otvorte zoznam, pozrite sa, ktoré tam sú, a skúste to znova.',
     'afterBiometrics':
-        'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Obnovenie zálohy ich nahradí účtami zo súboru.',
+        'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Obnovením zo zálohy ich nahradíte účtami zo súboru.',
     'nothingAdded': 'Nič sa nepridalo',
     'restored': 'Obnovené',
     'restoredOne': 'Pridal sa {n} účet.',
     'restoredFew': 'Pridali sa {n} účty.',
     'restoredMany': 'Pridalo sa {n} účtov.',
     'chooseFile': 'Vybrať záložný súbor',
-    'nothingNew': 'V tejto zálohe nie je nič nové',
+    'nothingNew': 'Táto záloha neobsahuje nič nové',
     'willAddOne': 'Pridá sa tento účet',
     'willAddFew': 'Pridajú sa tieto {n} účty',
     'willAddMany': 'Pridá sa týchto {n} účtov',
@@ -388,6 +378,6 @@ class CodesTexts extends Texts {
     'duplicatesFew': '{n} účty tu už sú a preskočia sa.',
     'duplicatesMany': '{n} účtov tu už je a preskočí sa.',
     'restoreThese': 'Obnoviť tieto účty',
-    'addThese': 'Pridať tieto účty',
+    'addThese': 'Pridať účty',
   });
 }

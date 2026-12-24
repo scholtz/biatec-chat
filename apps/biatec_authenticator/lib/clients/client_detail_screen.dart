@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../security/settings_client.dart';
 import '../security/settings_controller.dart';
+import '../l10n/formats.dart';
 import '../security/settings_frame.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
@@ -125,7 +126,7 @@ class _Detail extends StatelessWidget {
         Text(
             linked == null
                 ? s.t('notLinkedDate')
-                : s.t('linkedOn', {'when': whenText(linked)}),
+                : s.t('linkedOn', {'when': whenText(linked, Localizations.maybeLocaleOf(context))}),
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         const Divider(height: AppSpacing.xl),
@@ -210,7 +211,8 @@ class _Detail extends StatelessWidget {
             key: Key('paused-$id'),
             severity: StatusSeverity.warning,
             icon: Icons.pause_circle_outline,
-            title: s.t('pausedUntil', {'when': whenText(client.pausedUntil!)}),
+            title: s.t('pausedUntil', {'when': whenText(client.pausedUntil!,
+                Localizations.maybeLocaleOf(context))}),
             message: s.t('pausedBody'),
           )
         else
@@ -226,7 +228,8 @@ class _Detail extends StatelessWidget {
                       icon: Icons.pause_circle_outline,
                       title: s.t('pausedOrigin', {
                         'origin': pause.origin,
-                        'when': whenText(pause.pausedUntil)
+                        'when': whenText(pause.pausedUntil,
+                            Localizations.maybeLocaleOf(context))
                       }),
                       message: s.t('pausedBody'),
                     ),

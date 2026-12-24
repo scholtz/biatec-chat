@@ -17,7 +17,7 @@ import 'support.dart';
 
 Future<void> pumpScreen(WidgetTester tester, Widget home,
     {double text = 1, bool dark = false}) async {
-  tester.view.physicalSize = const Size(400, 3200);
+  tester.view.physicalSize = const Size(400, 4400);
   tester.view.devicePixelRatio = 1.0;
   tester.platformDispatcher.textScaleFactorTestValue = text;
   addTearDown(tester.view.reset);

@@ -44,8 +44,7 @@ class BindingCodeField extends StatelessWidget {
           labelText: t.text('codeLabel'),
           helperText: switch (attemptsRemaining) {
             null => t.text('threeAttempts'),
-            1 => t.text('oneAttemptLeft'),
-            final n => t.text('attemptsLeft', {'n': n}),
+            final n => t.count('attemptsLeft', n),
           },
           helperMaxLines: 2,
           counterText: '',

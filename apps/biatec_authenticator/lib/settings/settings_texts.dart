@@ -24,7 +24,7 @@ class SettingsTexts extends Texts {
         'Always required. Your fingerprint or face opens the app and confirms every approval. It cannot be turned off.',
     'thresholdTitle': 'Approval threshold',
     'thresholdSubtitle':
-        '{amount} EUR. Actions above it need your phone. Raising it needs approval on this device.',
+        '{amount}. Actions above it need your phone. Raising it needs approval on this device.',
     'change': 'Change',
     'blockUnverified': 'Block applications without a proven domain',
     'blockUnverifiedHelp':
@@ -73,21 +73,21 @@ class SettingsTexts extends Texts {
     'appearance': 'Vzhľad',
     'about': 'O aplikácii',
     'loadingTitle': 'Načítava sa',
-    'loadingBody': 'Získavajú sa vaše nastavenia zabezpečenia.',
+    'loadingBody': 'Načítavajú sa vaše nastavenia zabezpečenia.',
     'offlineTitle': 'Ste offline',
     'biometricTitle': 'Biometrické overenie',
     'biometricBody':
         'Vždy povinné. Odtlačok prsta alebo tvár otvára aplikáciu a potvrdzuje každé schválenie. Nedá sa vypnúť.',
     'thresholdTitle': 'Limit na schvaľovanie',
     'thresholdSubtitle':
-        '{amount} EUR. Akcie nad ním vyžadujú váš telefón. Jeho zvýšenie treba schváliť v tomto zariadení.',
+        '{amount}. Akcie nad touto sumou schvaľujete v telefóne. Zvýšenie treba schváliť v tomto zariadení.',
     'change': 'Zmeniť',
     'blockUnverified': 'Blokovať aplikácie bez overenej domény',
     'blockUnverifiedHelp':
-        'Aplikácie, ktoré si neoverili doménu, nemôžu žiadať o schválenie. Vypnutie treba schváliť v tomto zariadení.',
+        'Aplikácie, ktoré nepreukázali svoju doménu, nemôžu žiadať o schválenie. Vypnutie treba schváliť v tomto zariadení.',
     'blockUnverifiedOffTitle': 'Povoliť aplikácie bez overenej domény?',
     'blockUnverifiedOffBody':
-        'Aplikácie, ktoré si neoverili doménu, budú môcť žiadať o schválenie.',
+        'Aplikácie, ktoré nepreukázali svoju doménu, budú môcť žiadať o schválenie.',
     'turnOff': 'Vypnúť',
     'trustedClients': 'Dôveryhodní klienti a limity',
     'trustedClientsHelp':
@@ -96,10 +96,10 @@ class SettingsTexts extends Texts {
     'oidcServer': 'Server Biatec OIDC',
     'privacy': 'Súkromie',
     'privacyHelp':
-        'Čo aplikácia ukladá a odosiela a vymazanie všetkého z tohto telefónu.',
+        'Čo aplikácia ukladá a odosiela a ako z tohto telefónu všetko vymazať.',
     'licenses': 'Licencie open source',
-    'licensesHelp': 'Knižnice, z ktorých je aplikácia zostavená.',
-    'themeSystem': 'Systém',
+    'licensesHelp': 'Knižnice, ktoré aplikácia používa.',
+    'themeSystem': 'Podľa systému',
     'themeSystemHelp': 'Riadi sa nastavením telefónu.',
     'themeLight': 'Svetlý',
     'themeLightHelp': 'Vždy svetlý.',
@@ -109,16 +109,16 @@ class SettingsTexts extends Texts {
     'keyTitle': 'Ochrana kľúča zariadenia',
     'keyChecking': 'Overuje sa.',
     'keyNoAnswer':
-        'Úložisko kľúčov neodpovedalo. Zatvorte a znova otvorte aplikáciu a skúste to znova.',
+        'Úložisko kľúčov neodpovedalo. Zatvorte aplikáciu, znova ju otvorte a skúste to ešte raz.',
     'keyNone': 'Pre toto zariadenie sa nenašiel žiadny kľúč.',
     'keyHardware': 'Uchováva ho: {level}. Nedá sa exportovať.',
     'keySoftware': 'Nie je v zabezpečenom hardvéri ({level}).',
-    'lockTitle': 'Zamknúť aplikáciu',
+    'lockTitle': 'Zamykanie aplikácie',
     'lockSubtitle':
-        '{delay} po odchode z aplikácie. Zamkne sa aj pri zamknutí obrazovky a po 2 minútach bez dotyku.',
+        '{delay}, keď aplikáciu opustíte. Zamkne sa aj pri zamknutí obrazovky a po 2 minútach bez dotyku.',
     'lockFailed': 'Biometrické overenie neprešlo. Nič sa nezmenilo.',
     'endpointMock': 'Testovací server (mock). Nič tu nie je skutočné.',
-    'endpointStage': 'Server stage. Na testovanie pred vydaním.',
+    'endpointStage': 'Testovací server (stage). Na skúšanie pred vydaním.',
     'endpointLocal': 'Testovací server v lokálnej sieti.',
     'endpointLive': 'Produkčný server.',
   });

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../clients/service_identity.dart';
 import '../clients/trust_strings.dart';
+import '../l10n/formats.dart';
 import '../text/rp_strings.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
@@ -70,7 +71,7 @@ class ApprovalCard extends StatelessWidget {
             ...switch (detail) {
               TransactionDetail() =>
                 _transaction(theme, detail, t, trustTexts, locale),
-              LimitsChangeDetail() => _limits(theme, detail, t),
+              LimitsChangeDetail() => _limits(theme, detail, t, locale),
               // Never reached: such a request is not showable (above) or has its own card.
               RelyingPartyDetail() || UnsupportedDetail() => const <Widget>[],
             },
@@ -105,7 +106,7 @@ class ApprovalCard extends StatelessWidget {
       if (g.valueKnown)
         AmountHero(
           amount: d.headlineIn(locale),
-          fiat: '${g.total}',
+          fiat: d.valueTextIn(locale),
         )
       else ...[
         StatusBanner(
@@ -118,7 +119,7 @@ class ApprovalCard extends StatelessWidget {
       ],
       const SizedBox(height: AppSpacing.m),
       for (var i = 0; i < g.transfers.length; i++)
-        _transfer(theme, i, g.transfers[i], t),
+        _transfer(theme, i, g.transfers[i], t, locale),
       if (g.transfers.isEmpty)
         Fact(t.text('transfers'), t.text('none'),
             key: const Key('fact-no-transfers')),
@@ -138,18 +139,19 @@ class ApprovalCard extends StatelessWidget {
     ];
   }
 
-  Widget _transfer(ThemeData theme, int i, TransferEntry e, ApprovalTexts t) =>
+  Widget _transfer(ThemeData theme, int i, TransferEntry e, ApprovalTexts t,
+          Locale? locale) =>
       Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.s),
         child: Column(
             key: Key('transfer-$i'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${e.amount} ${e.asset.symbol}',
+              Text(amountWithUnit(e.amount, e.asset.symbol, locale),
                   key: Key('transfer-$i-amount'),
                   style: theme.textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.w700)),
-              Text(e.fiat == null ? t.text('valueUnknown') : '${e.fiat}',
+              Text(e.fiat?.textIn(locale) ?? t.text('valueUnknown'),
                   key: Key('transfer-$i-fiat')),
               Fact(t.text('to'), e.receiver,
                   mono: true, key: Key('transfer-$i-receiver')),
@@ -198,7 +200,8 @@ class ApprovalCard extends StatelessWidget {
           message: t.text('untrustedApplication'),
         );
 
-  List<Widget> _limits(ThemeData theme, LimitsChangeDetail d, ApprovalTexts t) =>
+  List<Widget> _limits(ThemeData theme, LimitsChangeDetail d, ApprovalTexts t,
+          Locale? locale) =>
       [
         Semantics(
           header: true,
@@ -210,10 +213,10 @@ class ApprovalCard extends StatelessWidget {
         _limitsWarning(d, t),
         const SizedBox(height: AppSpacing.s),
         Fact(t.text('perTransaction'),
-            '${d.current.perTransactionEur} EUR → ${d.requested.perTransactionEur} EUR',
+            '${amountWithUnit(d.current.perTransactionEur, 'EUR', locale)} → ${amountWithUnit(d.requested.perTransactionEur, 'EUR', locale)}',
             key: const Key('fact-per-transaction')),
         Fact(t.text('perDay'),
-            '${d.current.perDayEur} EUR → ${d.requested.perDayEur} EUR',
+            '${amountWithUnit(d.current.perDayEur, 'EUR', locale)} → ${amountWithUnit(d.requested.perDayEur, 'EUR', locale)}',
             key: const Key('fact-per-day')),
         Fact(t.text('requestHash'), d.requestHash,
             mono: true, key: const Key('fact-hash')),

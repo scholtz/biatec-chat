@@ -442,7 +442,7 @@ class SettingsController extends ChangeNotifier {
         },
       });
       _notice = strings
-          .activated(device.name ?? strings.newDeviceName);
+          .activated(strings.deviceName(device.name));
       done = true;
       try {
         _devices = await client.devices(record.deviceToken);

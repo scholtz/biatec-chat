@@ -51,6 +51,7 @@ class TrustStrings {
     'thresholdTitle': 'Approval threshold',
     'thresholdTileSubtitle':
         '{amount}. Requests above it ask you on this phone.',
+    'thresholdTileAlways': 'Every request asks you on this phone.',
     'currentThreshold': 'Now',
     'thresholdIntro':
         'Requests above this amount ask you on this phone. Requests under it are signed without asking, unless the service is new, set to always ask, or the value is unknown.',
@@ -157,20 +158,20 @@ class TrustStrings {
     'legacyAlwaysAskOffBody':
         'Small actions from {name} will no longer need your phone. Large ones still do.',
     'legacyClientThreshold': 'Threshold for this client',
-    'legacyUsesAccount': 'Uses the account threshold ({amount} EUR).',
-    'legacyOwn': '{amount} EUR. Raising it needs approval on this device.',
+    'legacyUsesAccount': 'Uses the account threshold ({amount}).',
+    'legacyOwn': '{amount}. Raising it needs approval on this device.',
     'legacyThresholdFor': 'Threshold for {name}',
     'legacyResetTitle': 'Use the account threshold for {name}?',
     'legacyResetBody':
-        'It goes back to the account threshold of {amount} EUR. Actions up to that amount will no longer need your phone.',
+        'It goes back to the account threshold of {amount}. Actions up to that amount will no longer need your phone.',
     'legacyUseAccount': 'Use account threshold',
   });
 
   static const sk = TrustStrings._({
-    'warning': 'Varovanie',
+    'warning': 'Upozornenie',
     'unprovenApplication': 'Neoverená aplikácia',
     'unprovenExplain':
-        'Biatec nevie potvrdiť, kto to je. Schváľte iba vtedy, ak ste túto akciu spustili sami.',
+        'Biatec nevie potvrdiť, kto to je. Akciu schváľte iba vtedy, ak ste ju spustili sami.',
     'provenDomain': 'Overená doména',
     'application': 'aplikácia',
     'youCallIt': 'Nazývate ju:',
@@ -178,32 +179,34 @@ class TrustStrings {
     'newServiceBody':
         'Schválením sa táto služba prepojí s vaším autentifikátorom. Potom vám môže posielať žiadosti. Prepojenie môžete zrušiť v Nastaveniach.',
     'dontAskAgain':
-        'Nepýtať sa znova na aplikáciu {id} od {who}, kým je suma pod mojím limitom',
+        'Pri žiadostiach od {who} sa na aplikáciu {id} už nepýtať, ak je suma pod mojím limitom',
     'eur': 'EUR',
     'amount': 'Suma',
     'save': 'Uložiť',
     'cancel': 'Zrušiť',
     'thresholdTitle': 'Limit na schvaľovanie',
     'thresholdTileSubtitle':
-        '{amount}. Žiadosti nad ním sa pýtajú v tomto telefóne.',
+        '{amount}. Žiadosti nad touto sumou schvaľujete v tomto telefóne.',
+    'thresholdTileAlways': 'Každú žiadosť schvaľujete v tomto telefóne.',
     'currentThreshold': 'Teraz',
     'thresholdIntro':
-        'Žiadosti nad touto sumou sa pýtajú v tomto telefóne. Žiadosti pod ňou sa podpíšu bez pýtania, pokiaľ služba nie je nová, nemá nastavené „Vždy sa pýtať“ alebo nie je hodnota známa.',
-    'thresholdHelp': 'Vyberte sumu alebo zadajte vlastnú, napríklad 250.50.',
+        'Žiadosti nad touto sumou schvaľujete v tomto telefóne. Žiadosti pod ňou sa podpíšu bez pýtania. Výnimkou sú nové služby, služby s nastavením „Vždy sa pýtať“ a žiadosti s neznámou hodnotou: tie schvaľujete vždy.',
+    'thresholdHelp':
+        'Vyberte sumu alebo zadajte vlastnú, napríklad 250.50. Desatinné miesta oddeľte bodkou.',
     'alwaysAsk': 'Vždy sa pýtať',
     'otherAmount': 'Iná suma',
-    'amountProblem': 'Zadajte sumu ako 250 alebo 250.50.',
+    'amountProblem': 'Zadajte sumu ako 250 alebo 250.50, s desatinnou bodkou.',
     'raiseExplain': 'Žiadosti pod touto sumou sa podpíšu bez pýtania.',
     'raiseNeedsApproval':
-        'Zvýšenie schválite v tomto telefóne odtlačkom prsta alebo tvárou.',
-    'lowerExplain': 'Týmto sa limit znižuje. Prejaví sa hneď.',
-    'sameAmount': 'Túto sumu už limit má.',
+        'Zvýšenie potvrdíte v tomto telefóne odtlačkom prsta alebo tvárou.',
+    'lowerExplain': 'Týmto sa limit zníži. Prejaví sa to hneď.',
+    'sameAmount': 'Limit je už teraz nastavený na túto sumu.',
     'askTestNetworks': 'Pýtať sa aj v testovacích sieťach',
     'askTestNetworksHelp':
-        'Pýtať sa aj na žiadosti v testovacích sieťach nad limitom alebo s neznámou hodnotou. Vypnutie schvaľujete v tomto telefóne.',
+        'Pýtať sa aj pri žiadostiach v testovacích sieťach, ktoré sú nad limitom alebo majú neznámu hodnotu. Vypnutie schvaľujete v tomto telefóne.',
     'blockUnproven': 'Blokovať služby bez overenej domény',
     'blockUnprovenHelp':
-        'Služba, ktorá si neoverila doménu, vás o nič nemôže požiadať. Vypnutie schvaľujete v tomto telefóne.',
+        'Služba, ktorá nepreukázala svoju doménu, vás nemôže o nič požiadať. Vypnutie schvaľujete v tomto telefóne.',
     'inactiveTitle': 'Toto zariadenie ešte nie je aktívne',
     'inactiveBody':
         'Nastavenia tu môžete čítať, ale nie meniť, kým toto zariadenie nebude aktívne.',
@@ -211,7 +214,7 @@ class TrustStrings {
     'linkedServicesTitle': 'Prepojené služby',
     'linkedServicesTile': 'Prepojené služby',
     'linkedServicesSubtitle':
-        'Služby, ktoré vám môžu posielať žiadosti, a čo smie každá bez pýtania.',
+        'Služby, ktoré vám môžu posielať žiadosti, a čo smie ktorá bez pýtania.',
     'noLinkedServices':
         'Zatiaľ nie je prepojená žiadna služba. Služba sa prepojí, keď schválite jej prvú žiadosť.',
     'linkedOn': 'Prepojená {when}',
@@ -225,57 +228,58 @@ class TrustStrings {
     'editLabel': 'Upraviť názov',
     'labelField': 'Názov',
     'labelHelp':
-        'Váš vlastný názov tejto služby, najviac {max} znakov. Zobrazuje sa vedľa služby, nikdy namiesto nej.',
+        'Váš vlastný názov tejto služby, najviac {max} znakov. Zobrazuje sa popri službe, nikdy nie namiesto nej.',
     'labelEmpty': 'Zadajte názov.',
     'labelTooLong': 'Najviac {max} znakov.',
-    'labelPadded': 'Bez medzery na začiatku a na konci.',
+    'labelPadded': 'Názov nesmie mať medzeru na začiatku ani na konci.',
     'labelNotAllowed':
-        'Iba písmená, číslice, interpunkcia a emoji: žiadne zalomenia riadkov, neviditeľné znaky, znaky sprava doľava ani kombinačné znaky.',
+        'Iba písmená, číslice, interpunkcia a emoji: žiadne zalomenia riadkov, neviditeľné znaky, znaky písané sprava doľava ani kombinačné znaky.',
     'alwaysAskService': 'Vždy sa pýtať pri tejto službe',
     'alwaysAskServiceHelp':
-        'Každá jej žiadosť sa pýta v tomto telefóne bez ohľadu na sumu. Vypnutie schvaľujete v tomto telefóne.',
+        'Každú jej žiadosť schvaľujete v tomto telefóne bez ohľadu na sumu. Aj vypnutie schvaľujete v tomto telefóne.',
     'serviceThresholdTitle': 'Limit pre túto službu',
     'usesMyThreshold': 'Používa váš limit ({amount}).',
     'changeThreshold': 'Zmeniť limit',
     'useMyThreshold': 'Použiť môj limit',
     'trustedApplications': 'Aplikácie, ktoré smie volať bez pýtania',
     'noTrustedApplications':
-        'Žiadne. Aplikácii môžete dôverovať pri schvaľovaní žiadosti, ktorá ju volá.',
+        'Žiadne. Aplikáciu môžete označiť ako dôveryhodnú, keď schvaľujete žiadosť, ktorá ju volá.',
     'applicationOn': 'Aplikácia {id} v sieti {network}',
     'removeApplication': 'Prestať dôverovať tejto aplikácii',
     'pauses': 'Pozastavenia',
     'notPaused': 'Nie je pozastavená.',
     'pausedUntil': 'Pozastavená do {when}',
-    'pausedOrigin': '{origin} je pozastavený do {when}',
+    'pausedOrigin': 'Pozastavené do {when}: {origin}',
     'pausedBody':
         'Počas pozastavenia nemôže žiadať o schválenie. Zrušenie pozastavenia schvaľujete v tomto telefóne.',
     'liftPause': 'Zrušiť pozastavenie',
     'liftPauseTitle': 'Zrušiť pozastavenie pre {origin}?',
     'liftPauseBody': 'Bude môcť hneď znova žiadať o schválenie.',
-    'keepPaused': 'Ponechať pozastavené',
+    'keepPaused': 'Ponechať pozastavenie',
     'unlink': 'Zrušiť prepojenie tejto služby',
     'unlinkHelp':
-        'Jej ďalšia žiadosť bude opäť nová služba a aplikácie, ktorým ste pre ňu dôverovali, sa zabudnú.',
+        'Pri ďalšej žiadosti sa bude opäť považovať za novú službu a aplikácie, ktoré ste pre ňu označili ako dôveryhodné, sa zabudnú.',
     'unlinkTitle': 'Zrušiť prepojenie tejto služby?',
     'unlinkBody':
-        'Nebude vám môcť posielať žiadosti, kým ju znova neschválite ako novú službu. Aplikácie, ktorým ste pre ňu dôverovali, aj jej nastavenia sa odstránia.',
+        'Nebude vám môcť posielať žiadosti, kým ju znova neschválite ako novú službu. Odstránia sa aj jej nastavenia a aplikácie, ktoré ste pre ňu označili ako dôveryhodné.',
     'pausesTitle': 'Pozastavené služby',
     'thresholdChangedTitle': 'Limit sa zmenil',
     'thresholdChangedBody':
         'Zmenil sa počas písania, preto pole ukazuje novú sumu. Pred uložením ju skontrolujte.',
     'askTestNetworksOffTitle': 'Prestať sa pýtať v testovacích sieťach?',
     'askTestNetworksOffBody':
-        'Žiadosti v testovacích sieťach sa už nebudú pýtať kvôli sume ani neznámej hodnote. Ostatné dôvody na pýtanie platia ďalej.',
+        'Pri žiadostiach v testovacích sieťach už suma ani neznáma hodnota nebude dôvodom na vaše schválenie. Všetky ostatné dôvody platia naďalej.',
     'blockUnprovenOffTitle': 'Povoliť služby bez overenej domény?',
     'blockUnprovenOffBody':
-        'Služba, ktorá si neoverila doménu, vám bude môcť znova posielať žiadosti.',
+        'Služba, ktorá nepreukázala svoju doménu, vám bude môcť znova posielať žiadosti.',
     'turnOff': 'Vypnúť',
     'keepOn': 'Nechať zapnuté',
-    'moreApplications': 'Dôverovať by sa dalo viac aplikácií, než je tu {max} ponúkaných. Jedným schválením sa dá zapamätať najviac prvých {max}.',
+    'moreApplications':
+        'Ako dôveryhodné by sa dalo označiť viac aplikácií, než koľko ich tu ponúkame ({max}). Jedným schválením sa dá zapamätať iba prvých {max}.',
     'keepLinked': 'Ponechať prepojenú',
     'legacyTitle': 'Dôveryhodní klienti a limity',
     'legacyNoClients':
-        'Zatiaľ žiadny klient nežiadal o schválenie. Každý, ktorý o to požiada, sa zobrazí tu.',
+        'Zatiaľ žiadny klient nepožiadal o schválenie. Každý, ktorý tak urobí, sa zobrazí tu.',
     'legacyThisService': 'táto služba',
     'legacyPausedUntil': 'Pozastavený do {when}',
     'legacyPausedBody':
@@ -283,17 +287,17 @@ class TrustStrings {
     'legacyLiftTitle': '{name}: zrušiť pozastavenie?',
     'legacyLiftBody': '{name} bude môcť hneď znova žiadať o schválenie.',
     'legacyAlwaysAskHelp':
-        'Každá akcia tohto klienta vyžaduje váš telefón. Vypnutie treba schváliť v tomto zariadení.',
+        'Každú akciu tohto klienta schvaľujete v telefóne. Vypnutie treba schváliť v tomto zariadení.',
     'legacyAlwaysAskOffTitle': '{name}: prestať sa vždy pýtať?',
     'legacyAlwaysAskOffBody':
-        'Malé akcie ({name}) už nebudú vyžadovať váš telefón. Veľké ho vyžadujú aj naďalej.',
+        'Malé akcie ({name}) už nebudete musieť schvaľovať v telefóne. Veľké áno.',
     'legacyClientThreshold': 'Limit pre tohto klienta',
-    'legacyUsesAccount': 'Používa limit účtu ({amount} EUR).',
-    'legacyOwn': '{amount} EUR. Jeho zvýšenie treba schváliť v tomto zariadení.',
+    'legacyUsesAccount': 'Používa limit účtu ({amount}).',
+    'legacyOwn': '{amount}. Zvýšenie treba schváliť v tomto zariadení.',
     'legacyThresholdFor': 'Limit: {name}',
     'legacyResetTitle': '{name}: použiť limit účtu?',
     'legacyResetBody':
-        'Vráti sa na limit účtu {amount} EUR. Akcie do tejto sumy už nebudú vyžadovať váš telefón.',
+        'Znova bude platiť limit účtu {amount}. Akcie do tejto sumy už nebudete musieť schvaľovať v telefóne.',
     'legacyUseAccount': 'Použiť limit účtu',
   });
 }

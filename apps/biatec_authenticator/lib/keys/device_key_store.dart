@@ -333,11 +333,28 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
     }
   }
 
+  /// What the user is told about a prompt that gave no signature, in the app's language. The platform's own message is for the log and is always English.
+  static String _promptProblem(String code) => KeyTexts.of().text(switch (code) {
+        'no_biometrics' => 'noBiometrics',
+        'locked_out' => defaultTargetPlatform == TargetPlatform.windows
+            ? 'lockedOutComputer'
+            : 'lockedOut',
+        'no_activity' => 'noScreen',
+        'prompt_active' => 'promptActive',
+        _ => 'checkFailed',
+      });
+
   @override
   Future<Uint8List> signApproval(Uint8List data,
       {required String promptTitle, required String promptSubtitle}) async {
     Future<Uint8List?> sign(String? pin) => _channel.invokeMethod<Uint8List>('signApproval',
-        {'data': data, 'title': promptTitle, 'subtitle': promptSubtitle, if (pin != null) 'pin': pin});
+        {
+          'data': data,
+          'title': promptTitle,
+          'subtitle': promptSubtitle,
+          'cancel': KeyTexts.of().text('cancelButton'),
+          if (pin != null) 'pin': pin,
+        });
     try {
       try {
         return (await sign(null))!;
@@ -359,7 +376,7 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
         case 'no_activity':
         case 'prompt_active':
         case 'auth_failed':
-          throw KeyPromptFailed(e.code, e.message ?? KeyTexts.of().text('checkFailed'));
+          throw KeyPromptFailed(e.code, _promptProblem(e.code));
         // The Windows key store could not sign (the TPM refused, or the key vanished between the check and the signature): a plain failure, never its internal status.
         case 'key_missing':
           // The same answer as for a vanished presence key: the keys are gone and the device has to enroll again.

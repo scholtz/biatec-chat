@@ -50,7 +50,12 @@ public class VaultPlugin: NSObject, FlutterPlugin {
                   let aad = (args?["aad"] as? FlutterStandardTypedData)?.data else {
                 return FlutterError(code: "bad_args", message: "purpose, data and aad are required", details: nil)
             }
-            return method == "seal" ? seal(purpose, data, aad) : open(purpose, data, aad)
+            if method == "seal" { return seal(purpose, data, aad) }
+            // The words of the prompt for the secret key, in the app's language.
+            guard let title = args?["title"] as? String, !title.isEmpty, let cancel = args?["cancel"] as? String, !cancel.isEmpty else {
+                return FlutterError(code: "bad_args", message: "title and cancel are required", details: nil)
+            }
+            return open(purpose, data, aad, currentContext(title, cancel))
         default:
             return FlutterMethodNotImplemented
         }
@@ -84,10 +89,11 @@ public class VaultPlugin: NSObject, FlutterPlugin {
     private var sharedContext: LAContext?
     private var sharedContextMade = Date.distantPast
 
-    private func currentContext() -> LAContext {
+    private func currentContext(_ title: String, _ cancel: String) -> LAContext {
         if let context = sharedContext, Date().timeIntervalSince(sharedContextMade) < 30 { return context }
         let context = LAContext()
-        context.localizedReason = "Unlock your two-factor accounts"
+        context.localizedReason = title
+        context.localizedCancelTitle = cancel
         context.touchIDAuthenticationAllowableReuseDuration = 30
         sharedContext = context
         sharedContextMade = Date()
@@ -144,8 +150,7 @@ public class VaultPlugin: NSObject, FlutterPlugin {
         return FlutterStandardTypedData(bytes: sealed)
     }
 
-    private func open(_ purpose: String, _ sealed: Data, _ aad: Data) -> Any? {
-        let context = currentContext()
+    private func open(_ purpose: String, _ sealed: Data, _ aad: Data, _ context: LAContext) -> Any? {
         guard let key = existingKey(purpose, context) else {
             if markerExists(purpose) { return FlutterError(code: "biometrics_changed", message: "The vault key was invalidated", details: nil) }
             return FlutterError(code: "bad_data", message: "No key for this value", details: nil)

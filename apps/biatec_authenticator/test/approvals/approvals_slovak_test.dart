@@ -15,8 +15,8 @@ Future<void> _pumpSlovak(WidgetTester tester, Widget home) async {
   tester.view.physicalSize = const Size(400, 2000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  tester.platformDispatcher.localeTestValue = const Locale('sk');
-  addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+  tester.platformDispatcher.localesTestValue = const [Locale('sk')];
+  addTearDown(tester.platformDispatcher.clearLocalesTestValue);
   await tester.pumpWidget(MaterialApp(
     theme: buildTheme(Brightness.light),
     locale: const Locale('sk'),
@@ -40,7 +40,7 @@ void main() {
     expect(find.text('Čakajúce schválenia'), findsOneWidget);
     expect(find.byTooltip('Obnoviť'), findsOneWidget);
     // The time left on the card.
-    expect(find.text('Zostáva 4 min'), findsOneWidget);
+    expect(find.text('Zostávajú 4 min'), findsOneWidget);
     expect(find.text('Pending approvals'), findsNothing);
     await _end(tester);
   });
@@ -58,17 +58,21 @@ void main() {
     expect(find.text('Schváliť'), findsOneWidget);
     expect(find.text('Zamietnuť'), findsOneWidget);
     expect(find.text('Schvaľujete'), findsOneWidget);
-    expect(find.text('Kód zobrazený tam, kde ste túto akciu spustili'),
+    expect(find.text('Kód z miesta, kde ste túto akciu spustili'),
         findsOneWidget);
-    expect(find.textContaining('Vyprší o '), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Zostáva \d+:\d\d$')), findsOneWidget);
     expect(find.text('Approve'), findsNothing);
 
-    // A code that is not six digits: the banner's title follows the screen. The controller's message follows the device's language
-    // (`appLanguageIsSlovak()` reads `PlatformDispatcher.instance`, which `localeTestValue` does not change), and is recognised by the screen in either language.
+    // Every digit of the amount, written the Slovak way.
+    expect(find.text('5\u00A0000,000000 USDC'), findsWidgets);
+    expect(find.text('4\u00A0612,50 EUR'), findsWidgets);
+    expect(find.textContaining('5000.0'), findsNothing);
+
+    // A code that is not six digits.
     await tester.enterText(find.byKey(const Key('binding-code')), '12');
     await tester.tap(find.byKey(const Key('approve')));
     await tester.pump();
-    expect(find.text('Nepodarilo sa dokončiť'), findsOneWidget);
+    expect(find.text('Akciu sa nepodarilo dokončiť'), findsOneWidget);
     expect(find.textContaining(ApprovalTexts.of().text('enterCode')),
         findsOneWidget);
     expect(h.oidc.receipts, isEmpty);
@@ -100,7 +104,7 @@ void main() {
     expect(find.text('Dnes'), findsOneWidget);
     // The date of an older day comes from Flutter's Slovak texts.
     expect(find.text('štvrtok 22. októbra 2026'), findsOneWidget);
-    expect(find.text('Všetko'), findsOneWidget);
+    expect(find.text('Všetky'), findsOneWidget);
     expect(find.text('Schválené'), findsWidgets);
     expect(find.text('Zamietnuté'), findsWidgets);
     expect(find.text('Today'), findsNothing);

@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../../keys/key_texts.dart';
+
 /// Which hardware key a value is sealed under.
 enum VaultKeyPurpose {
   /// Issuer, label and parameters: listed without a biometric, so the Codes tab can show the accounts before the user proves anything.
@@ -61,7 +63,7 @@ abstract class VaultKeyStore {
 
 /// Talks to the native vault key code over a platform channel.
 ///
-/// The native side (`VaultPlugin.kt`, `VaultPlugin.swift`) implements `seal`, `open` and `deleteKeys`, each `seal` and `open` taking `purpose` (`metadata` or `secret`), `data` and `aad`. It answers errors with the codes `biometrics_changed`, `auth_failed` and `bad_data`.
+/// The native side (`VaultPlugin.kt`, `VaultPlugin.swift`) implements `seal`, `open` and `deleteKeys`, each `seal` and `open` taking `purpose` (`metadata` or `secret`), `data`, `aad`, and the words of the prompt that opens the secret key, `title` and `cancel`, in the language of the app. It answers errors with the codes `biometrics_changed`, `auth_failed` and `bad_data`.
 class PlatformVaultKeyStore implements VaultKeyStore {
   const PlatformVaultKeyStore(
       [this._channel = const MethodChannel('io.biatec.authenticator/vault')]);
@@ -71,8 +73,14 @@ class PlatformVaultKeyStore implements VaultKeyStore {
   Future<Uint8List> _call(String method, VaultKeyPurpose purpose,
       Uint8List data, Uint8List aad) async {
     try {
-      final out = await _channel.invokeMethod<Uint8List>(
-          method, {'purpose': purpose.name, 'data': data, 'aad': aad});
+      final texts = KeyTexts.of();
+      final out = await _channel.invokeMethod<Uint8List>(method, {
+        'purpose': purpose.name,
+        'data': data,
+        'aad': aad,
+        'title': texts.text('unlockVault'),
+        'cancel': texts.text('cancelButton'),
+      });
       if (out == null) {
         throw const VaultCorrupt('The keystore returned nothing.');
       }

@@ -91,9 +91,14 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
                 if ((purpose != "metadata" && purpose != "secret") || data == null || aad == null) {
                     return result.error("bad_args", "purpose, data and aad are required", null)
                 }
+                // The words of the prompt for the secret key, in the app's language; the system refuses an empty title or button.
+                val title = call.argument<String>("title")
+                val cancel = call.argument<String>("cancel")
+                if (title.isNullOrBlank() || cancel.isNullOrBlank()) return result.error("bad_args", "title and cancel are required", null)
+                val words = PromptWords(title, cancel)
                 if (worker.isShutdown) worker = Executors.newSingleThreadExecutor()
                 val once = Once(result, main)
-                worker.execute { run(call.method == "seal", purpose, data, aad, once) }
+                worker.execute { run(call.method == "seal", purpose, data, aad, words, once) }
             }
             else -> result.notImplemented()
         }
@@ -122,7 +127,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
         }
     }
 
-    private fun run(seal: Boolean, purpose: String, data: ByteArray, aad: ByteArray, result: Once) {
+    private fun run(seal: Boolean, purpose: String, data: ByteArray, aad: ByteArray, words: PromptWords, result: Once) {
         guarded(result) {
             if (!seal && data.size < 12 + 16) return@guarded result.error("bad_data", "too short")
             if (purpose != "secret") return@guarded finish(newCipher(seal, purpose, data), seal, data, aad, result)
@@ -134,11 +139,13 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
                 null
             }
             if (ready != null) return@guarded finish(ready, seal, data, aad, result)
-            prompt(result) {
+            prompt(words, result) {
                 worker.execute { guarded(result) { finish(newCipher(seal, purpose, data), seal, data, aad, result) } }
             }
         }
     }
+
+    private class PromptWords(val title: String, val cancel: String)
 
     private class NoBiometricsException : Exception()
 
@@ -158,14 +165,14 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
     }
 
     /** The strong-biometric prompt that opens the secret key's time window. */
-    private fun prompt(result: Once, then: () -> Unit) {
+    private fun prompt(words: PromptWords, result: Once, then: () -> Unit) {
         val host = activity ?: return result.error("auth_failed", "No screen to ask on")
         if (BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
             return result.error("auth_failed", "No strong biometric is available")
         }
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock your two-factor accounts")
-            .setNegativeButtonText("Cancel")
+            .setTitle(words.title)
+            .setNegativeButtonText(words.cancel)
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
             .setConfirmationRequired(false)
             .build()

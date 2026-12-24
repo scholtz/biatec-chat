@@ -19,6 +19,7 @@ class OnboardingTexts extends Texts {
   static const messageKeys = [
     'msgLegacyKey',
     'msgCannotProtect',
+    'msgCannotProtectComputer',
     'msgLevelUnknown',
     'msgNotInHardware',
     'msgFreshLogin',
@@ -137,21 +138,11 @@ class OnboardingTexts extends Texts {
     if (d.inMinutes < 1) return text('activatesSoon');
     final m = d.inMinutes.remainder(60);
     return d.inHours == 0
-        ? text('activatesIn', {'time': _count(m, 'minute')})
+        ? text('activatesIn', {'time': count('minute', m)})
         : text('activatesInHours', {
-            'hours': _count(d.inHours, 'hour'),
-            'minutes': _count(m, 'minute'),
+            'hours': count('hour', d.inHours),
+            'minutes': count('minute', m),
           });
-  }
-
-  /// [n] with its unit: one (1), few (2 to 4, a Slovak form) or many.
-  String _count(int n, String unit) {
-    final form = n == 1
-        ? 'One'
-        : n >= 2 && n <= 4
-            ? 'Few'
-            : 'Many';
-    return text('$unit$form', {'n': n});
   }
 
   static const en = OnboardingTexts._({
@@ -268,7 +259,7 @@ class OnboardingTexts extends Texts {
         'Sign in to Biatec OIDC to get a fresh login token, paste it below and connect.',
     'alreadyTitle': 'This device is already enrolled',
     'already':
-        'Biatec OIDC already has this device. If this app has the enrollment, check again to open it. If it does not, remove the device from your account on another trusted device, then connect again.',
+        'Biatec OIDC already has this device. Tap Check again: if this app has the enrollment too, it opens. If it does not, start again and the app makes new keys.',
     'checkAgain': 'Check again',
     'tokenRefusedTitle': 'Login token not accepted',
     'tokenRefused':
@@ -288,7 +279,9 @@ class OnboardingTexts extends Texts {
     'msgLegacyKey':
         'This phone has an older device key that is not protected by your fingerprint or face. Enroll it again to approve.',
     'msgCannotProtect':
-        'This device cannot protect approvals. Its keystore cannot make a key that needs your confirmation (fingerprint, face, Windows Hello or a PIN of the app) for every approval, so enrollment is refused.',
+        'This device cannot protect approvals. Its keystore cannot make a key that needs your fingerprint or face for every approval, so enrollment is refused.',
+    'msgCannotProtectComputer':
+        'This device cannot protect approvals. Its keystore cannot make a key that needs your confirmation (Windows Hello or a PIN of the app) for every approval, so enrollment is refused.',
     'msgLevelUnknown':
         'This device cannot say where it keeps the key, so it is not treated as secure hardware. Enrollment is refused.',
     'msgNotInHardware':
@@ -400,33 +393,33 @@ class OnboardingTexts extends Texts {
 
     // Welcome
     'storageUnreadable':
-        'Úložisko tohto zariadenia sa nepodarilo prečítať. Skúste znova.',
+        'Úložisko tohto zariadenia sa nepodarilo prečítať. Skúste to znova.',
     'noEnrollmentYet':
         'Táto aplikácia zatiaľ nemá pre toto zariadenie žiadnu registráciu.',
     'welcomeTitle': 'Vitajte v aplikácii Biatec Authenticator',
     'welcomeIntro':
-        'Táto aplikácia je druhým faktorom vášho účtu Biatec: to, na čom záleží, vás požiada schváliť na tomto zariadení odtlačkom prsta alebo tvárou.',
+        'Táto aplikácia je druhým faktorom vášho účtu Biatec: dôležité akcie schvaľujete v tomto zariadení odtlačkom prsta alebo tvárou.',
     'legacyKeyTitle': 'Nastavte toto zariadenie znova',
-    'holdsTitle': 'Čo uchováva',
+    'holdsTitle': 'Čo aplikácia uchováva',
     'holdsText':
         'Dva kľúče vytvorené v zabezpečenom hardvéri tohto zariadenia, ktoré ho nikdy neopustia (ten, ktorým sa schvaľuje, zakaždým vyžaduje váš odtlačok prsta alebo tvár), a token zariadenia, ktorým sa toto zariadenie preukazuje voči Biatec OIDC.',
     'neverHoldsTitle': 'Čo nikdy neuchováva',
     'neverHoldsText':
-        'Kľúče vašej peňaženky, vaše prostriedky ani vaše heslá. Sama nedokáže presunúť peniaze.',
+        'Kľúče vašej peňaženky, vaše prostriedky ani vaše heslá. Aplikácia sama nedokáže presunúť peniaze.',
     'lostTitle': 'Ak toto zariadenie stratíte',
     'lostText':
-        'Obnovovací kód, ktorý sa zobrazí raz na konci nastavenia, aktivuje náhradné zariadenie.',
+        'Náhradné zariadenie aktivujete obnovovacím kódom, ktorý sa zobrazí raz na konci nastavenia.',
     'getStarted': 'Začať',
 
     // Connect
     'connectTitle': 'Pripojte toto zariadenie k svojmu účtu',
     'pasteIntro':
-        'Vložte prihlasovací token z čerstvého prihlásenia do Biatec OIDC. Použije sa raz, na prepojenie tohto zariadenia, a neuchováva sa.',
+        'Vložte prihlasovací token z nového prihlásenia do Biatec OIDC. Použije sa raz, na prepojenie tohto zariadenia, a neuchováva sa.',
     'checking': 'Kontroluje sa…',
     'loginTokenLabel': 'Prihlasovací token',
     'loginTokenHelpMock':
-        'Len ladiace zostavy: pripravený token simulovaného servera',
-    'loginTokenHelp': 'Z čerstvého prihlásenia do Biatec OIDC',
+        'Iba ladiace verzie: pripravený token testovacieho servera (mock)',
+    'loginTokenHelp': 'Z nového prihlásenia do Biatec OIDC',
     'hideToken': 'Skryť token',
     'showToken': 'Zobraziť token',
     'connectPasted': 'Pripojiť s vloženým tokenom',
@@ -436,14 +429,14 @@ class OnboardingTexts extends Texts {
     // Protect the key
     'inactiveTitle': 'Zariadenie je neaktívne',
     'inactiveText':
-        'Nové zariadenie môže schvaľovať žiadosti až po čakacej lehote. Chráni to váš účet, ak by sa k prihláseniu dostal niekto iný. Dovtedy sa tu nedajú dokončiť akcie, ktoré vyžadujú schválenie na telefóne.',
+        'Nové zariadenie môže schvaľovať žiadosti až po čakacej lehote. Chráni to váš účet, ak by sa k prihláseniu dostal niekto iný. Akcie, ktoré vyžadujú schválenie v telefóne, sa tu dovtedy nedajú dokončiť.',
     'protectTitle': 'Zabezpečenie kľúča',
     'protectText':
         'Kľúč sa vytvorí v zabezpečenom hardvéri tohto zariadenia. Nedá sa exportovať a použije sa až po overení odtlačkom prsta alebo tvárou.',
     'working': 'Pracuje sa',
     'creatingKey': 'Vytvára sa kľúč zariadenia',
     'enrollingDevice': 'Registruje sa toto zariadenie',
-    'cancelFailed': 'Toto zariadenie sa nepodarilo zrušiť.',
+    'cancelFailed': 'Registráciu tohto zariadenia sa nepodarilo zrušiť.',
 
     // Recovery code and done
     'recoveryTitle': 'Váš obnovovací kód',
@@ -451,23 +444,23 @@ class OnboardingTexts extends Texts {
     'tryAgain': 'Skúsiť znova',
     'doneTitle': 'Toto zariadenie je zaregistrované a aktívne.',
     'doneText':
-        'Teraz môžete na tomto zariadení schvaľovať žiadosti z aplikácií Biatec.',
+        'V tomto zariadení teraz môžete schvaľovať žiadosti z aplikácií Biatec.',
     'rcTitle': 'Obnovovací kód',
     'rcIntro':
         'Tento kód si zapíšte a dobre uschovajte. Okamžite aktivuje náhradné zariadenie.',
     'rcOnceTitle': 'Zobrazí sa len raz',
-    'rcOnce': 'Keď budete pokračovať, tento kód už znova neuvidíte.',
+    'rcOnce': 'Keď budete pokračovať, tento kód sa už znova nezobrazí.',
     'rcSemantics': 'Obnovovací kód: {chars}',
     'rcDash': 'pomlčka',
     'rcConfirmFailedTitle': 'Nepodarilo sa potvrdiť',
-    'rcConfirmFailed': '{why} Váš kód sa stále zobrazuje. Skúste znova.',
+    'rcConfirmFailed': '{why} Kód je stále zobrazený. Skúste to znova.',
     'rcWritten': 'Kód mám zapísaný a uschovaný na bezpečnom mieste.',
     'rcSaved': 'Kód mám uschovaný',
 
     // The key protection card
     'hwTitle': 'Kľúč chránený hardvérom',
     'hwMessage': 'Ochrana kľúča: {level}. Kľúč sa nedá exportovať.',
-    'swTitle': 'Kľúč len v softvéri',
+    'swTitle': 'Kľúč je iba v softvéri',
     'swMessage':
         'Ochrana kľúča: {level}. Nie je to zabezpečený hardvér, preto sa neprijíma.',
     'unknownTitle': 'Ochrana kľúča je neznáma',
@@ -480,23 +473,24 @@ class OnboardingTexts extends Texts {
     'level_tpm': 'bezpečnostný čip TPM',
     'level_windows_account': 'váš účet vo Windows (softvér)',
     'level_software': 'iba softvér',
-    'level_unknown': 'neznáme',
+    'level_unknown': 'neznáma',
 
     // The problems of a failed enrollment
     'unverifiedTitle': 'Spojenie sa nepodarilo overiť',
     'unverified': 'Nič sa neodoslalo. Ak sa to opakuje, aktualizujte aplikáciu.',
     'networkTitle': 'Biatec OIDC je nedostupný',
-    'network': 'Skontrolujte pripojenie a skúste znova. Nič sa nezaregistrovalo.',
+    'network':
+        'Skontrolujte pripojenie a skúste to znova. Nič sa nezaregistrovalo.',
     'tokenNeededTitle': 'Je potrebný prihlasovací token',
     'tokenNeeded':
-        'Prihláste sa do Biatec OIDC, získajte čerstvý prihlasovací token, vložte ho nižšie a pripojte sa.',
+        'Prihláste sa do Biatec OIDC, získajte nový prihlasovací token, vložte ho nižšie a pripojte sa.',
     'alreadyTitle': 'Toto zariadenie je už zaregistrované',
     'already':
-        'Biatec OIDC už toto zariadenie má. Ak má registráciu aj táto aplikácia, skontrolujte to znova a otvorí sa. Ak ju nemá, odstráňte zariadenie zo svojho účtu na inom dôveryhodnom zariadení a potom sa pripojte znova.',
+        'Biatec OIDC už toto zariadenie pozná. Ťuknite na Skontrolovať znova: ak má registráciu aj táto aplikácia, otvorí sa. Ak ju nemá, začnite odznova a aplikácia vytvorí nové kľúče.',
     'checkAgain': 'Skontrolovať znova',
     'tokenRefusedTitle': 'Prihlasovací token nebol prijatý',
     'tokenRefused':
-        'Token bol odmietnutý, možno preto, že je starý alebo už bol použitý. Znova sa prihláste do Biatec OIDC, získajte nový, nahraďte ním token nižšie a pripojte sa.',
+        'Token bol odmietnutý, možno preto, že je starý alebo sa už použil. Znova sa prihláste do Biatec OIDC, získajte nový, nahraďte ním token nižšie a pripojte sa.',
     'keyNotHardwareTitle': 'Toto zariadenie nedokáže ochrániť kľúč',
     'keyNotHardware':
         'Kľúče musia byť uložené v zabezpečenom hardvéri a ten, ktorým sa schvaľuje, musí zakaždým vyžadovať váš odtlačok prsta alebo tvár. {why}',
@@ -513,23 +507,26 @@ class OnboardingTexts extends Texts {
     'msgLegacyKey':
         'Tento telefón má starší kľúč zariadenia, ktorý nie je chránený vaším odtlačkom prsta ani tvárou. Ak chcete schvaľovať, zaregistrujte ho znova.',
     'msgCannotProtect':
-        'Toto zariadenie nedokáže ochrániť schválenia. Jeho úložisko kľúčov nevie vytvoriť kľúč, ktorý by pri každom schválení vyžadoval vaše potvrdenie (odtlačok prsta, tvár, Windows Hello alebo PIN aplikácie), preto sa registrácia odmieta.',
+        'Toto zariadenie nedokáže ochrániť schválenia. Jeho úložisko kľúčov nevie vytvoriť kľúč, ktorý by pri každom schválení vyžadoval váš odtlačok prsta alebo tvár, preto sa registrácia odmieta.',
+    'msgCannotProtectComputer':
+        'Toto zariadenie nedokáže ochrániť schválenia. Jeho úložisko kľúčov nevie vytvoriť kľúč, ktorý by pri každom schválení vyžadoval vaše potvrdenie (Windows Hello alebo PIN aplikácie), preto sa registrácia odmieta.',
     'msgLevelUnknown':
-        'Toto zariadenie nevie povedať, kde uchováva kľúč, preto sa nepovažuje za zabezpečený hardvér. Registrácia sa odmieta.',
+        'Toto zariadenie nevie uviesť, kde uchováva kľúč, preto sa nepovažuje za zabezpečený hardvér. Registrácia sa odmieta.',
     'msgNotInHardware':
-        'Toto zariadenie neuchováva kľúč v zabezpečenom hardvéri, ale tu: {level}. Registrácia sa odmieta.',
-    'msgFreshLogin': 'Na registráciu je potrebné čerstvé prihlásenie.',
+        'Toto zariadenie neuchováva kľúč v zabezpečenom hardvéri (ochrana: {level}). Registrácia sa odmieta.',
+    'msgFreshLogin': 'Na registráciu sa treba znova prihlásiť.',
     'msgNoPin':
         'Nezvolili ste PIN, preto sa nič nezaregistrovalo. Prihláste sa znova a zvoľte PIN.',
     'msgPromptActive':
         'Je otvorená iná výzva tejto aplikácie. Zatvorte ju a potom sa prihláste znova.',
     'msgNoBiometrics':
-        'Najprv si na tomto telefóne nastavte odtlačok prsta alebo tvár: schválenia ich vyžadujú.',
+        'Najprv si v tomto telefóne nastavte odtlačok prsta alebo tvár: bez toho sa schvaľovať nedá.',
     'msgKeysFailed':
-        'Toto zariadenie nedokázalo vytvoriť kľúče zariadenia. Reštartujte ho a skúste znova.',
+        'Toto zariadenie nedokázalo vytvoriť kľúče zariadenia. Reštartujte ho a skúste to znova.',
     'msgKeysError': 'Kľúče zariadenia sa nepodarilo vytvoriť: {why}',
     'msgEnrollCancelled': 'Registrácia bola zrušená. Nič sa nezaregistrovalo.',
-    'msgNoChallenge': 'Biatec OIDC neposkytol výzvu na registráciu. Skúste znova.',
+    'msgNoChallenge':
+        'Biatec OIDC neposkytol výzvu na registráciu. Skúste to znova.',
     'msgProofFailed': 'Nepodarilo sa preukázať vlastníctvo kľúčov zariadenia: {why}',
     'msgEnrollFailed': 'Registrácia zlyhala: {why}',
     'msgNotSaved':
@@ -554,14 +551,14 @@ class OnboardingTexts extends Texts {
     // The messages of the login clients
     'loginAlreadyOpen': 'Prihlásenie už prebieha.',
     'loginNoLoopback':
-        'Táto zostava nemá lokálne presmerovanie (loopback), cez ktoré by sa dalo prihlásiť.',
+        'Táto verzia nemá lokálne presmerovanie (loopback), cez ktoré by sa dalo prihlásiť.',
     'loginNoBrowser': 'Prehliadač sa nepodarilo otvoriť.',
     'loginUnreachable': 'Poskytovateľ prihlásenia je nedostupný ({detail}).',
     'loginTimeout': 'Poskytovateľ prihlásenia neodpovedal včas.',
     'loginTls':
         'Spojenie s poskytovateľom prihlásenia sa nepodarilo overiť ({detail}).',
     'loginIncomplete': 'Prihlásenie sa nepodarilo dokončiť ({detail}).',
-    'loginNoEndpoints': 'Táto zostava neuvádza žiadne prihlasovacie adresy.',
+    'loginNoEndpoints': 'Táto verzia neuvádza žiadne prihlasovacie adresy.',
     'loginEndpointsHttps': 'Prihlasovacie adresy musia používať https.',
     'loginDiscoveryHttps': 'Adresa dokumentu discovery musí používať https.',
     'loginOtherIssuer': 'Dokument discovery uvádza iného vydavateľa.',
@@ -573,7 +570,7 @@ class OnboardingTexts extends Texts {
     'loginPortFailed':
         'Port {port} na tomto počítači sa nedá otvoriť na prihlásenie ({detail}).',
     'loginProviderRefused':
-        'Poskytovateľ prihlásenia prihlásenie odmietol ({code}).',
+        'Prihlásenie u poskytovateľa bolo odmietnuté ({code}).',
     'loginNotInTime': 'Prihlásenie sa nedokončilo včas.',
     'loginNoAccessToken': 'Poskytovateľ prihlásenia neposlal prístupový token.',
     'loginBadTokenType':

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../clients/trust_strings.dart';
+import '../../l10n/formats.dart';
 import '../../theme.dart';
 import '../../text/rp_strings.dart';
 import '../approval_texts.dart';
@@ -46,7 +47,7 @@ class RequestCard extends StatelessWidget {
         (t.text('changeLimits'), summarize(detail, locale), null),
       // The headline and the line under it are the app's words (the amount passed the schema). What the service wrote goes only in the quoted line, in the quiet style, with who wrote it.
       PaymentDetail() => (
-          '${detail.amount} ${detail.currency}',
+          amountWithUnit(detail.amount, detail.currency, locale),
           t.text('paymentRequest'),
           detail.creditorName
         ),
@@ -122,7 +123,7 @@ class RequestCard extends StatelessWidget {
                                   left: BorderSide(
                                       color: theme.colorScheme.outlineVariant,
                                       width: 3))),
-                          child: Text('$fromWho “$quoted”',
+                          child: Text('$fromWho ${quotedText(quoted, locale)}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                   fontStyle: FontStyle.italic,
                                   color: theme.colorScheme.onSurfaceVariant)),

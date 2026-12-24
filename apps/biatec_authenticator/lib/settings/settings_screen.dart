@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../channel/stay_connected.dart';
+import '../clients/amounts.dart';
 import '../clients/clients_screen.dart';
 import '../clients/legacy_clients_screen.dart';
 import '../clients/trust_strings.dart';
@@ -12,6 +13,7 @@ import '../keys/key_security_level.dart';
 import '../keys/prompt_free_key.dart';
 import '../privacy/phone_eraser.dart';
 import '../privacy/privacy_screen.dart';
+import '../l10n/formats.dart';
 import '../lock/lock_controller.dart';
 import '../security/settings_controller.dart';
 import '../security/security_texts.dart';
@@ -172,7 +174,10 @@ class _SettingsScreenState extends State<SettingsScreen>
             key: const Key('threshold'),
             title: Text(t.text('thresholdTitle')),
             subtitle: Text(
-                t.text('thresholdSubtitle', {'amount': s.thresholdEur})),
+                t.text('thresholdSubtitle', {
+                  'amount': amountWithUnit(s.thresholdEur, 'EUR',
+                      Localizations.maybeLocaleOf(context))
+                })),
             trailing: TextButton(
               key: const Key('threshold-change'),
               onPressed: enabled
@@ -232,8 +237,10 @@ class _SettingsScreenState extends State<SettingsScreen>
         key: const Key('threshold'),
         leading: const Icon(Icons.tune),
         title: Text(s.t('thresholdTitle')),
-        subtitle: Text(s.t('thresholdTileSubtitle',
-            {'amount': thresholdText(settings.thresholdEur)})),
+        subtitle: Text(isZeroAmount(settings.thresholdEur)
+            ? '${s.t('alwaysAsk')}. ${s.t('thresholdTileAlways')}'
+            : s.t('thresholdTileSubtitle',
+                {'amount': thresholdText(settings.thresholdEur)})),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/settings/threshold'),

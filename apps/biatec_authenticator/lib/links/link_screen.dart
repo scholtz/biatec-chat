@@ -289,7 +289,8 @@ class _LinkScreenState extends State<LinkScreen> {
           StatusBanner(
               key: const Key('link-error'),
               severity: StatusSeverity.danger,
-              title: s.t('linkTitle'),
+              // After a lost answer nobody knows whether it was linked, so the title does not say.
+              title: s.t(c.uncertain ? 'errorTitle' : 'linkFailedTitle'),
               message: c.error!,
               // After a lost answer: ask the server instead of a dead end.
               actionLabel: c.uncertain ? s.t('checkAgain') : null,

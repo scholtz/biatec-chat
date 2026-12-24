@@ -305,6 +305,9 @@ class EnrollmentController extends ChangeNotifier {
   }
 
   /// What a new device calls itself, for the other devices to show ("Activate Android phone?"). Nothing personal: the platform only.
+  ///
+  /// Always English, whatever the language of this device: Biatec OIDC stores the name and the user's other devices show it, each in its own language
+  /// (`EnrollStrings.deviceName` knows these names).
   static String get defaultDeviceName => switch (defaultTargetPlatform) {
         TargetPlatform.android => 'Android phone',
         TargetPlatform.iOS => 'iPhone',
@@ -925,7 +928,10 @@ class _ProofFailed implements Exception {
 /// The approval key could not be made hardware-backed and bound to the biometrics.
 class _CannotProtectApprovals implements Exception {
   const _CannotProtectApprovals();
-  String get message => OnboardingTexts.en.text('msgCannotProtect');
+  String get message => OnboardingTexts.en.text(
+      defaultTargetPlatform == TargetPlatform.windows
+          ? 'msgCannotProtectComputer'
+          : 'msgCannotProtect');
 }
 
 /// The keystore holds the key somewhere other than secure hardware.

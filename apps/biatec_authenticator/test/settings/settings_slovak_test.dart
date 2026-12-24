@@ -7,6 +7,7 @@ import 'package:biatec_authenticator/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../clients/support.dart' show TrustRig;
 import 'support.dart';
 
 class _MemoryThemeStore implements ThemePreferenceStore {
@@ -52,9 +53,23 @@ void main() {
     }
     expect(find.text('Biometrické overenie'), findsOneWidget);
     expect(find.text('Limit na schvaľovanie'), findsOneWidget);
-    expect(find.text('Systém'), findsOneWidget);
+    expect(find.text('Podľa systému'), findsOneWidget);
     expect(find.text('Verzia'), findsOneWidget);
     expect(find.text('Súkromie'), findsOneWidget);
+  });
+
+  testWidgets('the threshold tile writes the amount the Slovak way, and 0 as always asking', (tester) async {
+    final rig = TrustRig();
+    rig.oidc.settings['threshold_eur'] = '12500.50';
+    await _openInSlovak(tester,
+        SettingsScreen(services: rig.services, config: AppConfig.resolve('')));
+    expect(find.textContaining('12\u00A0500,50 EUR'), findsOneWidget);
+    rig.oidc.settings['threshold_eur'] = '0.00';
+    await tester.pumpWidget(const SizedBox());
+    await _openInSlovak(tester,
+        SettingsScreen(services: rig.services, config: AppConfig.resolve('')));
+    expect(find.text('Vždy sa pýtať. Každú žiadosť schvaľujete v tomto telefóne.'), findsOneWidget);
+    expect(find.textContaining('0,00 EUR'), findsNothing);
   });
 
   testWidgets('and so is the Privacy screen', (tester) async {
@@ -62,7 +77,7 @@ void main() {
         size: const Size(360, 6000));
     expect(find.text('Súkromie'), findsOneWidget);
     expect(find.text('Uložené v tomto telefóne'), findsOneWidget);
-    expect(find.text('Odosielané do Biatec OIDC'), findsOneWidget);
+    expect(find.text('Odosiela sa do Biatec OIDC'), findsOneWidget);
     expect(find.text('Nikdy sa nezbiera'), findsOneWidget);
     expect(find.text('Stored on this phone'), findsNothing);
   });

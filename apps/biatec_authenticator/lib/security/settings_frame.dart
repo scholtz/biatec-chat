@@ -358,10 +358,3 @@ Future<bool> confirmSheet(
   );
   return yes == true;
 }
-
-/// `2026-10-20 14:30` in local time.
-String whenText(DateTime t) {
-  final l = t.toLocal();
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
-}

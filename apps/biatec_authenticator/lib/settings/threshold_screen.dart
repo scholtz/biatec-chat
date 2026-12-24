@@ -177,7 +177,7 @@ class _ThresholdFormState extends State<_ThresholdForm> {
           for (final choice in thresholdChoices)
             ChoiceChip(
               key: Key('threshold-choice-$choice'),
-              label: Text(choice == '0' ? s.t('alwaysAsk') : '$choice ${s.t('eur')}'),
+              label: Text(choice == '0' ? s.t('alwaysAsk') : thresholdText(choice)),
               selected: chosen(choice),
               onSelected: enabled
                   ? (_) => setState(() {

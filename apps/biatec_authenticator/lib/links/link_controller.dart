@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter/foundation.dart';
 
 import '../approvals/approval_client.dart';
@@ -276,8 +278,7 @@ class LinkController extends ChangeNotifier {
           _set(LinkPhase.ready,
               error: switch (attemptsRemaining) {
                 null => s.t('wrongCode'),
-                1 => s.t('wrongCodeOne'),
-                final n => s.t('wrongCodeN', {'n': '$n'}),
+                final n => s.count('wrongCode', n),
               });
         case LinkClosed():
           _attemptsRemaining = 0;
@@ -360,8 +361,8 @@ class LinkController extends ChangeNotifier {
       await history.add(HistoryEntry(
         authReqId: request.linkId,
         decision: decision.wire,
-        summary: RpStrings.of().t('linkTitle'),
-        clientLabel: clientLabel(request.client),
+        summary: RpStrings.en.t('linkSummary'),
+        clientLabel: clientLabel(request.client, const Locale('en')),
         decidedAt: now,
         receipt: {
           'version': 'link',

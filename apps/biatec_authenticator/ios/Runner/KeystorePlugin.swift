@@ -116,6 +116,10 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
         guard let data = (args["data"] as? FlutterStandardTypedData)?.data else {
             return result(FlutterError(code: "bad_args", message: "data is required", details: nil))
         }
+        // The words of the prompt come from Dart, in the app's language.
+        guard let title = (args["title"] as? String).map({ String($0.prefix(80)) }), !title.isEmpty, let cancel = args["cancel"] as? String, !cancel.isEmpty else {
+            return result(FlutterError(code: "bad_args", message: "title and cancel are required", details: nil))
+        }
         KeystorePlugin.promptLock.lock()
         if KeystorePlugin.promptActive {
             KeystorePlugin.promptLock.unlock()
@@ -130,11 +134,10 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
         }
         let context = LAContext()
         // The app's fixed title plus the subtitle that names the client and the total (parity with the Android prompt).
-        let title = (args["title"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(80)) } ?? "Approve this action"
         let subtitle = (args["subtitle"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(160)) }
         context.localizedReason = subtitle.map { "\(title)\n\($0)" } ?? title
         context.localizedFallbackTitle = ""      // no "Enter passcode" button: the passcode cannot approve
-        context.localizedCancelTitle = "Cancel"
+        context.localizedCancelTitle = cancel
         guard let key = privateKey(KeystorePlugin.approvalTag, context: context) else {
             return result(FlutterError(code: UserDefaults.standard.bool(forKey: KeystorePlugin.markerKey) ? "approval_key_invalidated" : "no_key",
                                        message: "The approval key is gone", details: nil))

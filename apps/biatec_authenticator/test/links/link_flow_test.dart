@@ -535,7 +535,7 @@ void main() {
 
     test('Slovak: the language of the phone picks the texts', () {
       expect(RpStrings.of(const Locale('sk')).t('dontLink'), 'Neprepájať');
-      expect(RpStrings.of(const Locale('sk')).t('writtenByService'), 'Napísala služba');
+      expect(RpStrings.of(const Locale('sk')).t('writtenByService'), 'Text od služby');
       expect(RpStrings.of(const Locale('de')).t('dontLink'), "Don't link");
     });
   });

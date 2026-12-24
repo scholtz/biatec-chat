@@ -398,7 +398,7 @@ class _ApprovalScreenState extends State<ApprovalScreen> {
   Widget _errorBanner(String error, ApprovalTexts t) {
     bool any(List<String> keys) =>
         keys.any((k) => ApprovalTexts.isMessage(error, k));
-    final wrong = any(const ['wrongCode', 'wrongCodeOne', 'wrongCodeN']) ||
+    final wrong = any(const ['wrongCode', 'wrongCodeOne', 'wrongCodeFew', 'wrongCodeMany']) ||
         error.startsWith(ApprovalTexts.en.text('wrongCode')) ||
         error.startsWith(ApprovalTexts.sk.text('wrongCode'));
     final changed = any(const ['requestChanged']);

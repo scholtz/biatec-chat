@@ -7,6 +7,13 @@ final class ScreenCover {
     static let shared = ScreenCover()
     /// Marks the cover views, so they are found again on the window itself (no bookkeeping that could go stale when a window goes away).
     private static let tag = 0x5C0_7E12
+    /// Why the app is blank, in the app's language: this view has no Dart side to ask. `preferredLocalizations` picks one of the languages in Info.plist
+    /// (`CFBundleLocalizations`) from the user's list, as the app itself does.
+    private static var recordedText: String {
+        Bundle.main.preferredLocalizations.first?.hasPrefix("sk") == true
+            ? "Obsah je skrytý, kým sa obrazovka nahráva alebo zrkadlí. Ak chcete pokračovať, zastavte nahrávanie."
+            : "Hidden while the screen is recorded or mirrored. Stop the recording to continue."
+    }
     private var inactive = false
     private var showing: Bool? = nil   // nil: no cover; false: plain (app inactive); true: with the "recorded or mirrored" message
     private var started = false
@@ -58,7 +65,7 @@ final class ScreenCover {
                 label.numberOfLines = 0
                 label.textAlignment = .center
                 label.textColor = .label
-                label.text = "Hidden while the screen is recorded or mirrored. Stop the recording to continue."
+                label.text = ScreenCover.recordedText
                 cover.addSubview(label)
             }
             window.addSubview(cover)

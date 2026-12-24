@@ -39,7 +39,12 @@ public class BiometricChannel: NSObject, FlutterPlugin {
         case "status":
             result(status())
         case "authenticate":
-            authenticate(reason: (call.arguments as? [String: Any])?["reason"] as? String ?? "Unlock", result: result)
+            // The words of the prompt come from Dart, in the app's language. An empty reason is refused by the system, so nothing is asked without them.
+            let args = call.arguments as? [String: Any]
+            guard let reason = args?["reason"] as? String, !reason.isEmpty, let cancel = args?["cancel"] as? String, !cancel.isEmpty else {
+                return result(FlutterError(code: "bad_args", message: "reason and cancel are required", details: nil))
+            }
+            authenticate(reason: reason, cancel: cancel, result: result)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -61,8 +66,9 @@ public class BiometricChannel: NSObject, FlutterPlugin {
         }
     }
 
-    private func authenticate(reason: String, result: @escaping FlutterResult) {
+    private func authenticate(reason: String, cancel: String, result: @escaping FlutterResult) {
         let context = newContext()
+        context.localizedCancelTitle = cancel
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
             switch (error as? LAError)?.code {

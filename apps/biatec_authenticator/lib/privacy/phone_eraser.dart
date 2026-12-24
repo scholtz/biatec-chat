@@ -33,7 +33,7 @@ class EraseResult {
 
 /// "Erase everything on this phone": after a fresh biometric, deletes the two-factor accounts and their hardware keys and the device key; only when those are gone does it wipe the secure storage and sign the device out.
 ///
-/// The order is the point. The alias of the device key lives in the storage that is wiped last, so a failure in the first steps leaves everything needed to try again, and the app stays on the Privacy screen to say what failed: it is never signed out with a key or an account still on the phone. Each step has a time limit, and a step that runs out counts as failed. This removes data on the phone only: Biatec OIDC keeps its record of the device until it is cancelled from the account.
+/// The order is the point. The alias of the device key lives in the storage that is wiped last, so a failure in the first steps leaves everything needed to try again, and the app stays on the Privacy screen to say what failed: it is never signed out with a key or an account still on the phone. Each step has a time limit, and a step that runs out counts as failed. This removes data on the phone only: Biatec OIDC keeps its record of the device, which can no longer approve because its keys are gone.
 class PhoneEraser {
   PhoneEraser({
     required this.lock,

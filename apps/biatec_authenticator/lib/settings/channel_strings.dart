@@ -67,16 +67,16 @@ class ChannelStrings {
   });
 
   static const sk = ChannelStrings._({
-    'stayTitle': 'Zostať pripojený kvôli schváleniam',
+    'stayTitle': 'Trvalé pripojenie na príjem žiadostí',
     'stayOff':
-        'Vypnuté: žiadosti uvidíte, keď aplikáciu otvoríte. Zatvorenú aplikáciu nič nedokáže zobudiť.',
+        'Vypnuté: žiadosti uvidíte, až keď aplikáciu otvoríte. Zatvorenú aplikáciu nič nedokáže zobudiť.',
     'stayOn':
-        'Zapnuté: aplikácia drží spojenie s Biatec OIDC a hneď po príchode žiadosti zobrazí upozornenie, aj keď je zatvorená.',
+        'Zapnuté: aplikácia udržiava spojenie s Biatec OIDC a hneď po príchode žiadosti zobrazí upozornenie, aj keď je zatvorená.',
     'stayBattery':
-        'Aplikácia tak beží na pozadí so stálym upozornením, čo míňa batériu.',
+        'Aplikácia vtedy beží na pozadí so stálym upozornením, čo spotrebúva batériu.',
     'batteryTitle': 'Povoliť beh na pozadí',
     'batteryBody':
-        'Aby zostala pripojená, aplikácia by mala byť vyňatá z optimalizácie batérie. Neskôr to môžete zmeniť v nastaveniach systému.',
+        'Aby aplikácia zostala pripojená, mala by byť vyňatá z optimalizácie batérie. Neskôr to môžete zmeniť v nastaveniach systému.',
     'batteryOpen': 'Otvoriť nastavenia',
     'notNow': 'Teraz nie',
     'requestTitle': 'Žiadosť o schválenie',
@@ -85,7 +85,7 @@ class ChannelStrings {
     'deviceBody': 'Otvorte Biatec Authenticator a skontrolujte ho',
     'serviceTitle': 'Biatec Authenticator',
     'serviceBody': 'Pripojené, čaká na žiadosti o schválenie',
-    'serviceChannel': 'Zostať pripojený',
+    'serviceChannel': 'Trvalé pripojenie',
     'approvalsChannel': 'Žiadosti o schválenie',
   });
 }

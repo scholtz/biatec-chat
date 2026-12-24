@@ -8,6 +8,7 @@ import '../keys/key_security_level.dart';
 import '../enrollment/enrollment_state.dart';
 import '../clients/service_identity.dart';
 import '../clients/trust_strings.dart';
+import '../l10n/formats.dart';
 import 'approval_client.dart';
 import 'approval_texts.dart';
 import 'biometric_gate.dart';
@@ -342,8 +343,7 @@ class ApprovalController extends ChangeNotifier {
           _set(ApprovalPhase.ready,
               error: switch (attemptsRemaining) {
                 null => _t('wrongCode'),
-                1 => _t('wrongCodeOne'),
-                final n => _t('wrongCodeN', {'n': n}),
+                final n => ApprovalTexts.of().count('wrongCode', n),
               });
         case CodeFailed():
           _attemptsRemaining = 0;
@@ -437,7 +437,7 @@ class ApprovalController extends ChangeNotifier {
     }
   }
 
-  /// The approval key is invalidated or gone: this device drops its keys and its enrollment, so the app leads to the enrollment screen. Biatec OIDC keeps the old device record until it is cancelled from the account (or its own rules end it).
+  /// The approval key is invalidated or gone: this device drops its keys and its enrollment, so the app leads to the enrollment screen. Biatec OIDC keeps the old device record (an active device cannot be removed from the app).
   Future<void> startReenrollment() async {
     if (_phase == ApprovalPhase.working) return;
     EnrollmentRecord? record;
@@ -471,8 +471,9 @@ class ApprovalController extends ChangeNotifier {
       await history.add(HistoryEntry(
         authReqId: request.authReqId,
         decision: decision.wire,
-        summary: summarize(request.detail),
-        clientLabel: clientLabel(request.client),
+        // Stored in English with the amounts as received; the history screen writes both in its own language (`shownSummary`).
+        summary: summarize(request.detail, const Locale('en')),
+        clientLabel: clientLabel(request.client, const Locale('en')),
         decidedAt: now,
         receipt: receipt,
       ));
@@ -492,12 +493,14 @@ String summarize(AuthorizationDetail d, [Locale? locale]) {
         'network': d.network,
       }),
     LimitsChangeDetail() => t.text('summaryLimits', {
-        'perTransaction': d.requested.perTransactionEur,
-        'perDay': d.requested.perDayEur,
+        'perTransaction':
+            amountWithUnit(d.requested.perTransactionEur, 'EUR', locale),
+        'perDay': amountWithUnit(d.requested.perDayEur, 'EUR', locale),
       }),
     // Never free text a service wrote: that is drawn only in the area that says who wrote it. The amount and the currency passed the schema.
     PaymentDetail() =>
-      t.text('summaryPayment', {'amount': d.amount, 'currency': d.currency}),
+      t.text('summaryPayment',
+          {'amount': amountWithUnit(d.amount, d.currency, locale)}),
     LoginDetail() => t.text('signIn'),
     ActionDetail() => t.text('actionRequested'),
     UnsupportedDetail() => t.text('summaryCannotShow'),
@@ -507,7 +510,7 @@ String summarize(AuthorizationDetail d, [Locale? locale]) {
 /// The line under the title of the biometric prompt of the operating system: the app's own words, and for a payment the amount and the currency. Never text a service wrote.
 String promptSummary(AuthorizationDetail d) => switch (d) {
       PaymentDetail() =>
-        _t('promptPayment', {'amount': d.amount, 'currency': d.currency}),
+        _t('promptPayment', {'amount': amountWithUnit(d.amount, d.currency)}),
       LoginDetail() => _t('signIn'),
       ActionDetail() => _t('promptAction'),
       _ => summarize(d),

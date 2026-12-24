@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../security/settings_client.dart';
 import '../security/settings_controller.dart';
+import '../l10n/formats.dart';
 import '../security/settings_frame.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
@@ -107,7 +108,7 @@ class _ClientCard extends StatelessWidget {
               key: Key('paused-$id'),
               severity: StatusSeverity.warning,
               icon: Icons.pause_circle_outline,
-              title: t.t('legacyPausedUntil', {'when': whenText(until)}),
+              title: t.t('legacyPausedUntil', {'when': whenText(until, locale)}),
               message: t.t('legacyPausedBody'),
             ),
             const SizedBox(height: AppSpacing.s),
@@ -157,8 +158,8 @@ class _ClientCard extends StatelessWidget {
               Text(
                   own == null
                       ? t.t('legacyUsesAccount',
-                          {'amount': account.thresholdEur})
-                      : t.t('legacyOwn', {'amount': own}),
+                          {'amount': amountWithUnit(account.thresholdEur, 'EUR', locale)})
+                      : t.t('legacyOwn', {'amount': amountWithUnit(own, 'EUR', locale)}),
                   style: theme.textTheme.bodyMedium),
             ]),
           ),
@@ -186,7 +187,7 @@ class _ClientCard extends StatelessWidget {
                   ? () => _apply(context, one('per_client_threshold_eur', null),
                       title: t.t('legacyResetTitle', {'name': name}),
                       message: t.t('legacyResetBody',
-                          {'amount': account.thresholdEur}),
+                          {'amount': amountWithUnit(account.thresholdEur, 'EUR', locale)}),
                       confirmLabel: t.t('legacyUseAccount'))
                   : null,
               child: Text(t.t('legacyUseAccount')),

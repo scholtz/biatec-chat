@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/formats.dart';
 import '../../text/rp_strings.dart';
 import '../../theme.dart';
 import '../consent_request.dart';
@@ -16,8 +17,9 @@ class PaymentCardBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final s = RpStrings.of(Localizations.maybeLocaleOf(context));
-    final amount = '${detail.amount} ${detail.currency}';
+    final locale = Localizations.maybeLocaleOf(context);
+    final s = RpStrings.of(locale);
+    final shown = amountWithUnit(detail.amount, detail.currency, locale);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(s.t('paymentHeading'),
           style: theme.textTheme.labelLarge
@@ -25,9 +27,9 @@ class PaymentCardBody extends StatelessWidget {
       const SizedBox(height: AppSpacing.xs),
       Semantics(
         container: true,
-        label: '${s.t('paymentHeading')}: $amount',
+        label: '${s.t('paymentHeading')}: $shown',
         child: ExcludeSemantics(
-          child: Text(amount,
+          child: Text(shown,
               key: const Key('payment-amount'),
               style: theme.textTheme.displaySmall
                   ?.copyWith(fontWeight: FontWeight.w800)),
@@ -52,7 +54,7 @@ class PaymentCardBody extends StatelessWidget {
       ]),
       if (detail.executionDate != null) ...[
         const SizedBox(height: AppSpacing.s),
-        Fact(s.t('executionDate'), detail.executionDate!,
+        Fact(s.t('executionDate'), isoDateText(detail.executionDate!, locale),
             key: const Key('payment-execution-date')),
       ],
     ]);

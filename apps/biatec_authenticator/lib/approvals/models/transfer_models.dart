@@ -3,15 +3,22 @@
 /// the card could not show faithfully throws [FormatException].
 library;
 
-/// An amount in a currency, as the decimal string received.
+import 'dart:ui' show Locale;
+
+import '../../l10n/formats.dart';
+
+/// An amount in a currency, as the decimal string received. [textIn] is what a screen shows.
 class FiatValue {
   const FiatValue({required this.amount, required this.currency});
 
   final String amount;
   final String currency;
 
+  /// The amount as a screen shows it, in the language of [locale] (the device's when null).
+  String textIn(Locale? locale) => amountWithUnit(amount, currency, locale);
+
   @override
-  String toString() => '$amount $currency';
+  String toString() => '$amount $currency'; // l10n-ignore: for logs and tests, not a screen
 
   static FiatValue fromJson(Object? json, String where) {
     if (json is! Map) throw FormatException('detail: $where');
@@ -48,7 +55,7 @@ class TransferEntry {
   final String receiver;
   final AssetRef asset;
 
-  /// Decimal string, shown verbatim.
+  /// Decimal string. A screen shows every digit of it (`amountText`).
   final String amount;
 
   /// Absent when the transfer could not be priced.

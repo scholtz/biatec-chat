@@ -8,6 +8,7 @@ import '../keys/device_key_store.dart';
 import '../keys/prompt_free_key.dart';
 import '../security/settings_client.dart';
 import '../security/settings_controller.dart';
+import '../l10n/formats.dart';
 import '../security/settings_frame.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
@@ -101,7 +102,7 @@ class _DeviceCard extends StatelessWidget {
       title: strings.activateConfirmTitle,
       message: strings.activateConfirmMessage,
       confirmLabel: strings.activateConfirm,
-      cancelLabel: strings.keep,
+      cancelLabel: strings.activateBack,
       confirmKey: const Key('confirm-activate'),
       cancelKey: const Key('keep-activate'),
       icon: Icons.phonelink_lock,
@@ -121,7 +122,7 @@ class _DeviceCard extends StatelessWidget {
     final code = d.pending && !d.current && services.twoKeys && services.activationByDevice
         ? SettingsController.pairingCodeOf(d)
         : null;
-    final name = d.name ?? strings.newDeviceName;
+    final name = strings.deviceName(d.name);
     return Card(
       key: Key('device-${d.kid}'),
       child: Padding(
@@ -153,7 +154,7 @@ class _DeviceCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Text(
-                  t.text('pendingUntil', {'when': whenText(d.activeAt)}),
+                  t.text('pendingUntil', {'when': whenText(d.activeAt, locale)}),
                   key: Key('pending-${d.kid}'),
                   style: theme.textTheme.bodyMedium),
             ),

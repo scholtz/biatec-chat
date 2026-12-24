@@ -77,13 +77,13 @@ class TotpTexts extends Texts {
   });
 
   static const sk = TotpTexts._({
-    'tooLong':
-        'Tento odkaz je príliš dlhý na to, aby bol odkazom na nastavenie.',
+    'tooLong': 'Tento odkaz je príliš dlhý na odkaz na nastavenie.',
     'notOtpAuth': 'Toto nie je odkaz na nastavenie kódu.',
     'unsupportedType': 'Podporované sú len časové kódy a kódy podľa počítadla.',
-    'invalidEncoding': 'Tento odkaz má nastavenie, ktoré sa nedá prečítať.',
+    'invalidEncoding':
+        'Tento odkaz obsahuje nastavenie, ktoré sa nedá prečítať.',
     'duplicateParameter': 'Tento odkaz nastavuje tú istú hodnotu dvakrát.',
-    'missingSecret': 'Tento odkaz nemá tajný kľúč.',
+    'missingSecret': 'V tomto odkaze chýba tajný kľúč.',
     'invalidAlgorithm':
         'Tento odkaz používa nepodporovanú hašovaciu funkciu (podporované sú SHA1, SHA256 a SHA512).',
     'missingCounter':
@@ -117,7 +117,7 @@ class TotpTexts extends Texts {
         'Overenie odtlačkom prsta alebo tvárou neprešlo. Záloha sa nevytvorila.',
     'nothingToBackUp': 'Zatiaľ nemáte žiadne účty na zálohovanie.',
     'shareClosed':
-        'Ponuka zdieľania sa zavrela skôr, ako sa súbor uložil. Záloha sa nevytvorila.',
+        'Ponuka zdieľania sa zavrela skôr, než sa súbor uložil. Záloha sa nevytvorila.',
     'readAuthFailed':
         'Overenie odtlačkom prsta alebo tvárou neprešlo. Nič sa neprečítalo.',
     'nothingToRestore': 'Táto záloha neobsahuje žiadne účty na obnovenie.',
@@ -125,7 +125,7 @@ class TotpTexts extends Texts {
     'passTooShort':
         'Použite najmenej {min} znakov. Fráza z niekoľkých slov sa ľahko pamätá a ťažko uhádne.',
     'passTooEasy':
-        'Táto fráza sa dá príliš ľahko uhádnuť: opakuje sa, ide po sebe alebo je zložená z bežného slova. Skúste niekoľko nesúvisiacich slov alebo dlhšiu frázu.',
+        'Táto fráza sa dá príliš ľahko uhádnuť: opakuje sa, tvorí postupnosť alebo vychádza z bežného slova. Skúste niekoľko nesúvisiacich slov alebo dlhšiu frázu.',
     'passMismatch': 'Zadané frázy sa nezhodujú.',
   });
 }

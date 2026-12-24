@@ -93,12 +93,13 @@ class PinStrings {
   static const sk = PinStrings._({
     'createTitle': 'Zvoľte si PIN pre túto aplikáciu',
     'createText':
-        'Windows Hello sa na tomto počítači nedá použiť, preto si táto aplikácia pri otvorení a pri každom schválení pýta vlastný PIN. Po priveľa nesprávnych pokusoch sa PIN na čas prestane prijímať.',
-    'createWarning': 'PIN sa nedá obnoviť. Ak ho zabudnete, tento počítač treba zaregistrovať znova.',
+        'Windows Hello sa na tomto počítači nedá použiť, preto si táto aplikácia pri otvorení a pri každom schválení vypýta vlastný PIN. Po priveľkom počte nesprávnych pokusov sa PIN na istý čas prestane prijímať.',
+    'createWarning':
+        'PIN sa nedá obnoviť. Ak ho zabudnete, tento počítač bude treba zaregistrovať znova.',
     'enterTitle': 'Zadajte PIN tejto aplikácie',
     'pin': 'PIN',
     'newPin': 'Nový PIN (najmenej 6 znakov)',
-    'repeat': 'Ten istý PIN ešte raz',
+    'repeat': 'Zopakujte nový PIN',
     'tooShort': 'PIN musí mať najmenej 6 znakov.',
     'different': 'Zadané PIN kódy sa nezhodujú.',
     'show': 'Zobraziť PIN',

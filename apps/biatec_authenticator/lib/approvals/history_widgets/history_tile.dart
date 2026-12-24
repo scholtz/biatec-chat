@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 import '../history_store.dart';
 import 'day_groups.dart';
+import 'history_shown.dart';
 import 'history_status.dart';
 import 'history_texts.dart';
 
@@ -26,14 +27,16 @@ class HistoryTile extends StatelessWidget {
     final format = DayFormat.of(context);
     final texts = HistoryTexts.of(format.locale);
     final time = clockText(entry.decidedAt);
+    final summary = shownSummary(entry, format.locale);
+    final who = shownClient(entry, format.locale);
     // The day is spoken too: a screen reader moving by item does not read the day heading with it.
     // Without a stop of its own: it sits mid-sentence, before the date.
     final client =
-        entry.clientLabel.trim().replaceFirst(RegExp(r'[.!?]+$'), '');
+        who.trim().replaceFirst(RegExp(r'[.!?]+$'), '');
     final when = dayAndClock(entry.decidedAt, format);
     final spoken = [
       sentence(statusLabel(entry.decision, format.locale)),
-      sentence(entry.summary),
+      sentence(summary),
       // The date first: the client is a name from outside and is never read as a place to fill.
       sentence(client.isEmpty
           ? texts.text('spokenAt', {'when': when})
@@ -60,11 +63,11 @@ class HistoryTile extends StatelessWidget {
                     children: [
                       StatusChip(decision: entry.decision),
                       const SizedBox(height: AppSpacing.s),
-                      Text(entry.summary,
+                      Text(summary,
                           style: theme.textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w600)),
                       const SizedBox(height: AppSpacing.xs),
-                      Text('${entry.clientLabel} · $time',
+                      Text('$who · $time',
                           style: theme.textTheme.bodyMedium?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant)),
                     ]),

@@ -66,7 +66,13 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "status" -> result.success(status())
-            "authenticate" -> authenticate(call.argument<String>("reason") ?: "Unlock", result)
+            // The words of the prompt come from Dart, in the app's language. The system refuses an empty title or button, so without them nothing is asked.
+            "authenticate" -> {
+                val reason = call.argument<String>("reason")
+                val cancel = call.argument<String>("cancel")
+                if (reason.isNullOrBlank() || cancel.isNullOrBlank()) return result.error("bad_args", "reason and cancel are required", null)
+                authenticate(reason, cancel, result)
+            }
             else -> result.notImplemented()
         }
     }
@@ -78,7 +84,7 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
         else -> "unavailable"
     }
 
-    private fun authenticate(reason: String, result: MethodChannel.Result) {
+    private fun authenticate(reason: String, cancel: String, result: MethodChannel.Result) {
         val host = activity ?: return result.success("unavailable")
         when (status()) {
             "none_enrolled" -> return result.success("none_enrolled")
@@ -90,7 +96,7 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
         fun answer(value: String) { if (done.compareAndSet(false, true)) { prompting.set(false); result.success(value) } }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(reason)
-            .setNegativeButtonText("Cancel")
+            .setNegativeButtonText(cancel)
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
             .setConfirmationRequired(false)
             .build()

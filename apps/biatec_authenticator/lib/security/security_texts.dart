@@ -78,7 +78,7 @@ class SecurityTexts extends Texts {
   static const sk = SecurityTexts._({
     'notAvailableYet': 'Zatiaľ nedostupné',
     'notAvailableYetBody':
-        'Tento Biatec OIDC zatiaľ neponúka správu zariadení a nastavení; zatiaľ to funguje iba s testovacím serverom (mock).',
+        'Tento Biatec OIDC zatiaľ neponúka správu zariadení a nastavení. Zatiaľ funguje iba s testovacím serverom (mock).',
     'notAvailable': 'Nedostupné',
     'notAvailableBody': 'Nedostupné.',
     'tryAgain': 'Skúsiť znova',
@@ -90,23 +90,23 @@ class SecurityTexts extends Texts {
     'eur': 'EUR',
     'save': 'Uložiť',
     'cancel': 'Zrušiť',
-    'amountProblem': 'Zadajte sumu ako 250 alebo 250.50.',
+    'amountProblem': 'Zadajte sumu ako 250 alebo 250.50, s desatinnou bodkou.',
     'raises':
-        'Týmto sa zvyšuje: telefón si najprv vypýta odtlačok prsta alebo tvár.',
-    'lowers': 'Týmto sa znižuje: prejaví sa hneď.',
-    'same': 'Túto sumu už má.',
+        'Týmto sa limit zvýši. Zmenu najprv potvrdíte odtlačkom prsta alebo tvárou.',
+    'lowers': 'Týmto sa limit zníži. Prejaví sa to hneď.',
+    'same': 'Limit je už teraz nastavený na túto sumu.',
     'lowerRaiseHint':
         'Zníženie platí hneď. Zvýšenie treba schváliť v tomto zariadení.',
     'readFirst': 'Najprv si prečítajte',
-    'phoneAsks': 'Telefón vás overí',
+    'phoneAsks': 'Telefón si overí, že ste to vy',
     'phoneAsksBody':
-        'Po potvrdení si pred uplatnením vypýta odtlačok prsta alebo tvár.',
+        'Zmena sa uplatní až potom, čo ju potvrdíte odtlačkom prsta alebo tvárou.',
     'notEnrolled': 'Toto zariadenie nie je zaregistrované.',
     'cancelledHere':
         'Táto registrácia bola zrušená. Ak chcete toto zariadenie používať, zaregistrujte ho znova.',
     'enrollmentCancelled': 'Registrácia bola zrušená.',
-    'cannotProtect': 'Toto zariadenie nedokáže chrániť schválenia.',
-    'activationCancelled': 'Zrušené. Nič sa neaktivovalo.',
+    'cannotProtect': 'Toto zariadenie nedokáže ochrániť schválenia.',
+    'activationCancelled': 'Aktivácia bola zrušená. Nič sa neaktivovalo.',
     'couldNotApprove': 'Nepodarilo sa schváliť: {reason}',
     'approveChange': 'Schváliť túto zmenu nastavení',
     'approveChangeSubtitle': 'Znižuje ochranu vášho účtu Biatec',
@@ -127,9 +127,9 @@ class SecurityTexts extends Texts {
     'onlyPending': 'Zrušiť sa dá iba registrácia, ktorá ešte čaká.',
     'cancelFailed': 'Nepodarilo sa zrušiť ({status}): {detail}',
     'alreadyActive':
-        'Toto zariadenie je už aktívne alebo ho iné zariadenie nemôže schváliť.',
-    'noLongerWaiting': 'Toto zariadenie už nečaká na aktiváciu.',
-    'activateFailed': 'Nepodarilo sa ho aktivovať ({status}): {detail}',
+        'Dané zariadenie je už aktívne alebo ho nemôže schváliť iné zariadenie.',
+    'noLongerWaiting': 'Dané zariadenie už nečaká na aktiváciu.',
+    'activateFailed': 'Zariadenie sa nepodarilo aktivovať ({status}): {detail}',
     'loadSettingsFailed': 'Nastavenia sa nepodarilo načítať ({status}): {detail}',
     'malformedSettings': 'Nastavenia majú chybný formát.',
     'refused': 'Zmena bola odmietnutá ({status}): {detail}',

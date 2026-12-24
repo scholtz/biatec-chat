@@ -43,4 +43,15 @@ abstract class Texts {
     args.forEach((name, arg) => value = value!.replaceAll('{$name}', '$arg'));
     return value!;
   }
+
+  /// A text that counts [n] things: the text of [key] with `One` (1), `Few` (2 to 4) or `Many` after it, which is what Slovak needs (`1 pokus`, `2 pokusy`,
+  /// `5 pokusov`); English has the same text under the last two. `{n}` is filled in.
+  String count(String key, int n, [Map<String, Object?> args = const {}]) {
+    final form = n == 1
+        ? 'One'
+        : n >= 2 && n <= 4
+            ? 'Few'
+            : 'Many';
+    return text('$key$form', {...args, 'n': n});
+  }
 }

@@ -141,7 +141,7 @@ class Rig {
 Future<void> pumpScreen(WidgetTester tester, Widget screen,
     {bool dark = false,
     double text = 1,
-    Size size = const Size(360, 3000)}) async {
+    Size size = const Size(360, 3600)}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   tester.platformDispatcher.textScaleFactorTestValue = text;

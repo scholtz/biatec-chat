@@ -39,15 +39,15 @@ class DevicesTexts extends Texts {
   static const sk = DevicesTexts._({
     'title': 'Správa zariadení',
     'noDevices': 'Nie je zaregistrované žiadne zariadenie.',
-    'inUseTitle': 'Používané zariadenia zostávajú',
+    'inUseTitle': 'Aktívne zariadenia sa odstrániť nedajú',
     'inUseBody':
-        'Zrušiť sa tu dá iba registrácia, ktorá ešte čaká. Zariadenie, ktoré sa používa, sa z tejto aplikácie odstrániť nedá.',
+        'Zrušiť sa tu dá iba registrácia, ktorá ešte čaká. Zariadenie, ktoré sa už používa, sa z tejto aplikácie odstrániť nedá.',
     'cancelHereTitle': 'Zrušiť registráciu tohto zariadenia?',
     'cancelOtherTitle': 'Zrušiť túto registráciu?',
     'cancelHereBody':
-        'Toto je zariadenie, ktoré práve používate. Zrušením jeho čakajúcej registrácie sa odhlási z tohto účtu: už nebude môcť nič schvaľovať a budete ho musieť zaregistrovať odznova.',
+        'Toto je zariadenie, ktoré práve používate. Zrušením čakajúcej registrácie ho odhlásite z tohto účtu: nebude môcť nič schvaľovať a budete ho musieť zaregistrovať odznova.',
     'cancelOtherBody':
-        'Zariadenie sa odstráni a už nebude môcť nič schvaľovať. Neskôr ho môžete zaregistrovať znova.',
+        'Zariadenie sa odstráni a nebude môcť nič schvaľovať. Neskôr ho môžete zaregistrovať znova.',
     'cancelHereWarning': 'Rušíte zariadenie, ktoré držíte v ruke.',
     'cancelEnrollment': 'Zrušiť registráciu',
     'keep': 'Ponechať',
@@ -57,8 +57,8 @@ class DevicesTexts extends Texts {
     'kid': 'ID kľúča zariadenia',
     'pendingUntil':
         'Čaká. Aktívne bude {when}. Dovtedy nič neschvaľuje.',
-    'keyElsewhere': 'Kde je uložený jeho kľúč, vie iba samotné zariadenie.',
-    'levelUnknownTitle': 'Ochrana kľúča neznáma',
+    'keyElsewhere': 'Kde je uložený jeho kľúč, vie iba samo zariadenie.',
+    'levelUnknownTitle': 'Ochrana kľúča je neznáma',
     'levelUnknownBody':
         'Úložisko kľúčov tohto zariadenia neuviedlo, kde je jeho kľúč uložený.',
   });

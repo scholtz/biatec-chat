@@ -14,6 +14,12 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<!-- The languages of the app (lib/l10n/texts.dart), so the parts of the screens that iOS draws itself follow them too. -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>sk</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>biatec_authenticator</string>
 	<key>CFBundlePackageType</key>

@@ -55,6 +55,18 @@ class EnrollStrings {
   String get waitingText => _get('waitingText');
   String get cancelThisDevice => _get('cancelThisDevice');
   String get cancelThisTitle => _get('cancelThisTitle');
+  String get loginCancelledTitle => _get('loginCancelledTitle');
+  String get loginFailedTitle => _get('loginFailedTitle');
+  String get activateBack => _get('activateBack');
+
+  /// How a device is called in a sentence of this app: its own name, or "a new device" without one. The names this app gives by itself
+  /// (`EnrollmentController.defaultDeviceName`, always English on the wire) are shown in the language of this device.
+  String deviceName(String? name) => switch (name) {
+        null => newDeviceName,
+        'Android phone' => _get('device_android'),
+        'Windows computer' => _get('device_windows'),
+        _ => name,
+      };
   String get cancelThisMessage => _get('cancelThisMessage');
   String get cancelThisConfirm => _get('cancelThisConfirm');
   String get keep => _get('keep');
@@ -91,13 +103,8 @@ class EnrollStrings {
     'softwareKeyTitle': 'This computer is not the safest place for approvals',
     'softwareKey':
         'This computer has no security chip (TPM) that this app can use, so the keys of this device are kept by your Windows account. They cannot be exported, but a program that runs in your account, or anyone who can sign in to it, could use them. A phone, or a computer with a TPM, protects them better.',
-    'softwareKeyTips': 'What makes this computer safer:\n'
-        '• Turn on the TPM in the firmware settings of the computer (often called Intel PTT or AMD fTPM). Then remove this device from your account and enroll it again.\n'
-        '• Set up Windows Hello (Settings › Accounts › Sign-in options).\n'
-        '• Turn on device encryption (BitLocker), so the keys cannot be read from a stolen disk.\n'
-        '• Use a strong Windows password, lock the screen when you leave, and share this Windows account with nobody.\n'
-        '• Keep Windows and its virus protection up to date.\n'
-        '• Approve larger payments on a phone with Biatec Authenticator.',
+    'softwareKeyTips':
+        'What makes this computer safer:\n• Turn on the TPM in the firmware settings of the computer (often called Intel PTT or AMD fTPM). Then enroll this device again: back up your codes, erase everything in Settings › Privacy and start over.\n• Set up Windows Hello (Settings › Accounts › Sign-in options).\n• Turn on device encryption (BitLocker), so the keys cannot be read from a stolen disk.\n• Use a strong Windows password, lock the screen when you leave, and share this Windows account with nobody.\n• Keep Windows and its virus protection up to date.\n• Approve larger payments on a phone with Biatec Authenticator.',
     'softwareKeyShort': 'Kept by your Windows account (software), not by a security chip. It cannot be exported.',
     'noTpm':
         'This computer has no TPM security chip that can hold the keys of this device, or it is turned off in the firmware. Turn it on, or use another computer. Nothing was enrolled.',
@@ -112,7 +119,9 @@ class EnrollStrings {
     'staleLoginAgain':
         'Biatec OIDC still says the sign-in is too old. Check the clock of this phone and sign in again.',
     'loginCancelled': 'Sign-in was cancelled. Nothing was enrolled.',
+    'loginCancelledTitle': 'Sign-in cancelled',
     'loginFailed': 'Sign-in failed: {why}',
+    'loginFailedTitle': 'Could not sign in',
     'signInUnavailable':
         'This Biatec OIDC does not support signing in from the app yet, so this device cannot be enrolled here.',
     'recoveryFieldLabel': 'Recovery code (optional)',
@@ -141,14 +150,17 @@ class EnrollStrings {
     'keep': 'Keep',
     'activateTitle': 'Activate {name}?',
     'newDeviceName': 'a new device',
+    'device_android': 'Android phone',
+    'device_windows': 'Windows computer',
     'activateCodeLabel': 'Pairing code',
     'activateCompare':
-        'Compare it with the code on the new device. Activate only if both phones show the same code. If they differ, or you did not start this, cancel the device.',
+        'Compare it with the code on the new device. Activate only if both devices show the same code. If they differ, or you did not start this, cancel the device.',
     'activateButton': 'Activate',
     'activateConfirmTitle': 'Do the codes match?',
     'activateConfirmMessage':
-        'Both phones must show the same code. Your fingerprint or face is asked next.',
+        'Both devices must show the same code. Your fingerprint or face is asked next.',
     'activateConfirm': 'The codes match',
+    'activateBack': 'Back',
     'activatePrompt': 'Activate a new device',
     'activatePromptSubtitle': 'It will be able to approve for your account',
     'activated': '{name} is active.',
@@ -160,55 +172,53 @@ class EnrollStrings {
 
   static const sk = EnrollStrings._({
     'signInIntro':
-        'Prihláste sa do svojho účtu Biatec v prehliadači. Prihlásite sa vždy znova, aj keď ste už boli prihlásený. Z prihlásenia sa v tomto zariadení nič neukladá.',
+        'Prihláste sa do svojho účtu Biatec v prehliadači. Prihlásiť sa treba vždy znova, aj keď ste sa už prihlásili predtým. Z prihlásenia sa v tomto zariadení nič neukladá.',
     'signInIntroPlain':
         'Prihláste sa do svojho účtu v prehliadači. Z prihlásenia sa v tomto zariadení nič neukladá.',
     'noTpmTitle': 'Bezpečnostný čip sa nenašiel',
     'softwareKeyTitle': 'Tento počítač nie je najbezpečnejšie miesto na schvaľovanie',
     'softwareKey':
-        'Tento počítač nemá bezpečnostný čip (TPM), ktorý by táto aplikácia mohla použiť, preto kľúče tohto zariadenia uchováva váš účet vo Windows. Nedajú sa exportovať, ale mohol by ich použiť program spustený vo vašom účte alebo ktokoľvek, kto sa doň dokáže prihlásiť. Telefón alebo počítač s TPM ich chráni lepšie.',
-    'softwareKeyTips': 'Čo urobí tento počítač bezpečnejším:\n'
-        '• Zapnite TPM v nastaveniach firmvéru počítača (často sa volá Intel PTT alebo AMD fTPM). Potom toto zariadenie odstráňte zo svojho účtu a zaregistrujte ho znova.\n'
-        '• Nastavte si Windows Hello (Nastavenia › Kontá › Možnosti prihlásenia).\n'
-        '• Zapnite šifrovanie zariadenia (BitLocker), aby sa kľúče nedali prečítať z ukradnutého disku.\n'
-        '• Používajte silné heslo do Windows, pri odchode zamknite obrazovku a tento účet vo Windows s nikým nezdieľajte.\n'
-        '• Udržiavajte Windows a antivírusovú ochranu aktuálne.\n'
-        '• Väčšie platby schvaľujte na telefóne s aplikáciou Biatec Authenticator.',
+        'Tento počítač nemá bezpečnostný čip (TPM), ktorý by táto aplikácia mohla použiť, preto kľúče tohto zariadenia uchováva váš účet vo Windows. Nedajú sa exportovať, ale mohol by ich použiť program spustený vo vašom účte alebo ktokoľvek, kto sa doň dokáže prihlásiť. Telefón alebo počítač s čipom TPM ich chráni lepšie.',
+    'softwareKeyTips':
+        'Čo zvýši bezpečnosť tohto počítača:\n• Zapnite TPM v nastaveniach firmvéru počítača (často sa volá Intel PTT alebo AMD fTPM). Potom toto zariadenie zaregistrujte znova: zálohujte si kódy, v časti Nastavenia › Súkromie všetko vymažte a začnite odznova.\n• Nastavte si Windows Hello (Nastavenia › Kontá › Možnosti prihlásenia).\n• Zapnite šifrovanie zariadenia (BitLocker), aby sa kľúče nedali prečítať z ukradnutého disku.\n• Používajte silné heslo do Windows, pri odchode zamknite obrazovku a tento účet vo Windows s nikým nezdieľajte.\n• Udržiavajte Windows aj antivírusovú ochranu aktuálne.\n• Väčšie platby schvaľujte v telefóne s aplikáciou Biatec Authenticator.',
     'softwareKeyShort': 'Uchováva ho váš účet vo Windows (softvér), nie bezpečnostný čip. Nedá sa exportovať.',
     'noTpm':
         'Tento počítač nemá bezpečnostný čip TPM, ktorý by mohol uchovať kľúče tohto zariadenia, alebo je vo firmvéri vypnutý. Zapnite ho alebo použite iný počítač. Nič sa nezaregistrovalo.',
     'noKeyStoreTitle': 'Toto zariadenie sa nedá zaregistrovať',
     'noKeyStore':
-        'Táto zostava aplikácie nemá na tomto type zariadenia chránené úložisko kľúčov, preto sa tu zariadenie nedá zaregistrovať. Nič sa nezaregistrovalo.',
+        'Táto verzia aplikácie nemá na tomto type zariadenia chránené úložisko kľúčov, preto sa tu zariadenie nedá zaregistrovať. Nič sa nezaregistrovalo.',
     'signInButton': 'Prihlásiť sa cez Biatec',
     'signInAgainButton': 'Prihlásiť sa znova',
     'signInCancel': 'Prestať čakať',
-    'signingIn': 'Čakám na prehliadač...',
-    'staleLoginNotice': 'Prihlásenie bolo príliš staré. Prihláste sa znova.',
+    'signingIn': 'Čaká sa na prehliadač…',
+    'staleLoginNotice':
+        'Od prihlásenia uplynulo priveľa času. Prihláste sa znova.',
     'staleLoginAgain':
-        'Biatec OIDC stále hlási, že prihlásenie je príliš staré. Skontrolujte hodiny telefónu a prihláste sa znova.',
+        'Biatec OIDC stále hlási, že od prihlásenia uplynulo priveľa času. Skontrolujte hodiny telefónu a prihláste sa znova.',
     'loginCancelled': 'Prihlásenie bolo zrušené. Nič sa nezaregistrovalo.',
+    'loginCancelledTitle': 'Prihlásenie zrušené',
     'loginFailed': 'Prihlásenie zlyhalo: {why}',
+    'loginFailedTitle': 'Nepodarilo sa prihlásiť',
     'signInUnavailable':
-        'Tento Biatec OIDC zatiaľ nepodporuje prihlásenie z aplikácie, preto sa toto zariadenie tu nemôže zaregistrovať.',
+        'Tento Biatec OIDC zatiaľ nepodporuje prihlásenie z aplikácie, preto sa tu toto zariadenie nedá zaregistrovať.',
     'recoveryFieldLabel': 'Obnovovací kód (voliteľné)',
     'recoveryFieldHelp':
         'Nahrádzate stratený telefón? Zadajte obnovovací kód a toto zariadenie sa aktivuje hneď.',
     'recoveryWrongTitle': 'Obnovovací kód nebol prijatý',
     'recoveryWrong':
-        'Obnovovací kód nie je správny. Skontrolujte ho a skúste znova. Nič sa nezaregistrovalo.',
+        'Obnovovací kód nie je správny. Skontrolujte ho a skúste to znova. Nič sa nezaregistrovalo.',
     'recoveryFormat':
-        'Obnovovací kód má tri skupiny po štyri znaky, napríklad 1A2B-3C4D-5E6F. Skontrolujte ho: nič sa neodoslalo.',
+        'Obnovovací kód tvoria tri skupiny po štyroch písmenách alebo čísliciach, napríklad 1A2B-3C4D-5E6F. Skontrolujte ho: nič sa neodoslalo.',
     'deviceCancelled':
-        'Toto zariadenie bolo zrušené, cez odkaz v e-maile alebo z iného telefónu. Z tohto telefónu bolo odstránené; ak ho chcete používať, zaregistrujte ho znova.',
-    'recoveryLockedTitle': 'Príliš veľa pokusov',
+        'Registrácia tohto zariadenia bola zrušená cez odkaz v e-maile alebo z iného telefónu a z tohto telefónu sa odstránila. Ak ho chcete používať, zaregistrujte ho znova.',
+    'recoveryLockedTitle': 'Priveľa pokusov',
     'recoveryLocked':
-        'Príliš veľa nesprávnych obnovovacích kódov. Chvíľu počkajte, alebo pole nechajte prázdne a aktivujte toto zariadenie z iného telefónu.',
+        'Priveľa nesprávnych obnovovacích kódov. Chvíľu počkajte, kým to skúsite znova, alebo nechajte pole prázdne a aktivujte toto zariadenie z iného telefónu.',
     'pairingTitle': 'Párovací kód',
     'pairingHelp':
-        'Na telefóne, ktorý je už nastavený, otvorte Zariadenia a aktivujte toto zariadenie. Aktivujte ho, len ak ten telefón ukazuje rovnaký kód.',
+        'V telefóne, ktorý už máte nastavený, otvorte Zariadenia a aktivujte toto zariadenie. Aktivujte ho iba vtedy, ak ten telefón ukazuje rovnaký kód.',
     'waitingText':
-        'Ak toto zariadenie nikto neaktivuje, aktivuje sa po 24 hodinách. Na adresu vášho účtu sme poslali e-mail s odkazom na jeho zrušenie.',
+        'Ak toto zariadenie nikto neaktivuje, aktivuje sa samo po 24 hodinách. Na e-mailovú adresu vášho účtu sme poslali správu s odkazom, ktorým ho môžete zrušiť.',
     'cancelThisDevice': 'Zrušiť toto zariadenie',
     'cancelThisTitle': 'Zrušiť toto zariadenie?',
     'cancelThisMessage':
@@ -217,20 +227,23 @@ class EnrollStrings {
     'keep': 'Ponechať',
     'activateTitle': 'Aktivovať {name}?',
     'newDeviceName': 'nové zariadenie',
+    'device_android': 'telefón s Androidom',
+    'device_windows': 'počítač s Windows',
     'activateCodeLabel': 'Párovací kód',
     'activateCompare':
-        'Porovnajte ho s kódom na novom zariadení. Aktivujte, len ak oba telefóny ukazujú rovnaký kód. Ak sa líšia, alebo ste to nezahájili vy, zariadenie zrušte.',
+        'Porovnajte ho s kódom v novom zariadení. Aktivujte ho iba vtedy, ak obe zariadenia ukazujú rovnaký kód. Ak sa kódy líšia alebo ste registráciu nezačali vy, zariadenie zrušte.',
     'activateButton': 'Aktivovať',
     'activateConfirmTitle': 'Zhodujú sa kódy?',
     'activateConfirmMessage':
-        'Oba telefóny musia ukazovať rovnaký kód. Potom sa vypýta odtlačok prsta alebo tvár.',
+        'Obe zariadenia musia ukazovať rovnaký kód. Potom aktiváciu potvrdíte odtlačkom prsta alebo tvárou.',
     'activateConfirm': 'Kódy sa zhodujú',
+    'activateBack': 'Späť',
     'activatePrompt': 'Aktivovať nové zariadenie',
     'activatePromptSubtitle': 'Bude môcť schvaľovať za váš účet',
-    'activated': '{name} je aktívne.',
+    'activated': 'Aktivované: {name}.',
     'activateMismatch':
-        'Párovací kód z Biatec OIDC nesedí s kľúčmi toho zariadenia. Nebolo aktivované: zrušte ho.',
+        'Párovací kód z Biatec OIDC sa nezhoduje s kľúčmi daného zariadenia. Zariadenie sa neaktivovalo: zrušte ho.',
     'activateUnavailable':
-        'Toto zariadenie nemôže aktivovať iné: potrebuje svoj schvaľovací kľúč a atestáciu.',
+        'Toto zariadenie nemôže aktivovať iné zariadenia: potrebuje na to svoj schvaľovací kľúč a atestáciu.',
   });
 }

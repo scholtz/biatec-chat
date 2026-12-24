@@ -26,11 +26,11 @@ class StayConnectedPrefs(context: Context) {
         set(value) = prefs.edit().putString("title", value).apply()
 
     var text: String
-        get() = prefs.getString("text", null) ?: "Connected, waiting for approval requests"
+        get() = prefs.getString("text", null) ?: "Connected, waiting for approval requests" // l10n-ignore: Dart gives its text before the service starts
         set(value) = prefs.edit().putString("text", value).apply()
 
     var channelName: String
-        get() = prefs.getString("channelName", null) ?: "Stay connected"
+        get() = prefs.getString("channelName", null) ?: "Stay connected" // l10n-ignore: Dart gives its text before the service starts
         set(value) = prefs.edit().putString("channelName", value).apply()
 
     /** True once the battery exemption was offered, so it is offered once. */

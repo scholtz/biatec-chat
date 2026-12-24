@@ -98,7 +98,10 @@ class _PassphraseFields extends StatelessWidget {
         onChanged: (_) => onChanged(),
         decoration: InputDecoration(
           labelText: t.text('passphrase'),
-          helperText: t.text('passphraseHelp'),
+          // Only a new passphrase has rules; the one of an existing backup is what it is.
+          helperText: t.text(confirmation == null
+              ? 'restorePassphraseHelp'
+              : 'passphraseHelp'),
           helperMaxLines: 2,
           suffixIcon: IconButton(
             key: const Key('show-passphrase'),

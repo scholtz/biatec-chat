@@ -46,7 +46,8 @@ class CommonTexts extends Texts {
     'error': 'Chyba',
     'offlineTitle': 'Ste offline',
     'somethingWrong': 'Niečo sa pokazilo',
-    'offlineMessage': 'Zobrazuje sa posledný známy stav. Žiadosti sa dajú schváliť iba s pripojením.',
+    'offlineMessage':
+        'Zobrazuje sa posledný známy stav. Žiadosti sa dajú schváliť iba s pripojením na internet.',
     'loading': 'Načítava sa',
     'note': 'Poznámka',
     'success': 'Hotovo',
@@ -60,15 +61,16 @@ class CommonTexts extends Texts {
     'tab.settings': 'Nastavenia',
     'stuckTitle': 'Zariadenie sa stále kontroluje',
     'stuckMessage': 'Zabezpečené úložisko tohto zariadenia odpovedá pomaly. Vaša registrácia sa nestratila.',
-    'unreadableTitle': 'Zariadenie sa nepodarilo prečítať',
+    'unreadableTitle': 'Údaje v zariadení sa nepodarilo prečítať',
     'unreadableMessage':
-        'Zabezpečené úložisko tohto zariadenia sa neotvorilo. Vaša registrácia sa nestratila. Skúste to znova, a ak to stále nejde, reštartujte aplikáciu.',
+        'Zabezpečené úložisko tohto zariadenia sa neotvorilo. Vaša registrácia sa nestratila. Skúste to znova, a ak to stále nepôjde, reštartujte aplikáciu.',
     'recoveryTitle': 'Uložte si obnovovací kód',
-    'recoveryMessage': 'Zobrazí sa iba raz a umožní vám nahradiť toto zariadenie, ak ho stratíte.',
+    'recoveryMessage':
+        'Zobrazí sa iba raz a ak toto zariadenie stratíte, umožní vám nahradiť ho.',
     'showCode': 'Zobraziť kód',
     'newRequest': 'Nová žiadosť o schválenie',
     'open': 'Otvoriť',
-    'cannotStart': 'Táto verzia sa nemôže spustiť',
+    'cannotStart': 'Túto verziu nemožno spustiť',
     'mockNotice': 'Testovací Biatec OIDC · {url}',
   });
 }

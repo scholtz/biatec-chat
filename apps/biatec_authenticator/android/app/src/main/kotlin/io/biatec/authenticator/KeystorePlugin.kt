@@ -124,7 +124,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
                     // The key of an install from before the two keys, under its old random alias: still found and signed with in single-key mode.
                     "loadLegacy" -> once.success(publicOf(legacyAlias(call), false))
                     "signLegacy" -> once.success(signWith(legacyAlias(call), data))
-                    "signApproval" -> signApproval(data, call.argument<String>("title"), call.argument<String>("subtitle"), once)
+                    "signApproval" -> signApproval(data, call.argument<String>("title"), call.argument<String>("subtitle"), call.argument<String>("cancel"), once)
                     "deleteKeys" -> { deleteKeys(); once.success(null) }
                     // The single key of an install from before the two keys, by its alias.
                     "delete" -> {
@@ -182,8 +182,9 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
      * keystore releases the key for this one operation only after BiometricPrompt reports a strong biometric. Strong biometrics only: no
      * setNegativeButtonText-less device-credential mode, so the PIN can never stand in for the fingerprint or face.
      */
-    private fun signApproval(data: ByteArray?, title: String?, subtitle: String?, result: Once) {
-        if (data == null) return result.error("bad_args", "data is required")
+    private fun signApproval(data: ByteArray?, title: String?, subtitle: String?, cancel: String?, result: Once) {
+        // The words of the prompt come from Dart, in the app's language; the system refuses an empty title or button.
+        if (data == null || title.isNullOrBlank() || cancel.isNullOrBlank()) return result.error("bad_args", "data, title and cancel are required")
         val host = activity ?: return result.error("no_activity", "No screen to ask on")
         val key = try {
             ks.getKey(APPROVAL_ALIAS, null) as? PrivateKey
@@ -202,9 +203,9 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
             return result.error("approval_key_invalidated", "The approval key was invalidated")
         }
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title?.take(80) ?: "Approve this action")
+            .setTitle(title.take(80))
             .setSubtitle(subtitle?.take(160))
-            .setNegativeButtonText("Cancel")
+            .setNegativeButtonText(cancel)
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
             // A face is not accepted by merely looking at the phone: the user taps Confirm.
             .setConfirmationRequired(true)

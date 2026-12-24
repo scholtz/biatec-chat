@@ -26,7 +26,7 @@ String coarseLeft(Duration left, [Locale? locale]) {
   final t = ApprovalTexts.of(locale);
   if (left.isNegative || left == Duration.zero) return t.text('expiredShort');
   if (left.inMinutes < 1) return t.text('lessThanMinuteLeft');
-  return t.text('minutesLeft', {'n': left.inMinutes});
+  return t.count('minutesLeft', left.inMinutes);
 }
 
 /// In words, for a screen reader. In the language of [locale] (the device's when null).

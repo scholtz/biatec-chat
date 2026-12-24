@@ -84,14 +84,14 @@ EnrollmentProblem classifyEnrollmentError(String error, {Locale? locale}) {
   }
   if (error == EnrollmentController.loginCancelledError) {
     return EnrollmentProblem(EnrollmentProblemKind.signInFailed,
-        strings.signInButton, strings.loginCancelled, strings.signInButton);
+        strings.loginCancelledTitle, strings.loginCancelled, strings.signInButton);
   }
   if (error.startsWith(EnrollmentController.loginFailedPrefix)) {
     // The reason is a LoginFailed message of the login client (English), shown in the language of the screen.
     final why =
         error.substring(EnrollmentController.loginFailedPrefix.length).trim();
     return EnrollmentProblem(EnrollmentProblemKind.signInFailed,
-        strings.signInButton, strings.loginFailed(t.message(why)), strings.signInButton);
+        strings.loginFailedTitle, strings.loginFailed(t.message(why)), strings.signInButton);
   }
   if (error == EnrollmentController.noKeyStoreError) {
     return EnrollmentProblem(EnrollmentProblemKind.noKeyStore,

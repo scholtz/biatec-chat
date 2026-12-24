@@ -9,6 +9,7 @@ import '../history_store.dart';
 import '../widgets/fact_row.dart';
 import '../widgets/mono.dart';
 import 'day_groups.dart';
+import 'history_shown.dart';
 import 'history_status.dart';
 import 'history_texts.dart';
 
@@ -63,7 +64,7 @@ class HistoryDetailScreen extends StatelessWidget {
           const SizedBox(height: AppSpacing.s),
           Semantics(
             header: true,
-            child: Text(entry.summary,
+            child: Text(shownSummary(entry, format.locale),
                 key: const Key('receipt-summary'),
                 style: theme.textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.w700)),
@@ -86,7 +87,7 @@ class HistoryDetailScreen extends StatelessWidget {
                     Fact(t.text('decision'),
                         statusLabel(entry.decision, format.locale),
                         key: const Key('receipt-decision')),
-                    Fact(t.text('client'), entry.clientLabel,
+                    Fact(t.text('client'), shownClient(entry, format.locale),
                         key: const Key('receipt-client')),
                     Fact(t.text('decided'), dayAndClock(entry.decidedAt, format),
                         key: const Key('receipt-decided')),
