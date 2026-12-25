@@ -371,6 +371,13 @@ void main() {
         expect((calls.last.arguments as Map)['data'], [1]);
       });
 
+      test('a phone that counts as locked for its keys is said, with what helps', () async {
+        answer((call) => throw PlatformException(code: 'phone_locked'));
+        final says = throwsA(isA<KeyPromptFailed>().having((e) => e.message, 'message', contains('Lock the phone')));
+        await expectLater(store.signPresence(Uint8List(1)), says);
+        await expectLater(store.signApproval(Uint8List(1), promptTitle: 'a', promptSubtitle: 'b'), says);
+      });
+
       test('signApproval: a lock before or during the PIN dialog ends it, and nothing is signed', () async {
         var dialogs = 0, calls = 0;
         pinPromptHandler = ({required create, required reason}) async {

@@ -29,7 +29,7 @@ class KeyTexts extends Texts {
     'promptActive':
         'Another approval prompt is already open. Close it, then try again.',
     'phoneLocked':
-        'Your phone does not open the approval key right now. Lock the phone, unlock it with its PIN or your fingerprint, then try again.',
+        'Your phone does not open the keys of this device right now. Lock the phone, unlock it with its PIN or your fingerprint, then try again.',
   });
 
   static const sk = KeyTexts._({
@@ -54,6 +54,6 @@ class KeyTexts extends Texts {
     'promptActive':
         'Už je otvorená iná výzva na schválenie. Zatvorte ju a skúste to znova.',
     'phoneLocked':
-        'Telefón teraz neotvorí kľúč na schvaľovanie. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova.',
+        'Telefón teraz neotvorí kľúče tohto zariadenia. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova.',
   });
 }

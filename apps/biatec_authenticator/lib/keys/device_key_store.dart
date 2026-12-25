@@ -326,6 +326,7 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
       // The Windows key store: a refusal of the TPM or a vanished key, said without its internal status.
       // A key that is gone cannot sign by trying again: the device has to enroll again (the same typed answer as for the approval key).
       if (e.code == 'key_missing') throw const ApprovalKeysMissing();
+      if (e.code == 'phone_locked') throw KeyPromptFailed(e.code, _promptProblem(e.code));
       if (e.code == 'sign_failed' || e.code == 'key_failed' || e.code == 'no_tpm') {
         throw KeyPromptFailed('auth_failed', KeyTexts.of().text('couldNotSign'));
       }

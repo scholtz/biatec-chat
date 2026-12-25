@@ -139,6 +139,8 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
                 }
             } catch (e: PluginError) {
                 once.error(e.code, e.message ?: "", e.details)
+            } catch (e: UserNotAuthenticatedException) {
+                once.error("phone_locked", "The keystore treats the phone as locked")
             } catch (e: Throwable) {
                 // Throwable, not Exception: a class that is missing on an old API level must still answer Dart instead of leaving the call open.
                 once.error("keystore_error", "The keystore could not do that")
