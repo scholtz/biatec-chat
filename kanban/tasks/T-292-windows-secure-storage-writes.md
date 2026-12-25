@@ -1,7 +1,7 @@
 ---
 id: T-292
 title: "Authenticator for Windows: simultaneous or interrupted writes can lose stored data"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: [T-280]
@@ -50,9 +50,12 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-25 15:58 · approve · PR #523 merged into main @ 23bdc9f (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-24 20:45 · coordinator · (new) → blocked · found during T-280; waiting on: T-280
 - 2026-12-24 21:06 · kanban-board · blocked → backlog · blockers done: T-280
 - 2026-12-25 12:20 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-25 13:09 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-25 15:58 · user · review → done · PR #523 merged into main @ 23bdc9f (synced by kanban-sync)
