@@ -1,16 +1,17 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:biatec_authenticator/security/pinning/authorities.dart';
 import 'package:biatec_authenticator/security/pinning/pins.dart';
 import 'package:biatec_authenticator/security/pinning/spki_pin.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String read(String path) => File(path).readAsStringSync();
 
-/// The root pins the native files carry (not the Dart client's leaf pins).
-const rootPins = [
-  'C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=', // ISRG Root X1
-  'fk6IOKit1ild5647BH06ujSIq5XbCgqlbYl6ANhhi88=', // ISRG Root YR
-  'diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=', // ISRG Root X2
+/// The public keys of the bundled authorities: iOS pins these (it has no way to carry the certificates).
+final rootPins = [
+  for (final a in bundledAuthorities)
+    SpkiPin.fromCertificate(base64.decode(a.pem.split('\n').where((l) => l.isNotEmpty && !l.startsWith('-----')).join())),
 ];
 
 void main() {
@@ -37,37 +38,17 @@ void main() {
       expect(main, isNot(contains('debug-overrides')));
     });
 
-    test(
-        'pins Biatec OIDC to the roots, with a backup, and the pins agree with the other files',
-        () {
-      expect('<pin digest="SHA-256">'.allMatches(main).length,
-          greaterThanOrEqualTo(2));
-      for (final pin in rootPins) {
-        expect(main, contains('>$pin<'), reason: pin);
-        expect(read('ios/Runner/Info.plist'), contains('<string>$pin</string>'),
-            reason: pin);
-        expect(read('../../docs/AUTHENTICATOR-PINNING.md'), contains(pin),
-            reason: pin);
-        expect(SpkiPin.parse(pin), pin);
+    test('Biatec OIDC\'s hosts trust the bundled authorities and nothing else, in every build, and no pin can run out', () {
+      for (final config in [main, debug]) {
+        final block = RegExp(r'<domain-config cleartextTrafficPermitted="false">(.*?)</domain-config>', dotAll: true)
+            .firstMatch(config)!
+            .group(1)!;
+        expect(RegExp(r'<domain includeSubdomains="false">([^<]+)</domain>').allMatches(block).map((m) => m.group(1)).toSet(),
+            authorityHosts);
+        expect(RegExp('src="([^"]*)"').allMatches(block).map((m) => m.group(1)), ['@raw/biatec_oidc_authorities']);
+        // Android stops enforcing a pin-set after its expiration, silently.
+        expect(config, isNot(contains('<pin-set')));
       }
-      for (final host in defaultOidcPins.keys) {
-        expect(main, contains('>$host</domain>'));
-        expect(read('ios/Runner/Info.plist'), contains('<key>$host</key>'));
-      }
-    });
-
-    test(
-        'the pins do not run out within 60 days (Android stops enforcing them after that date)',
-        () {
-      final m = RegExp(r'<pin-set expiration="(\d{4})-(\d{2})-(\d{2})">')
-          .firstMatch(main);
-      expect(m, isNotNull);
-      final date = DateTime.utc(int.parse(m!.group(1)!), int.parse(m.group(2)!),
-          int.parse(m.group(3)!));
-      expect(date.isAfter(DateTime.now().toUtc().add(const Duration(days: 60))),
-          isTrue,
-          reason:
-              'move the expiration forward (docs/AUTHENTICATOR-PINNING.md)');
     });
 
     test('debug: plain http for this machine and nowhere else', () {
@@ -95,18 +76,21 @@ void main() {
       expect(plist, isNot(contains('NSAllowsArbitraryLoads')));
       expect(plist, isNot(contains('NSExceptionDomains')));
       expect(plist, isNot(contains('NSAllowsLocalNetworking')));
-      expect('SPKI-SHA256-BASE64'.allMatches(plist).length,
-          greaterThanOrEqualTo(2));
+      for (final host in authorityHosts) {
+        final block = RegExp('<key>${RegExp.escape(host)}</key>\\s*<dict>(.*?)</array>', dotAll: true).firstMatch(plist)!.group(1)!;
+        expect(RegExp('<string>([^<]+)</string>').allMatches(block).map((m) => m.group(1)), unorderedEquals(rootPins), reason: host);
+      }
     });
   });
 
-  test(
-      'the documentation exists and says how to compute a pin and how to rotate',
-      () {
+  test('the guide lists the keys, says how to compute a pin and how to change the list, and no longer asks to reuse a key', () {
     final doc = read('../../docs/AUTHENTICATOR-PINNING.md');
     expect(doc, contains('openssl pkey -pubin -outform DER'));
-    expect(doc, contains('Rotating a key'));
-    expect(doc, contains('backup'));
-    expect(doc, contains('rotationPolicy: Never'));
+    expect(doc, contains('Changing the list'));
+    expect(doc, contains('Rotating a pinned key'));
+    expect(doc, isNot(contains('rotationPolicy: Never')));
+    for (final pin in rootPins) {
+      expect(doc, contains(pin));
+    }
   });
 }

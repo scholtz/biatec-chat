@@ -94,9 +94,9 @@ void main() {
 
   test('one pinned WebSocket client is reused until the policy changes', () {
     PinnedHttp.configure(PinPolicy.none());
-    final a = PinnedHttp.webSocketClient();
-    expect(identical(a, PinnedHttp.webSocketClient()), isTrue);
+    final a = PinnedHttp.webSocketClient('oidc');
+    expect(identical(a, PinnedHttp.webSocketClient('oidc')), isTrue);
     PinnedHttp.configure(PinPolicy.none());
-    expect(identical(a, PinnedHttp.webSocketClient()), isFalse);
+    expect(identical(a, PinnedHttp.webSocketClient('oidc')), isFalse);
   });
 }

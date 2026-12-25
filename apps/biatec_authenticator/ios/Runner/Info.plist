@@ -47,10 +47,22 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- No transport security exceptions of any kind. Biatec OIDC is pinned to the CA keys that issue its certificates
-		     (T-229), as a second line behind the pinning of the Dart client. See docs/AUTHENTICATOR-PINNING.md. -->
+		<!-- No transport security exceptions of any kind. Biatec OIDC is pinned to the keys of the bundled authorities
+		     (lib/security/pinning/authorities.dart), as a second line behind the Dart client. See docs/AUTHENTICATOR-PINNING.md. -->
 		<key>NSPinnedDomains</key>
 		<dict>
+			<key>oidc.biatec.io</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<false/>
+				<key>NSPinnedCAIdentities</key>
+				<array>
+					<dict><key>SPKI-SHA256-BASE64</key><string>C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=</string></dict>
+					<dict><key>SPKI-SHA256-BASE64</key><string>fk6IOKit1ild5647BH06ujSIq5XbCgqlbYl6ANhhi88=</string></dict>
+					<dict><key>SPKI-SHA256-BASE64</key><string>diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=</string></dict>
+					<dict><key>SPKI-SHA256-BASE64</key><string>sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=</string></dict>
+				</array>
+			</dict>
 			<key>stage.oidc.biatec.io</key>
 			<dict>
 				<key>NSIncludesSubdomains</key>
@@ -60,6 +72,7 @@
 					<dict><key>SPKI-SHA256-BASE64</key><string>C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=</string></dict>
 					<dict><key>SPKI-SHA256-BASE64</key><string>fk6IOKit1ild5647BH06ujSIq5XbCgqlbYl6ANhhi88=</string></dict>
 					<dict><key>SPKI-SHA256-BASE64</key><string>diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=</string></dict>
+					<dict><key>SPKI-SHA256-BASE64</key><string>sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=</string></dict>
 				</array>
 			</dict>
 		</dict>

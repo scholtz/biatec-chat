@@ -97,7 +97,7 @@ The default does not match where the mock actually listens: `pnpm --filter mock-
 default counts as a real Biatec OIDC, so the settings screens are off unless `--dart-define=CONSENT_SETTINGS_API=true`
 (see T-084 below).
 
-**URL rules (BCHAT-029).** The URL must be `https`. Plain `http` is accepted only for the built-in mock URL (debug builds) and, in a debug build (not release, not profile), for `localhost`, `127.0.0.1`, `::1` and `10.0.2.2`; credentials, a query or a fragment in the URL are refused. A URL that breaks a rule stops the app at launch with a `ConfigException` that says which. Certificate pinning is not done.
+**URL rules (BCHAT-029).** The URL must be `https`. Plain `http` is accepted only for the built-in mock URL (debug builds) and, in a debug build (not release, not profile), for `localhost`, `127.0.0.1`, `::1` and `10.0.2.2`; credentials, a query or a fragment in the URL are refused. A URL that breaks a rule stops the app at launch with a `ConfigException` that says which. Which certificates are accepted: "Certificate trust and pinning" below.
 
 ## Enrollment and device key (T-051)
 
@@ -258,9 +258,9 @@ Real Android phone (with a fingerprint or face enrolled), then a real iPhone (Se
 6. Android only: with the phone locked, the stay-connected service keeps its connection but cannot make a new one until the phone is unlocked (see the trade-off above).
 7. iOS only: the passcode never approves (no "Enter passcode" button on the prompt).
 
-### Certificate pinning (T-229)
+### Certificate trust and pinning (T-229, T-284)
 
-Every call to Biatec OIDC goes through `PinnedHttp` (`lib/security/pinning/`): the leaf certificate's public key must be one of the host's pins (`pins.dart`, a backup key is mandatory); the system's list of trusted certificate authorities is not used; there is no revocation check, so a compromised key is replaced by an app update.
+Every call to Biatec OIDC goes through `PinnedHttp` (`lib/security/pinning/`): for Biatec OIDC's own hosts the certificate must lead to one of the bundled roots of Let's Encrypt (`authorities.dart`), name the host and be valid, so a renewal with a new key needs no release; for a build with `OIDC_PINS` the leaf certificate's public key must be one of the pins (a backup key is mandatory for a phone). The system's list of trusted certificate authorities is never used, and there is no revocation check. Guide: [AUTHENTICATOR-PINNING.md](../../docs/AUTHENTICATOR-PINNING.md).
 
 ## Device channel and notifications (T-244)
 

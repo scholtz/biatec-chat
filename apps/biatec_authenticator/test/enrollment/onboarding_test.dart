@@ -15,6 +15,8 @@ import 'package:biatec_authenticator/enrollment/widgets/key_protection_card.dart
 import 'package:biatec_authenticator/enrollment/widgets/onboarding_step.dart';
 import 'package:biatec_authenticator/keys/key_security_level.dart';
 import 'package:biatec_authenticator/l10n/texts.dart';
+import 'package:biatec_authenticator/security/pinning/pin_policy.dart';
+import 'package:biatec_authenticator/security/pinning/pinned_http.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:biatec_authenticator/ui/ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -176,8 +178,8 @@ void main() {
       expect(kind('Could not reach Biatec OIDC: SocketException'),
           EnrollmentProblemKind.network);
       expect(
-          kind(
-              'The connection to oidc.example could not be verified, so nothing was sent.'),
+          kind(const PinningException(PinDecision.untrusted, 'oidc.example')
+              .message),
           EnrollmentProblemKind.unverified);
       expect(kind('Enrollment refused (401): invalid_token'),
           EnrollmentProblemKind.refusedLogin);

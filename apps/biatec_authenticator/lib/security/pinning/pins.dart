@@ -4,26 +4,18 @@ import '../../config.dart';
 import 'pin_policy.dart';
 import 'spki_pin.dart';
 
-/// The public keys of Biatec OIDC's servers, per host, as `sha256/BASE64` of the SubjectPublicKeyInfo. Changing one is a release: see
-/// `docs/AUTHENTICATOR-PINNING.md` for where they come from and how to rotate them.
-///
-/// Production (`oidc.biatec.io`) has none yet: it does not serve a certificate that is not a placeholder. A production build passes its pins with
-/// `--dart-define=OIDC_PINS=sha256/...,sha256/...`, and without them the app refuses to start.
-const Map<String, List<String>> defaultOidcPins = {
-  // Leaf key of the stage certificate (Let's Encrypt, issued 2026-09-26). It stays the same across renewals only while the certificate is
-  // requested with `privateKey.rotationPolicy: Never`; a second, pre-generated backup key has to be added here before that is changed.
-  'stage.oidc.biatec.io': [
-    'sha256/z8N92PhmB13Pcufe5VrnS1/Z14cMYcjKqhaQYdVJ1IM='
-  ],
-};
+/// Biatec OIDC's own hosts. Their certificates must lead to one of the bundled authorities (`authorities.dart`), so a renewal, with or without a new key, needs
+/// no release. A host is added here together with the native files: see `docs/AUTHENTICATOR-PINNING.md`.
+const Set<String> authorityHosts = {'oidc.biatec.io', 'stage.oidc.biatec.io'};
 
 const String _definedPins = String.fromEnvironment('OIDC_PINS');
 
-/// The pin policy for a build that talks to [config]'s Biatec OIDC.
+/// The policy for a build that talks to [config]'s Biatec OIDC.
 ///
 /// - The mock and a plain-http developer URL need none.
-/// - Any other host needs pins, from `--dart-define=OIDC_PINS=...` or [defaultOidcPins]; there is no unpinned HTTPS.
-/// - A release build on iOS or Android needs at least two (the current key and a backup), so one lost or rotated key cannot lock every user out.
+/// - With `--dart-define=OIDC_PINS=...` the host is accepted only with one of those keys, also when it is one of [authorityHosts].
+/// - Without it, one of [authorityHosts] is judged by the bundled authorities, and any other host is refused: there is no HTTPS on the system's trust.
+/// - Pins of a release build on iOS or Android are at least two (the current key and a backup), so one lost or rotated key cannot lock every user out.
 ///
 /// Throws [ConfigException], and the app then says why it cannot start.
 PinPolicy pinPolicyFor(
@@ -42,12 +34,10 @@ PinPolicy pinPolicyFor(
           defaultTargetPlatform == TargetPlatform.iOS);
 
   final defined = (definedPins ?? _definedPins).trim();
-  final List<String> raw;
-  if (defined.isNotEmpty) {
-    raw = defined.split(RegExp(r'[,\s]+')).where((p) => p.isNotEmpty).toList();
-  } else {
-    raw = defaultOidcPins[host] ?? const [];
+  if (defined.isEmpty && authorityHosts.contains(host)) {
+    return PinPolicy(authorityHosts: [host], clock: clock);
   }
+  final raw = defined.split(RegExp(r'[,\s]+')).where((p) => p.isNotEmpty);
   final pins = <String>{};
   for (final p in raw) {
     final parsed = SpkiPin.parse(p);

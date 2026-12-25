@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:biatec_authenticator/config.dart';
+import 'package:biatec_authenticator/security/pinning/authorities.dart';
 import 'package:biatec_authenticator/security/pinning/pin_policy.dart';
 import 'package:biatec_authenticator/security/pinning/pins.dart';
 import 'package:biatec_authenticator/security/pinning/spki_pin.dart';
@@ -161,22 +162,28 @@ void main() {
         pinPolicyFor(https(url),
             definedPins: defined ?? '', release: release, mobile: mobile);
 
-    test(
-        'the default table has the stage key, every pin is well formed, and no host is empty',
-        () {
-      expect(defaultOidcPins['stage.oidc.biatec.io'], isNotNull);
-      for (final e in defaultOidcPins.entries) {
-        expect(e.value, isNotEmpty, reason: e.key);
-        for (final p in e.value) {
-          expect(SpkiPin.parse(p), isNotNull, reason: '${e.key} $p');
+    test('Biatec OIDC needs no pins: its hosts are judged by the bundled authorities, in every build', () {
+      expect(authorityHosts, {'oidc.biatec.io', 'stage.oidc.biatec.io'});
+      for (final host in authorityHosts) {
+        for (final release in [true, false]) {
+          for (final mobile in [true, false]) {
+            final p = build('https://$host', release: release, mobile: mobile);
+            expect(p.ruleFor(host), HostRule.authorities);
+            expect(p.ruleFor(host.toUpperCase()), HostRule.authorities);
+            expect(p.hosts, [host]);
+            expect(p.authoritiesPem, bundledAuthoritiesPem);
+            // Only the host of the build, not the other one and not a name below it.
+            for (final other in ['evil.example', 'x.$host', ...authorityHosts.where((h) => h != host)]) {
+              expect(p.ruleFor(other), HostRule.none, reason: other);
+            }
+          }
         }
       }
     });
 
-    test('the stage default is a leaf pin that matches the real certificate',
-        () {
-      expect(SpkiPin.parse(defaultOidcPins['stage.oidc.biatec.io']!.single),
-          leafPin);
+    test('a build that names pins for a host of Biatec OIDC keeps them, and does not trust the authorities', () {
+      final p = build('https://stage.oidc.biatec.io', defined: 'sha256/$leafPin,sha256/$rootPin');
+      expect(p.ruleFor('stage.oidc.biatec.io'), HostRule.pins);
     });
 
     test('the mock and a plain-http developer URL need no pins', () {
@@ -195,7 +202,7 @@ void main() {
         'a release build on a phone needs two pins; one is a start-up error that says so',
         () {
       expect(
-          () => build('https://stage.oidc.biatec.io'),
+          () => build('https://id.bank.example', defined: 'sha256/$leafPin'),
           throwsA(isA<ConfigException>()
               .having((e) => e.message, 'message', contains('at least two'))));
       final ok = build('https://stage.oidc.biatec.io',
@@ -216,14 +223,14 @@ void main() {
     });
 
     test('desktop and debug builds need one', () {
-      expect(
-          build('https://stage.oidc.biatec.io', mobile: false)
-              .pinsFor('stage.oidc.biatec.io'),
-          hasLength(1));
-      expect(
-          build('https://stage.oidc.biatec.io', release: false)
-              .pinsFor('stage.oidc.biatec.io'),
-          hasLength(1));
+      const host = 'id.bank.example';
+      for (final p in [
+        build('https://$host', defined: leafPin, mobile: false),
+        build('https://$host', defined: leafPin, release: false),
+      ]) {
+        expect(p.pinsFor(host), {leafPin});
+        expect(p.ruleFor(host), HostRule.pins);
+      }
     });
 
     test(
@@ -232,7 +239,7 @@ void main() {
       for (final release in [true, false]) {
         for (final mobile in [true, false]) {
           expect(
-              () => build('https://oidc.biatec.io',
+              () => build('https://id.bank.example',
                   release: release, mobile: mobile),
               throwsA(isA<ConfigException>().having((e) => e.message, 'message',
                   contains('no certificate pins'))),
@@ -242,7 +249,7 @@ void main() {
     });
 
     test(
-        'a pin passed in the build replaces the default, and a bad one is an error',
+        'pins passed in the build are used, and a bad one is an error',
         () {
       final p = build('https://oidc.biatec.io',
           defined: 'sha256/$leafPin,sha256/$rootPin');

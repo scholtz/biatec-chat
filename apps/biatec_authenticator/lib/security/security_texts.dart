@@ -59,8 +59,6 @@ class SecurityTexts extends Texts {
     'approvalCancelled': 'Approval cancelled. Nothing was changed.',
     // The settings client.
     'proofFailed': 'The device proof could not be made: {reason}',
-    'pinning':
-        'The connection to {host} could not be verified, so nothing was sent. If this keeps happening, update the app.',
     'unreachable': 'Biatec OIDC is not reachable: {reason}',
     'unexpected': 'Unexpected response ({status}).',
     'loadDevicesFailed': 'Could not load devices ({status}): {detail}',
@@ -120,8 +118,6 @@ class SecurityTexts extends Texts {
         'Toto zariadenie ešte nie je aktívne, preto nemôže schváliť zmenu, ktorá znižuje vašu ochranu. Zmeny, ktoré ju zvyšujú, fungujú aj naďalej.',
     'approvalCancelled': 'Schválenie bolo zrušené. Nič sa nezmenilo.',
     'proofFailed': 'Dôkaz zariadenia sa nepodarilo vytvoriť: {reason}',
-    'pinning':
-        'Spojenie s {host} sa nepodarilo overiť, preto sa nič neodoslalo. Ak sa to opakuje, aktualizujte aplikáciu.',
     'unreachable': 'Biatec OIDC nie je dostupný: {reason}',
     'unexpected': 'Neočakávaná odpoveď ({status}).',
     'loadDevicesFailed': 'Zariadenia sa nepodarilo načítať ({status}): {detail}',

@@ -367,11 +367,13 @@ void main() {
     }, skip: opensslAvailableSync() ? false : 'openssl is not on the PATH');
 
     // No server of a test has a certificate that the system trusts, so the source is read: a certificate of a trusted authority must be refused without a pin as well.
-    test('the trusted authorities of the system are not used', () {
+    test('the trusted authorities of the system are not used, and the bundled ones only for the hosts of that rule', () {
       final code = File('lib/security/pinning/pinned_http.dart').readAsStringSync();
       expect('SecurityContext('.allMatches(code), hasLength(1));
       expect(code, contains('SecurityContext(withTrustedRoots: false)'));
       expect(code, contains('HttpClient(context: context)'));
+      expect('setTrustedCertificates'.allMatches(code), hasLength(1));
+      expect(code, matches(RegExp(r'if \(rule == HostRule\.authorities\) \{\s*context\.setTrustedCertificatesBytes')));
     });
 
     test('the pinning message names the host and no pin', () {
