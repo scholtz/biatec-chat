@@ -44,23 +44,28 @@ class _HangingStore extends MemoryEnrollmentStore {
   }
 }
 
-/// A store on a damaged file, until [discard] deletes it.
-class _Damaged extends MemoryEnrollmentStore implements SavedData {
-  bool isDamaged = true, failDiscard = false;
+/// A store that cannot be read, until [discard] deletes its file. [why] null: held by another program.
+class _Unread extends MemoryEnrollmentStore implements SavedData {
+  _Unread(this.why);
+
+  final UnreadableStorage? why;
+  bool unread = true, failDiscard = false;
   int discards = 0;
 
   @override
   Future<EnrollmentRecord?> read() async =>
-      isDamaged ? throw const DamagedStorage() : super.read();
+      unread ? throw why ?? StateError('held open') : super.read();
 
   @override
-  Future<bool> damaged() async => isDamaged;
+  Future<UnreadableStorage?> problem() async =>
+      unread ? why ?? (throw StateError('held open')) : null;
 
   @override
-  Future<void> discard() async {
+  Future<void> discard(UnreadableStorage confirmed) async {
+    expect(confirmed, same(why));
     discards++;
     if (failDiscard) throw StateError('held open');
-    isDamaged = false;
+    unread = false;
   }
 }
 
@@ -107,12 +112,12 @@ class _SlowEnrollment extends EnrollmentController {
 
 void main() {
   // T-292: before, such a file was deleted without a word and the app asked for a new enrollment.
-  group('damaged saved data', () {
-    late _Damaged data;
+  group('saved data that is not read', () {
+    late _Unread data;
     late _MinimumBuilds builds;
 
-    Future<void> pump(WidgetTester tester) async {
-      data = _Damaged();
+    Future<void> pump(WidgetTester tester, [UnreadableStorage? why = const DamagedStorage()]) async {
+      data = _Unread(why);
       builds = _MinimumBuilds();
       final rig = ShellRig(enrolled: false);
       tester.view.physicalSize = const Size(400, 900);
@@ -140,21 +145,45 @@ void main() {
     }
 
     Future<void> confirm(WidgetTester tester) async {
-      await tester.tap(find.byKey(const Key('discard-damaged')));
+      await tester.tap(find.byKey(const Key('discard-data')));
       await tester.pumpAndSettle();
       expect(find.textContaining('24 hours'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('confirm-discard-damaged')));
+      expect(find.textContaining('PIN of this app, if there are any, stay'), findsOneWidget);
+      expect(find.textContaining('Erase everything on this phone'), findsOneWidget);
+      expect(find.textContaining('may still be good'), data.why is ClosedStorage ? findsOneWidget : findsNothing);
+      await tester.tap(find.byKey(const Key('confirm-discard-data')));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('is told, and kept while the user tries again or says "not now"', (tester) async {
+    testWidgets('because another program holds it: only trying again is offered', (tester) async {
+      await pump(tester, null);
+      expect(find.text('Could not read this device'), findsOneWidget);
+      expect(find.byKey(const Key('discard-data')), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('because Windows does not open it now: not called damaged, with what to try, and a way on that says what is lost', (tester) async {
+      await pump(tester, const ClosedStorage());
+      expect(find.text('Windows cannot open the saved data now'), findsOneWidget);
+      expect(find.textContaining('company network'), findsOneWidget);
+      expect(find.textContaining('damaged'), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+      expect(data.discards, 0);
+      await confirm(tester);
+      expect(data.discards, 1);
+      expect(find.byType(EnrollmentScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('because it is damaged: told, and kept while the user tries again or says "not now"', (tester) async {
       await pump(tester);
       expect(find.text('The saved data on this device is damaged'), findsOneWidget);
       expect(find.textContaining('Nothing was deleted'), findsOneWidget);
       expect(find.byType(EnrollmentScreen), findsNothing);
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('discard-damaged')));
+      await tester.tap(find.byKey(const Key('discard-data')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Not now'));
       await tester.pumpAndSettle();

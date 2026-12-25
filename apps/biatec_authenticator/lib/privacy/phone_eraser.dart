@@ -5,6 +5,7 @@ import '../keys/device_key_store.dart';
 import '../lock/biometric_authenticator.dart';
 import '../lock/lock_controller.dart';
 import '../security/secure_storage.dart';
+import '../security/windows_secure_storage.dart' show UnreadableStorage;
 import '../totp/backup/backup_files.dart';
 import '../totp/vault/vault_key_store.dart';
 import '../totp/vault/vault_storage.dart';
@@ -130,6 +131,8 @@ class PhoneEraser {
       // The counter as well: it lies in the storage that is wiped last, and without the file it would call the accounts missing, so damaged, while a later step still has to be repeated.
       try {
         await vaultVersions.write(0);
+      } on UnreadableStorage {
+        // Nothing can be read there any more, the counter neither. The storage itself is wiped below.
       } finally {
         await vaultStorage.delete();
       }
@@ -141,8 +144,12 @@ class PhoneEraser {
     await step(t.text('stepDeviceKey'), () async {
       await deviceKeys.deleteKeys(keepLock: true);
       // The single key of an install from before the two keys, if there is one.
-      final alias = await enrollment.readAlias();
-      if (alias != null) await deviceKeys.deleteLegacyKey(alias);
+      try {
+        final alias = await enrollment.readAlias();
+        if (alias != null) await deviceKeys.deleteLegacyKey(alias);
+      } on UnreadableStorage {
+        // Only on Windows, which never had such a key.
+      }
     });
     // Anything left means the alias and the enrollment stay, so that trying again can find the key.
     if (failed.isNotEmpty) return EraseResult(failed);

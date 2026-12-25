@@ -8,15 +8,34 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:win32/win32.dart'
-    show CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData, LocalFree;
+    show
+        CRYPT_INTEGER_BLOB,
+        CryptProtectData,
+        CryptUnprotectData,
+        ERROR_INVALID_DATA,
+        ERROR_INVALID_PARAMETER,
+        GetLastError,
+        LocalFree;
 
-/// The file with the stored values is there, but it cannot be decrypted or is not what the app writes. It is left as it is: only the user gives it up
-/// ([WindowsSecureStorage.discardDamaged], "Erase everything").
-class DamagedStorage implements Exception {
+/// The file with the stored values is there and was read, but what is in it is not known. It is left as it is: only the user gives it up
+/// ([WindowsSecureStorage.discard], "Erase everything").
+sealed class UnreadableStorage implements Exception {
+  const UnreadableStorage();
+}
+
+/// The content is not whole, or not what the app writes.
+final class DamagedStorage extends UnreadableStorage {
   const DamagedStorage();
 }
 
-/// Turns the stored text into what lies on the disk and back. [open] throws when the bytes are not whole, or belong to another Windows account.
+/// Windows does not decrypt it now. The content may be good: after an administrator reset the password, or a password change without the company network, Windows
+/// has no access to its key, and can have it again later.
+final class ClosedStorage extends UnreadableStorage {
+  const ClosedStorage();
+}
+
+/// Turns the stored text into what lies on the disk and back. [open] throws [DamagedStorage] when the bytes are not whole, and [ClosedStorage] when they are not
+/// known to be damaged.
 abstract class StorageCipher {
   Uint8List seal(Uint8List plain);
   Uint8List open(Uint8List sealed);
@@ -26,22 +45,35 @@ abstract class StorageCipher {
 class DpapiCipher implements StorageCipher {
   const DpapiCipher();
 
+  /// No dialog: a damaged file can ask for one, and the call would wait for it.
+  static const _noDialog = 1; // CRYPTPROTECT_UI_FORBIDDEN
+
   @override
   Uint8List seal(Uint8List plain) => _call(
       plain,
       (from, to) =>
-          CryptProtectData(from, nullptr, nullptr, nullptr, nullptr, 0, to));
+          CryptProtectData(from, nullptr, nullptr, nullptr, nullptr, 0, to),
+      (_) => const FileSystemException('The data could not be encrypted'));
 
   @override
   Uint8List open(Uint8List sealed) => _call(
       sealed,
       (from, to) =>
-          CryptUnprotectData(from, nullptr, nullptr, nullptr, nullptr, 0, to));
+          CryptUnprotectData(
+              from, nullptr, nullptr, nullptr, nullptr, _noDialog, to),
+      (error) => switch (error) {
+            // The second one for a file cut off in its first bytes: of what the app gives the call, only the bytes can be wrong.
+            ERROR_INVALID_DATA ||
+            ERROR_INVALID_PARAMETER =>
+              const DamagedStorage(),
+            _ => const ClosedStorage(),
+          });
 
   static Uint8List _call(
           Uint8List bytes,
           int Function(Pointer<CRYPT_INTEGER_BLOB>, Pointer<CRYPT_INTEGER_BLOB>)
-              call) =>
+              call,
+          Exception Function(int error) failure) =>
       using((alloc) {
         final data = alloc<Uint8>(bytes.length + 1);
         data.asTypedList(bytes.length).setAll(0, bytes);
@@ -49,9 +81,9 @@ class DpapiCipher implements StorageCipher {
         from.ref.cbData = bytes.length;
         from.ref.pbData = data;
         final to = alloc<CRYPT_INTEGER_BLOB>();
-        if (call(from, to) == 0 || to.ref.pbData == nullptr) {
-          throw const FormatException('DPAPI refused');
-        }
+        // Finds the function: the first use would otherwise change the error that the second one reads.
+        GetLastError();
+        if (call(from, to) == 0) throw failure(GetLastError());
         try {
           return Uint8List.fromList(to.ref.pbData.asTypedList(to.ref.cbData));
         } finally {
@@ -157,9 +189,9 @@ class WindowsSecureStorage extends FlutterSecureStoragePlatform {
     } on PathNotFoundException {
       return {};
     }
+    final plain = _cipher.open(sealed);
     try {
-      return Map<String, String>.from(
-          jsonDecode(utf8.decode(_cipher.open(sealed))) as Map);
+      return Map<String, String>.from(jsonDecode(utf8.decode(plain)) as Map);
     } on Object {
       throw const DamagedStorage();
     }
@@ -262,27 +294,27 @@ class WindowsSecureStorage extends FlutterSecureStoragePlatform {
         if (!await _sweep(turn, await _file())) _left();
       });
 
-  /// Throws when anything stayed. A damaged file goes too.
+  /// Throws when anything stayed. A file that cannot be decrypted goes too.
   @override
   Future<void> deleteAll({required Map<String, String> options}) =>
       _run(_clear);
 
-  /// Whether the stored values are there and cannot be read ([DamagedStorage]).
-  Future<bool> damaged() => _run((turn) async {
+  /// Why the stored values cannot be known, or null when they are. Any other error (a file held open) is thrown: it says nothing about them.
+  Future<UnreadableStorage?> problem() => _run((turn) async {
         try {
           await _load(turn);
-          return false;
-        } on DamagedStorage {
-          return true;
+          return null;
+        } on UnreadableStorage catch (e) {
+          return e;
         }
       });
 
-  /// Deletes a damaged file, when the user gave it up. One that can be read (again) stays.
-  Future<void> discardDamaged() => _run((turn) async {
+  /// Deletes the file, when the user gave it up because of [confirmed]. One that can be read (again), or not for another reason than the user was told, stays.
+  Future<void> discard(UnreadableStorage confirmed) => _run((turn) async {
         try {
           await _load(turn);
-        } on DamagedStorage {
-          await _clear(turn);
+        } on UnreadableStorage catch (e) {
+          if (e.runtimeType == confirmed.runtimeType) await _clear(turn);
         }
       });
 }
@@ -292,7 +324,7 @@ class _Turn {
   bool over = false;
 }
 
-/// What the start of the app asks about the stored data when it cannot be read. Only a Windows build can answer "damaged".
+/// What the start of the app asks about the stored data when it cannot be read. Only a Windows build has an answer.
 class SavedData {
   const SavedData();
 
@@ -302,9 +334,10 @@ class SavedData {
         _ => null,
       };
 
-  /// The data is there but damaged: trying again will hardly help.
-  Future<bool> damaged() async => await _windows?.damaged() ?? false;
+  /// See [WindowsSecureStorage.problem].
+  Future<UnreadableStorage?> problem() async => _windows?.problem();
 
-  /// The user gave the damaged data up.
-  Future<void> discard() async => _windows?.discardDamaged();
+  /// See [WindowsSecureStorage.discard].
+  Future<void> discard(UnreadableStorage confirmed) async =>
+      _windows?.discard(confirmed);
 }

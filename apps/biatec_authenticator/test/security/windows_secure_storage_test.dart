@@ -14,27 +14,33 @@ import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage
 import 'package:flutter_secure_storage_windows/flutter_secure_storage_windows.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Notices any change, as DPAPI does.
+/// Notices any change, as DPAPI does, and names a key.
 class _TestCipher implements StorageCipher {
   const _TestCipher();
 
   @override
   Uint8List seal(Uint8List plain) =>
-      Uint8List.fromList([...sha256.convert(plain).bytes, ...plain]);
+      Uint8List.fromList(
+          [...sha256.convert(plain).bytes, ...Uint8List(16), ...plain]);
 
   @override
   Uint8List open(Uint8List sealed) {
-    if (sealed.length < 32) throw const FormatException();
-    final plain = sealed.sublist(32);
+    if (sealed.length < 48) throw const DamagedStorage();
+    final plain = sealed.sublist(48);
     if ('${sha256.convert(plain)}' != '${Digest(sealed.sublist(0, 32))}') {
-      throw const FormatException();
+      throw const DamagedStorage();
     }
+    if (sealed.sublist(32, 48).any((b) => b != 0)) throw const ClosedStorage();
     return plain;
   }
 }
 
 final StorageCipher _cipher =
     Platform.isWindows ? const DpapiCipher() : const _TestCipher();
+
+/// [sealed], as if it needed a key that Windows does not have (now). In a DPAPI file bytes 24 to 39 name the key; [_TestCipher] has one there too.
+Uint8List _otherKey(Uint8List sealed) =>
+    Uint8List.fromList(sealed)..[33] ^= 0x41;
 
 const _busy = FileSystemException('used by another program');
 
@@ -43,6 +49,9 @@ base class _Disk extends IOOverrides {
   /// The next write puts half of its bytes on the disk and then waits for this.
   Completer<void>? stopsHalfWay;
   final halfWay = Completer<void>();
+
+  /// Every write: the file, and whether it was flushed.
+  final writes = <(String, bool)>[];
 
   /// How many reads, renames and deletes are refused.
   int refuseReads = 0, refuseRenames = 0, refuseDeletes = 0;
@@ -80,6 +89,7 @@ class _File implements File {
   @override
   Future<File> writeAsBytes(List<int> bytes,
       {FileMode mode = FileMode.write, bool flush = false}) async {
+    _disk.writes.add((path, flush));
     final stop = _disk.stopsHalfWay;
     _disk.stopsHalfWay = null;
     if (stop != null) {
@@ -167,6 +177,9 @@ void main() {
     await Future.wait(writes);
     expect(await storages[0].readAll(), {for (var i = 0; i < 20; i++) 'k$i': '$i'});
     expect(await after, '19', reason: 'a read sees what was asked for before it');
+    expect(disk.writes, hasLength(22));
+    expect(disk.writes.every((w) => w.$2), isTrue, reason: 'on the disk before it takes the place of the old file');
+    expect({file.path, for (final w in disk.writes) w.$1}, hasLength(23), reason: 'every write has a file of its own');
   });
 
   test('the computer stops half way through a write: the old values are there, and what the write left is deleted', () async {
@@ -194,14 +207,19 @@ void main() {
     expect(leftover.existsSync(), isFalse);
   });
 
-  for (final (name, damage) in <(String, Uint8List Function(Uint8List))>[
-    ('empty', (_) => Uint8List(0)),
-    ('cut off', (whole) => whole.sublist(0, whole.length ~/ 2)),
-    ('all zeros', (whole) => Uint8List(whole.length)),
-    ('not an object', (_) => sealed(['x'])),
-    ('not text values', (_) => sealed({'enrollment': 1})),
+  const damaged = DamagedStorage(), closed = ClosedStorage();
+  for (final (name, damage, problem) in <(String, Uint8List Function(Uint8List), UnreadableStorage)>[
+    ('damaged: empty', (_) => Uint8List(0), damaged),
+    ('damaged: its first bytes', (whole) => whole.sublist(0, 10), damaged),
+    ('damaged: cut off', (whole) => whole.sublist(0, whole.length ~/ 2), damaged),
+    ('damaged: all zeros', (whole) => Uint8List(whole.length), damaged),
+    ('damaged: one byte', (whole) => Uint8List.fromList(whole)..last ^= 1, damaged),
+    ('damaged: not an object', (_) => sealed(['x']), damaged),
+    ('damaged: not text values', (_) => sealed({'enrollment': 1}), damaged),
+    ('whole, but its key is refused', _otherKey, closed),
   ]) {
-    test('a damaged file ($name) is not "nothing stored", and stays until the user gives it up', () async {
+    final refused = throwsA(predicate((e) => identical(e, problem)));
+    test('a file that is not opened ($name) is not "nothing stored", and stays until the user gives it up', () async {
       await write(start(), 'enrollment', 'RECORD');
       final bytes = damage(file.readAsBytesSync());
       file.writeAsBytesSync(bytes);
@@ -209,16 +227,17 @@ void main() {
       final s = start();
       FlutterSecureStoragePlatform.instance = s;
       for (var i = 0; i < 2; i++) {
-        await expectLater(read(s, 'enrollment'), throwsA(isA<DamagedStorage>()));
-        await expectLater(write(s, 'theme', 'dark'), throwsA(isA<DamagedStorage>()));
-        await expectLater(s.delete(key: 'theme', options: const {}), throwsA(isA<DamagedStorage>()));
+        await expectLater(read(s, 'enrollment'), refused);
+        await expectLater(write(s, 'theme', 'dark'), refused);
+        await expectLater(s.delete(key: 'theme', options: const {}), refused);
       }
       expect(file.readAsBytesSync(), bytes);
-      expect(await const SavedData().damaged(), isTrue);
-      expect(file.readAsBytesSync(), bytes, reason: 'asking deletes nothing');
+      expect(await const SavedData().problem(), same(problem));
+      await const SavedData().discard(problem == damaged ? closed : damaged);
+      expect(file.readAsBytesSync(), bytes, reason: 'the user was not told that');
 
-      await const SavedData().discard();
-      expect(await const SavedData().damaged(), isFalse);
+      await const SavedData().discard(problem);
+      expect(await const SavedData().problem(), isNull);
       expect(await read(s, 'enrollment'), isNull);
       await write(s, 'enrollment', 'NEW');
       expect(await read(start(), 'enrollment'), 'NEW');
@@ -228,14 +247,33 @@ void main() {
   test('a file that can be read again is not given up', () async {
     FlutterSecureStoragePlatform.instance = start();
     await write(FlutterSecureStoragePlatform.instance, 'a', '1');
-    await const SavedData().discard();
+    await const SavedData().discard(damaged);
+    await const SavedData().discard(closed);
     expect(await read(start(), 'a'), '1');
   });
 
-  test('a phone never says "damaged"', () async {
+  test('a file that another program holds is neither damaged nor closed, and is not given up', () async {
+    FlutterSecureStoragePlatform.instance = start();
+    await write(FlutterSecureStoragePlatform.instance, 'a', '1');
+    disk.refuseReads = 1 << 30;
+    await Future.wait([
+      expectLater(const SavedData().problem(), throwsA(isA<FileSystemException>())),
+      expectLater(const SavedData().discard(damaged), throwsA(isA<FileSystemException>())),
+      expectLater(const SavedData().discard(closed), throwsA(isA<FileSystemException>())),
+    ]);
+    disk.refuseReads = 0;
+    expect(await read(start(), 'a'), '1');
+  });
+
+  test('a damaged file that asks for a dialog of Windows opens none', () {
+    final bytes = _cipher.seal(utf8.encode('{}'))..[40] ^= 1;
+    expect(() => _cipher.open(bytes), throwsA(isA<UnreadableStorage>()));
+  }, skip: Platform.isWindows ? false : 'needs Windows', timeout: const Timeout(Duration(seconds: 20)));
+
+  test('a phone has no answer', () async {
     FlutterSecureStorage.setMockInitialValues({'a': '1'});
-    expect(await const SavedData().damaged(), isFalse);
-    await const SavedData().discard();
+    expect(await const SavedData().problem(), isNull);
+    await const SavedData().discard(damaged);
     expect(await const FlutterSecureStorage().read(key: 'a'), '1');
   });
 
