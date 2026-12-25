@@ -4,16 +4,17 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -66,7 +67,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) { activity = binding.activity as? FragmentActivity }
     override fun onDetachedFromActivity() { activity = null }
 
-    private val ks: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    private val ks: KeyStore get() = PerUseKey.store
 
     // Keystore work (key generation, signing) can take hundreds of milliseconds, StrongBox more: it runs off the platform thread and the
     // result is posted back to it, as MethodChannel requires.
@@ -98,6 +99,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val method = call.method
+        val asked = OpenPrompt.cancels
         val data = call.argument<ByteArray>("data")
         val flight = method == "signApproval"
         if (flight && !promptActive.compareAndSet(false, true)) {
@@ -124,7 +126,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
                     // The key of an install from before the two keys, under its old random alias: still found and signed with in single-key mode.
                     "loadLegacy" -> once.success(publicOf(legacyAlias(call), false))
                     "signLegacy" -> once.success(signWith(legacyAlias(call), data))
-                    "signApproval" -> signApproval(data, call.argument<String>("title"), call.argument<String>("subtitle"), call.argument<String>("cancel"), once)
+                    "signApproval" -> signApproval(asked, data, call.argument<String>("title"), call.argument<String>("subtitle"), call.argument<String>("cancel"), once)
                     "deleteKeys" -> { deleteKeys(); once.success(null) }
                     // The single key of an install from before the two keys, by its alias.
                     "delete" -> {
@@ -137,6 +139,9 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
                 }
             } catch (e: PluginError) {
                 once.error(e.code, e.message ?: "", e.details)
+            } catch (e: java.security.InvalidKeyException) {
+                if (e is KeyPermanentlyInvalidatedException) once.error("keystore_error", "The keystore could not do that")
+                else once.error("phone_locked", "The keystore treats the phone as locked")
             } catch (e: Throwable) {
                 // Throwable, not Exception: a class that is missing on an old API level must still answer Dart instead of leaving the call open.
                 once.error("keystore_error", "The keystore could not do that")
@@ -182,13 +187,14 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
      * keystore releases the key for this one operation only after BiometricPrompt reports a strong biometric. Strong biometrics only: no
      * setNegativeButtonText-less device-credential mode, so the PIN can never stand in for the fingerprint or face.
      */
-    private fun signApproval(data: ByteArray?, title: String?, subtitle: String?, cancel: String?, result: Once) {
+    private fun signApproval(asked: Int, data: ByteArray?, title: String?, subtitle: String?, cancel: String?, result: Once) {
         // The words of the prompt come from Dart, in the app's language; the system refuses an empty title or button.
         if (data == null || title.isNullOrBlank() || cancel.isNullOrBlank()) return result.error("bad_args", "data, title and cancel are required")
         val host = activity ?: return result.error("no_activity", "No screen to ask on")
+        // A keystore that does not answer is not a key that is gone.
         val key = try {
-            ks.getKey(APPROVAL_ALIAS, null) as? PrivateKey
-        } catch (e: Exception) {
+            PerUseKey.find(APPROVAL_ALIAS) as? PrivateKey
+        } catch (e: KeyPermanentlyInvalidatedException) {
             null
         }
         if (key == null) {
@@ -199,8 +205,11 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
         try {
             signature.initSign(key)
         } catch (e: KeyPermanentlyInvalidatedException) {
-            stateCache = Pair("approval_key_invalidated", System.currentTimeMillis())
+            stateCache = Pair("approval_key_invalidated", SystemClock.elapsedRealtime())
             return result.error("approval_key_invalidated", "The approval key was invalidated")
+        } catch (e: java.security.InvalidKeyException) {
+            // The key needs an unlocked phone, and one that was unlocked with a weaker biometric does not count (Android 12 and later).
+            return result.error("phone_locked", "The keystore treats the phone as locked")
         }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title.take(80))
@@ -247,7 +256,9 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
         }
         host.runOnUiThread {
             try {
-                BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback).authenticate(info, BiometricPrompt.CryptoObject(signature))
+                OpenPrompt.show(host, info, BiometricPrompt.CryptoObject(signature), asked, callback) { busy ->
+                    if (busy) result.error("prompt_active", "Another prompt is already open") else result.error("cancelled", "The app locked")
+                }
             } catch (e: Throwable) {
                 result.error("auth_failed", "The biometric check could not start")
             }
@@ -343,8 +354,9 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
 
     private fun deleteKeys() {
         stateCache = null
-        if (ks.containsAlias(APPROVAL_ALIAS)) ks.deleteEntry(APPROVAL_ALIAS)
-        if (ks.containsAlias(PRESENCE_ALIAS)) ks.deleteEntry(PRESENCE_ALIAS)
+        // Not asked for first, see PerUseKey.delete.
+        ks.deleteEntry(APPROVAL_ALIAS)
+        ks.deleteEntry(PRESENCE_ALIAS)
         markers.edit().clear().apply()
     }
 
@@ -358,38 +370,41 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
 
     private fun keysState(): String {
         val cached = stateCache
-        if (cached != null && System.currentTimeMillis() - cached.second < STATE_TTL_MS) return cached.first
+        if (cached != null && SystemClock.elapsedRealtime() - cached.second < STATE_TTL_MS) return cached.first
         val state = probeKeysState()
-        stateCache = Pair(state, System.currentTimeMillis())
+        stateCache = Pair(state, SystemClock.elapsedRealtime())
         return state
     }
 
     private fun probeKeysState(): String {
         val gone = if (markers.getBoolean(MARKER, false)) "approval_key_invalidated" else "missing"
-        if (!ks.containsAlias(APPROVAL_ALIAS)) return gone
-        // "ok" only when the approval key was really loaded and a signature can be started with it. A key that cannot be recovered is invalidated.
+        // "ok" only when the approval key was really loaded and a signature can be started with it.
         val key = try {
-            ks.getKey(APPROVAL_ALIAS, null) as? PrivateKey
+            PerUseKey.find(APPROVAL_ALIAS) as? PrivateKey
         } catch (e: KeyPermanentlyInvalidatedException) {
             return "approval_key_invalidated"
-        } catch (e: java.security.UnrecoverableKeyException) {
-            return "approval_key_invalidated"
         } ?: return gone
-        if (!ks.containsAlias(PRESENCE_ALIAS)) return "missing"
+        if (PerUseKey.find(PRESENCE_ALIAS) == null) return "missing"
         return try {
             // For a per-use key this only starts the operation: it throws when the key was invalidated and asks for nothing.
             Signature.getInstance("SHA256withECDSA").initSign(key)
             "ok"
         } catch (e: KeyPermanentlyInvalidatedException) {
             "approval_key_invalidated"
-        } catch (e: java.security.InvalidKeyException) {
-            "approval_key_invalidated"
+        } catch (e: UserNotAuthenticatedException) {
+            "ok" // There and not ended: the phone counts as locked for it. The signature says so.
         }
         // Anything else (the keystore is busy) is thrown: Dart then keeps the state it had, and never reads it as ok.
     }
 
     private fun publicOf(alias: String, approval: Boolean): Map<String, Any>? {
-        val cert = ks.getCertificate(alias) ?: return null
+        val cert = ks.getCertificate(alias)
+        if (cert == null) {
+            // Also the answer of a keystore that could not be reached. Without a clear "no such key" the keys would be made again over good ones.
+            val there = try { PerUseKey.find(alias) != null } catch (e: KeyPermanentlyInvalidatedException) { false }
+            if (there) throw KeystoreUnavailable()
+            return null
+        }
         val pub = cert.publicKey as ECPublicKey
         val info = keyInfo(alias)
         return mapOf(

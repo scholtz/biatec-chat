@@ -4,6 +4,8 @@ import 'package:biatec_authenticator/approvals/approval_client.dart';
 import 'package:biatec_authenticator/approvals/history_store.dart';
 import 'package:biatec_authenticator/config.dart';
 import 'package:biatec_authenticator/links/link_services.dart';
+import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
+import 'package:biatec_authenticator/lock/lock_controller.dart';
 import 'package:biatec_authenticator/main.dart';
 import 'package:biatec_authenticator/security/settings_controller.dart';
 import 'package:biatec_authenticator/shell/shell_controller.dart';
@@ -13,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../security/fake_proof.dart';
 import '../codes/support.dart';
+import '../lock/support.dart';
 import '../shell/app_shell_test.dart' show ShellRig;
 import 'link_flow_test.dart' show FakeLinkServer;
 
@@ -62,8 +65,8 @@ class _Rig {
   /// What the fake scanner reads.
   String scanned = _uri;
 
-  Future<void> pump(WidgetTester tester) async {
-    final codes = await CodesRig.create();
+  Future<void> pump(WidgetTester tester, {LockController? lock}) async {
+    final codes = await CodesRig.create(lock: lock);
     tester.view.physicalSize = const Size(400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -248,5 +251,81 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('link-a-service')), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('the lock (T-281, BCHAT-081)', () {
+    ({LockController lock, FakeAuthenticator auth}) locks() {
+      final auth = FakeAuthenticator();
+      final lock = LockController(authenticator: auth, store: MemoryLockStore());
+      addTearDown(lock.dispose);
+      return (lock: lock, auth: auth);
+    }
+
+    testWidgets('lies over the link screen, also with the code half typed, and gives both back', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final l = locks();
+      final rig = _Rig();
+      await rig.pump(tester, lock: l.lock);
+      await tester.pumpAndSettle();
+      await rig.deepLink(tester, _uri);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '12');
+      expect(find.text('bank.example'), findsOneWidget);
+
+      l.auth.outcome = BiometricOutcome.cancelled;
+      l.lock.lock();
+      await tester.pumpAndSettle();
+      expect(find.text('bank.example'), findsNothing);
+      expect(spoken(tester), isNot(contains('bank.example')));
+      expectCovered(tester);
+
+      l.auth.outcome = BiometricOutcome.success;
+      await tester.tap(find.byKey(const Key('unlock')));
+      await tester.pumpAndSettle();
+      expect(find.text('bank.example'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
+      expect(rig.server.fetches, 1, reason: 'the same screen, not a new one');
+      expect(rig.server.posted, isEmpty);
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a deep link that arrives while locked waits: nothing is fetched before the unlock', (tester) async {
+      final l = locks();
+      final rig = _Rig();
+      await rig.pump(tester, lock: l.lock);
+      await tester.pumpAndSettle();
+      l.auth.outcome = BiometricOutcome.cancelled;
+      l.lock.lock();
+      await tester.pumpAndSettle();
+      await rig.deepLink(tester, _uri);
+      await tester.pumpAndSettle();
+      expect(rig.server.fetches, 0);
+      expectCovered(tester);
+      l.auth.outcome = BiometricOutcome.success;
+      await tester.tap(find.byKey(const Key('unlock')));
+      await tester.pumpAndSettle();
+      expect(find.text('bank.example'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the camera is off under it', (tester) async {
+      final l = locks();
+      final rig = _Rig();
+      await rig.pump(tester, lock: l.lock);
+      rig.shellRig.shell.select(AppTab.settings);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('linked-services')));
+      await tester.tap(find.byKey(const Key('linked-services')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('link-a-service')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fake-scan')), findsOneWidget);
+      l.auth.outcome = BiometricOutcome.cancelled;
+      l.lock.lock();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fake-scan'), skipOffstage: false), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

@@ -31,6 +31,7 @@ class AddRefused implements Exception {
 class CodesController extends ChangeNotifier {
   CodesController(this.services) {
     _removeHook = services.lock.addLockListener(wipe);
+    services.lock.addListener(_onLock);
   }
 
   final CodesServices services;
@@ -91,8 +92,33 @@ class CodesController extends ChangeNotifier {
   /// A time saved more than this far ahead of the clock was saved while the clock ran fast: it is not a floor, or a corrected clock would hide the codes until that date.
   static const aheadLimit = Duration(days: 30);
 
+  bool _locked = false;
+
+  /// The list stays under the lock without its secrets; they are read again when the app opens.
+  void _onLock() {
+    if (!services.lock.isUnlocked) {
+      _locked = true;
+    } else if (_locked) {
+      _locked = false;
+      load();
+    }
+  }
+
+  Future<void>? _loading;
+
+  /// Completes when no load is running.
+  Future<void> get settled async => _loading;
+
   /// Opens the vault and reads every account. Each secret read may ask for the fingerprint (the app's own unlock covers the first 30 seconds).
-  Future<void> load() async {
+  Future<void> load() {
+    late final Future<void> run;
+    run = _load().whenComplete(() {
+      if (identical(_loading, run)) _loading = null;
+    });
+    return _loading = run;
+  }
+
+  Future<void> _load() async {
     final load = ++_loads;
     final epoch = ++_epoch;
     _phase = CodesPhase.loading;
@@ -132,6 +158,8 @@ class CodesController extends ChangeNotifier {
       _fail(CodesTexts.of().text('biometricsChanged'));
     } on VaultAuthFailed {
       _fail(CodesTexts.of().text('authFailedTryAgain'));
+    } on VaultNotOpening {
+      _fail(CodesTexts.of().text('notOpening'));
     } on VaultRolledBack {
       _fail(CodesTexts.of().text('rolledBack'));
     } on VaultCorrupt {
@@ -181,6 +209,8 @@ class CodesController extends ChangeNotifier {
   }
 
   Future<CodeEntry> _addNow(OtpAccount account) async {
+    // Just unlocked: a copy is only noticed against the whole list.
+    await _loading;
     if (_phase == CodesPhase.failed) {
       throw AddRefused(CodesTexts.of().text('addWhileFailed'));
     }
@@ -193,7 +223,13 @@ class CodesController extends ChangeNotifier {
       }
     }
     final epoch = _epoch;
-    final info = await services.vault.add(account);
+    final VaultAccountInfo info;
+    try {
+      info = await services.vault.add(account);
+    } on VaultBiometricsChanged {
+      services.lock.markBiometricsChanged();
+      rethrow;
+    }
     final entry = CodeEntry(info, account.copyWith(id: info.id));
     if (_disposed || epoch != _epoch) {
       // Locked while the vault was sealing it: saved, but not kept in memory.
@@ -302,6 +338,7 @@ class CodesController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    services.lock.removeListener(_onLock);
     _removeHook();
     _wipeEntries();
     super.dispose();

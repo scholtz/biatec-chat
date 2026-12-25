@@ -24,6 +24,8 @@ import 'support.dart';
 
 class _Pass implements BiometricGate {
   @override
+  Future<T> whileOpen<T>(Future<T> Function() ask) => ask();
+  @override
   Future<bool> confirm(String reason) async => true;
 }
 

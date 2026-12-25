@@ -32,6 +32,11 @@ class VaultAuthFailed extends VaultException {
   const VaultAuthFailed() : super('The biometric check did not succeed.');
 }
 
+/// The biometric succeeded and the platform still does not open the key, without saying why (a phone that was last unlocked with a weaker face check, say). Nothing is lost: it may open after the phone was locked and unlocked with its PIN.
+class VaultNotOpening extends VaultException {
+  const VaultNotOpening() : super('The keystore does not open the key now.');
+}
+
 /// The vault file or one of its records is not what the vault wrote: changed, cut short, swapped, or an older version. Nothing from it is used.
 class VaultCorrupt extends VaultException {
   const VaultCorrupt(super.message);
@@ -59,13 +64,25 @@ abstract class VaultKeyStore {
   /// The app locked: whatever the platform remembers of the last biometric (an authenticated context) is dropped, so the next secret read asks again.
   Future<void> endSession();
 
+  /// Whether the secret key stopped working because the phone's biometrics changed. Asks the user for nothing.
+  Future<bool> secretLost();
+
+  /// Whether secrets may still be sealed with a key that the phone's PIN opens and a new fingerprint does not end: the key the first releases made on Android 9 and 10. [TotpVault.upgradeKeys] seals them again.
+  Future<bool> hasWeakKey();
+
+  /// [sealed], a secret of the weak key, sealed with the proper one; a value that already is comes back as it was. Asks for the biometric unless one was just given.
+  Future<Uint8List> reseal(Uint8List sealed, Uint8List aad);
+
+  /// Deletes the weak key. Whatever is still sealed with it is lost. With [sealedAgain] there are secrets that now open only with the proper key: the platform refuses unless that one is safely stored.
+  Future<void> dropWeakKey({required bool sealedAgain});
+
   /// Removes both keys, for a reset. The vault file can no longer be opened afterwards.
   Future<void> deleteKeys();
 }
 
 /// Talks to the native vault key code over a platform channel.
 ///
-/// The native side (`VaultPlugin.kt`, `VaultPlugin.swift`) implements `seal`, `open` and `deleteKeys`, each `seal` and `open` taking `purpose` (`metadata` or `secret`), `data`, `aad`, and the words of the prompt that opens the secret key, `title` and `cancel`, in the language of the app. It answers errors with the codes `biometrics_changed`, `auth_failed` and `bad_data`.
+/// The native side (`VaultPlugin.kt`, `VaultPlugin.swift`) implements `seal`, `open`, `secretLost`, `endSession` and `deleteKeys` (Android also `hasWeakKey`, `reseal` and `dropWeakKey`), each `seal` and `open` taking `purpose` (`metadata` or `secret`), `data`, `aad`, and the words of the prompt that opens the secret key, `title` and `cancel`, in the language of the app. It answers errors with the codes `biometrics_changed`, `auth_failed`, `not_opening` and `bad_data`.
 class PlatformVaultKeyStore implements VaultKeyStore {
   const PlatformVaultKeyStore(
       [this._channel = const MethodChannel('io.biatec.authenticator/vault')]);
@@ -95,6 +112,8 @@ class PlatformVaultKeyStore implements VaultKeyStore {
           throw const VaultBiometricsChanged();
         case 'auth_failed':
           throw const VaultAuthFailed();
+        case 'not_opening':
+          throw const VaultNotOpening();
         case 'bad_data':
           throw const VaultCorrupt('A sealed value did not verify.');
         default:
@@ -112,6 +131,38 @@ class PlatformVaultKeyStore implements VaultKeyStore {
   Future<Uint8List> open(
           VaultKeyPurpose purpose, Uint8List sealed, Uint8List aad) =>
       _call('open', purpose, sealed, aad);
+
+  Future<bool> _ask(String method) async {
+    try {
+      return await _channel.invokeMethod<bool>(method) ?? false;
+    } on MissingPluginException {
+      // iOS has no weak key, and a Windows build neither: its keys are not tied to the biometrics.
+      return false;
+    } on PlatformException catch (e) {
+      if (e.code == 'not_opening') throw const VaultNotOpening();
+      throw const VaultException('The keystore could not do that.');
+    }
+  }
+
+  @override
+  Future<bool> secretLost() => _ask('secretLost');
+
+  @override
+  Future<bool> hasWeakKey() => _ask('hasWeakKey');
+
+  @override
+  Future<Uint8List> reseal(Uint8List sealed, Uint8List aad) =>
+      _call('reseal', VaultKeyPurpose.secret, sealed, aad);
+
+  @override
+  Future<void> dropWeakKey({required bool sealedAgain}) async {
+    try {
+      await _channel
+          .invokeMethod<void>('dropWeakKey', {'sealedAgain': sealedAgain});
+    } on PlatformException {
+      throw const VaultException('The keystore could not do that.');
+    }
+  }
 
   @override
   Future<void> endSession() async {

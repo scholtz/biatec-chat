@@ -16,10 +16,14 @@ const FlutterSecureStorage deviceBoundStorage = FlutterSecureStorage(
 const enrollmentStorageKey = 'biatec.enrollment';
 const enrollmentAliasStorageKey = 'biatec.enrollment.alias';
 const historyStorageKey = 'biatec.approvals.history';
+
+/// Set while the enrollment was given up after the phone's biometrics changed (`DeviceRelease`): the history does not show then.
+const releasedStorageKey = 'biatec.enrollment.released';
 const secureStorageKeys = [
   enrollmentStorageKey,
   enrollmentAliasStorageKey,
   historyStorageKey,
+  releasedStorageKey,
 ];
 
 /// Puts the changes of one secure storage that read a value and write it back one after another, and the erase of the whole storage among them, so no change is

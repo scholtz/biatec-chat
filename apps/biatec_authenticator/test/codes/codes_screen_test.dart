@@ -267,6 +267,26 @@ void main() {
           reason: 'hidden again');
       await leave(tester);
     });
+
+    testWidgets('a code that was uncovered is hidden again after a lock',
+        (tester) async {
+      final rig = await CodesRig.create(now: base);
+      await rig.addAccount(account(seed: 1));
+      rig.prefs.reveal = true;
+      await pumpCodes(tester, rig);
+      final id = (await rig.vault.list()).single.id;
+      String text() =>
+          tester.widget<Text>(find.byKey(Key('code-text-$id'))).data!;
+      await tester.tap(find.byKey(Key('copy-$id')));
+      await settle(tester);
+      expect(text(), isNot('••• •••'));
+      rig.lock.lock();
+      await settle(tester);
+      await rig.lock.unlock();
+      await settle(tester);
+      expect(text(), '••• •••');
+      await leave(tester);
+    });
   });
 
   group('the ticker', () {

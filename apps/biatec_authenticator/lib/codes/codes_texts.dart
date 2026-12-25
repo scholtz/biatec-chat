@@ -87,6 +87,8 @@ class CodesTexts extends Texts {
         'Your fingerprints or face changed, so the codes cannot be opened.',
     'authFailedTryAgain':
         'The fingerprint or face check did not pass. Try again.',
+    'notOpening':
+        'Your phone does not open the codes right now. Nothing was deleted. Lock the phone, unlock it with its PIN or your fingerprint, then try again. If that does not help, restart the phone.',
     'rolledBack':
         'The saved accounts are older than what this phone has seen, so they are not opened. Restore them from your backup file.',
     'corrupt':
@@ -184,7 +186,11 @@ class CodesTexts extends Texts {
     'addAllFailed':
         'The accounts could not all be added. Open the list to see which are there, and try again.',
     'afterBiometrics':
-        'The accounts that were on this phone cannot be opened any more. Restoring a backup replaces them with the accounts in the file.',
+        'First you see what is in the file, and what happens to the accounts on this phone. Nothing changes before you confirm.',
+    'restoreReplaces':
+        'The accounts that were on this phone cannot be opened any more. The accounts in the file replace them.',
+    'restoreAdds':
+        'The accounts on this phone can still be opened, so they stay as they are. The accounts in the file are added; one that is already here is not added again.',
     'nothingAdded': 'Nothing was added',
     'notAllAdded': 'Not every account was added',
     'restored': 'Restored',
@@ -270,6 +276,8 @@ class CodesTexts extends Texts {
         'Vaše odtlačky prstov alebo tvár sa zmenili, preto sa kódy nedajú otvoriť.',
     'authFailedTryAgain':
         'Overenie odtlačkom prsta alebo tvárou neprešlo. Skúste to znova.',
+    'notOpening':
+        'Telefón teraz neotvorí kódy. Nič sa nevymazalo. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova. Ak to nepomôže, reštartujte telefón.',
     'rolledBack':
         'Uložené účty sú staršie než tie, ktoré už tento telefón zaznamenal, preto sa neotvoria. Obnovte ich zo záložného súboru.',
     'corrupt':
@@ -365,7 +373,11 @@ class CodesTexts extends Texts {
     'addAllFailed':
         'Nepodarilo sa pridať všetky účty. Otvorte zoznam, pozrite sa, ktoré tam sú, a skúste to znova.',
     'afterBiometrics':
-        'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Obnovením zo zálohy ich nahradíte účtami zo súboru.',
+        'Najprv uvidíte, čo je v súbore a čo sa stane s účtami v tomto telefóne. Kým to nepotvrdíte, nič sa nezmení.',
+    'restoreReplaces':
+        'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Nahradia ich účty zo súboru.',
+    'restoreAdds':
+        'Účty v tomto telefóne sa stále dajú otvoriť, preto zostanú bez zmeny. Účty zo súboru sa k nim pridajú; ten, ktorý tu už je, sa nepridá znova.',
     'nothingAdded': 'Nič sa nepridalo',
     'notAllAdded': 'Nepridali sa všetky účty',
     'restored': 'Obnovené',

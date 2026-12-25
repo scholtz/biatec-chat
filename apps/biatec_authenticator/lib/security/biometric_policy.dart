@@ -10,7 +10,7 @@ import 'pin_prompt.dart';
 ///
 /// Android uses `BiometricPrompt` with `BIOMETRIC_STRONG` (Class 3) only; iOS uses the `LAContext` policy `deviceOwnerAuthenticationWithBiometrics`, which excludes the passcode, with the fallback button hidden. The device PIN, pattern and password never open anything, and there is no other way in. (`local_auth` is not used: on Android its biometric-only mode also accepts weak biometrics.)
 ///
-/// The native side answers `status` with `available`, `none_enrolled`, `no_hardware` or `unavailable`, and `authenticate` (arguments `reason` and `cancel`, the word on the button that closes the prompt) with `success`, `cancelled`, `failed`, `lockout`, `none_enrolled` or `unavailable`. It calls `screenLocked` on the channel when the screen locks. A Windows build on a computer without Windows Hello answers `authenticate` with `pin_required`: the app then asks for its own PIN ([askPin]) and calls again with the argument `pin`, which the TPM checks.
+/// The native side answers `status` with `available`, `changed`, `unclear`, `none_enrolled`, `no_hardware` or `unavailable`, and `authenticate` (arguments `reason` and `cancel`, the word on the button that closes the prompt) with `success`, `unclear`, `cancelled`, `failed`, `lockout`, `none_enrolled` or `unavailable`. It calls `screenLocked` on the channel when the screen locks. `cancel` closes an open prompt and `accept` makes the enrolled set the known one; a Windows build has neither, and never answers `changed` or `unclear`: Windows Hello does not tell an app that a face or finger was added. A Windows build on a computer without Windows Hello answers `authenticate` with `pin_required`: the app then asks for its own PIN ([askPin]) and calls again with the argument `pin`, which the TPM checks.
 class PlatformBiometricAuthenticator implements BiometricAuthenticator {
   PlatformBiometricAuthenticator(
       [this._channel =
@@ -32,6 +32,8 @@ class PlatformBiometricAuthenticator implements BiometricAuthenticator {
     try {
       return switch (await _channel.invokeMethod<String>('status')) {
         'available' => BiometricStatus.available,
+        'changed' => BiometricStatus.changed,
+        'unclear' => BiometricStatus.unclear,
         'none_enrolled' => BiometricStatus.noneEnrolled,
         'no_hardware' => BiometricStatus.noHardware,
         // Anything else, including an answer this version does not know, is not "available".
@@ -43,18 +45,39 @@ class PlatformBiometricAuthenticator implements BiometricAuthenticator {
   }
 
   @override
+  Future<void> cancel() async {
+    closePinDialog();
+    try {
+      await _channel.invokeMethod<void>('cancel');
+    } on Object {
+      // No prompt to close here. A late answer is not used anyway: the lock counts its attempts.
+    }
+  }
+
+  @override
+  Future<void> acceptChange() async {
+    try {
+      await _channel.invokeMethod<void>('accept');
+    } on MissingPluginException {
+      // A platform that never reports a change.
+    }
+  }
+
+  @override
   Future<BiometricOutcome> authenticate(String reason) async {
+    final closed = pinDialogsClosed;
     try {
       final cancel = KeyTexts.of().text('cancelButton');
       var answer = await _channel.invokeMethod<String>('authenticate', {'reason': reason, 'cancel': cancel});
       if (answer == 'pin_required') {
         // A Windows enrollment without Windows Hello: the app asks for its own PIN, and the TPM checks it.
-        final pin = await askPin(create: false, reason: reason);
+        final pin = await askPin(create: false, reason: reason, closed: closed);
         if (pin == null) return BiometricOutcome.cancelled;
         answer = await _channel.invokeMethod<String>('authenticate', {'reason': reason, 'cancel': cancel, 'pin': pin});
       }
       return switch (answer) {
         'success' => BiometricOutcome.success,
+        'unclear' => BiometricOutcome.unclear,
         'cancelled' => BiometricOutcome.cancelled,
         'lockout' => BiometricOutcome.lockout,
         'none_enrolled' => BiometricOutcome.noneEnrolled,

@@ -24,20 +24,26 @@ public class VaultPlugin: NSObject, FlutterPlugin {
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         let method = call.method
         let args = call.arguments as? [String: Any]
+        let asked = BiometricChannel.cancels
         // Secure Enclave work and the biometric prompt block: off the main thread, with the result posted back to it.
         DispatchQueue.global(qos: .userInitiated).async {
-            let value = self.run(method, args)
+            let value = self.run(method, args, asked)
             DispatchQueue.main.async { result(value) }
         }
     }
 
-    private func run(_ method: String, _ args: [String: Any]?) -> Any? {
+    private func run(_ method: String, _ args: [String: Any]?, _ asked: Int) -> Any? {
         switch method {
         case "endSession":
             // The app locked: the authenticated context is dropped, so the next secret read asks for Face ID or Touch ID again.
             sharedContext?.invalidate()
             sharedContext = nil
             return nil
+        case "secretLost":
+            guard let lost = VaultPlugin.secretLost() else {
+                return FlutterError(code: "keystore_error", message: "The keychain gave no answer", details: nil)
+            }
+            return lost
         case "deleteKeys":
             for purpose in ["metadata", "secret"] {
                 SecItemDelete(keyQuery(purpose) as CFDictionary)
@@ -55,7 +61,12 @@ public class VaultPlugin: NSObject, FlutterPlugin {
             guard let title = args?["title"] as? String, !title.isEmpty, let cancel = args?["cancel"] as? String, !cancel.isEmpty else {
                 return FlutterError(code: "bad_args", message: "title and cancel are required", details: nil)
             }
-            return open(purpose, data, aad, currentContext(title, cancel))
+            // The account list needs no prompt; a secret asks for nothing once the app locked.
+            let context = currentContext(title, cancel)
+            guard purpose == "metadata" || BiometricChannel.opened(context, asked) else {
+                return FlutterError(code: "auth_failed", message: "The app locked", details: nil)
+            }
+            return open(purpose, data, aad, context)
         default:
             return FlutterMethodNotImplemented
         }
@@ -74,6 +85,28 @@ public class VaultPlugin: NSObject, FlutterPlugin {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "io.biatec.authenticator.vault.marker", kSecAttrAccount as String: purpose]
     }
 
+    /// Whether the secret key was made here and is gone, or no longer there for the faces and fingers enrolled now. Asks the user for nothing.
+    /// Nil when the keychain gave no answer.
+    static func secretLost() -> Bool? {
+        let vault = VaultPlugin()
+        switch SecItemCopyMatching(vault.markerQuery("secret") as CFDictionary, nil) {
+        case errSecSuccess: break
+        case errSecItemNotFound: return false
+        default: return nil
+        }
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var q = vault.keyQuery("secret")
+        q[kSecReturnRef as String] = true
+        q[kSecUseAuthenticationContext as String] = context
+        var item: CFTypeRef?
+        switch SecItemCopyMatching(q as CFDictionary, &item) {
+        case errSecItemNotFound: return true
+        case errSecSuccess, errSecInteractionNotAllowed: return false
+        default: return nil
+        }
+    }
+
     private func markerExists(_ purpose: String) -> Bool {
         SecItemCopyMatching(markerQuery(purpose) as CFDictionary, nil) == errSecSuccess
     }
@@ -87,25 +120,33 @@ public class VaultPlugin: NSObject, FlutterPlugin {
 
     /// One authenticated context is reused for 30 seconds, so the codes of every account open after a single Face ID or Touch ID check instead of one per account.
     private var sharedContext: LAContext?
-    private var sharedContextMade = Date.distantPast
+    private var sharedContextMade: UInt64 = 0
+
+    /// Seconds since the phone started, time asleep included. The user cannot set it back, unlike the clock.
+    private static func steadySeconds() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1_000_000_000 }
 
     private func currentContext(_ title: String, _ cancel: String) -> LAContext {
-        if let context = sharedContext, Date().timeIntervalSince(sharedContextMade) < 30 { return context }
+        if let context = sharedContext, VaultPlugin.steadySeconds() - sharedContextMade < 30 {
+            return context
+        }
         let context = LAContext()
         context.localizedReason = title
         context.localizedCancelTitle = cancel
         context.touchIDAuthenticationAllowableReuseDuration = 30
         sharedContext = context
-        sharedContextMade = Date()
+        sharedContextMade = VaultPlugin.steadySeconds()
         return context
     }
 
-    private func existingKey(_ purpose: String, _ context: LAContext?) -> SecKey? {
+    /// `gone` is true only when the keychain says that there is no such key; a keychain that gives no answer is not that.
+    private func existingKey(_ purpose: String, _ context: LAContext?, gone: inout Bool) -> SecKey? {
         var q = keyQuery(purpose)
         q[kSecReturnRef as String] = true
         if let context = context { q[kSecUseAuthenticationContext as String] = context }
         var item: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess ? (item as! SecKey) : nil
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        gone = status == errSecItemNotFound
+        return status == errSecSuccess ? (item as! SecKey) : nil
     }
 
     private func createKey(_ purpose: String) -> SecKey? {
@@ -132,8 +173,9 @@ public class VaultPlugin: NSObject, FlutterPlugin {
     private func prefix(_ aad: Data) -> Data { Data(SHA256.hash(data: aad)) }
 
     private func seal(_ purpose: String, _ data: Data, _ aad: Data) -> Any? {
-        var key = existingKey(purpose, nil)
-        if key == nil {
+        var gone = false
+        var key = existingKey(purpose, nil, gone: &gone)
+        if key == nil && gone {
             // A key that was made here and is gone was invalidated by a change of biometrics; a new one is not made in its place, or the old vault would be unreadable.
             if markerExists(purpose) { return FlutterError(code: "biometrics_changed", message: "The vault key was invalidated", details: nil) }
             key = createKey(purpose)
@@ -151,7 +193,9 @@ public class VaultPlugin: NSObject, FlutterPlugin {
     }
 
     private func open(_ purpose: String, _ sealed: Data, _ aad: Data, _ context: LAContext) -> Any? {
-        guard let key = existingKey(purpose, context) else {
+        var gone = false
+        guard let key = existingKey(purpose, context, gone: &gone) else {
+            guard gone else { return FlutterError(code: "keystore_error", message: "The keychain gave no answer", details: nil) }
             if markerExists(purpose) { return FlutterError(code: "biometrics_changed", message: "The vault key was invalidated", details: nil) }
             return FlutterError(code: "bad_data", message: "No key for this value", details: nil)
         }

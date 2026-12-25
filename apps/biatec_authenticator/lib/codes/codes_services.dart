@@ -83,6 +83,27 @@ class CodesServices {
         prefs = prefs ?? const SecureCodesPrefs() {
     // Locking ends the platform's memory of the last biometric, so the next secret read asks again.
     lock.addLockListener(() => vault.keys.endSession());
+    lock.addListener(_onLock);
+    vault.mayPrompt = () => lock.mayReadSecrets;
+  }
+
+  bool _wasOpen = false;
+
+  /// Each unlock is a fresh biometric, which is what moving old secrets to a proper key needs. It is queued before the Codes tab asks the vault for anything.
+  void _onLock() {
+    final open = lock.isUnlocked;
+    if (open && !_wasOpen) _upgradeKeys();
+    _wasOpen = open;
+  }
+
+  Future<void> _upgradeKeys() async {
+    try {
+      await vault.upgradeKeys();
+    } on VaultBiometricsChanged {
+      lock.markBiometricsChanged();
+    } on Object {
+      // The old key still opens the accounts; the next unlock tries again.
+    }
   }
 
   /// The platform pieces: hardware-backed vault, the app's lock, a sensitive clipboard.

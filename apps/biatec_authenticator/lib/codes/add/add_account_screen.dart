@@ -118,6 +118,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       _stop(e.message);
     } on VaultAuthFailed {
       _stop(_t.text('saveAuthFailed'));
+    } on VaultNotOpening {
+      _stop(CodesTexts.of().text('notOpening'));
     } on VaultBiometricsChanged {
       _stop(_t.text('saveBiometricsChanged'));
     } on Object {

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../config.dart';
 import '../enrollment/enrollment_store.dart';
 import '../enrollment/observable_enrollment_store.dart';
@@ -29,7 +31,7 @@ class DismissedRequests {
 class ApprovalServices {
   ApprovalServices({
     required this.client,
-    required this.keys,
+    required DeviceKeyStore keys,
     required this.enrollment,
     required this.gate,
     required this.history,
@@ -37,7 +39,9 @@ class ApprovalServices {
     this.trustSettings = false,
     this.touchGuard = const NoTouchGuard(),
     DateTime Function()? clock,
-  }) : clock = clock ?? DateTime.now;
+  })  : keys = _GatedKeys(keys, gate),
+        enrollmentKeys = keys,
+        clock = clock ?? DateTime.now;
 
   /// [gate] is the app's lock: every fresh biometric (an approval, a settings change) goes through it, so none is asked while the app is locked.
   factory ApprovalServices.fromConfig(AppConfig config,
@@ -62,7 +66,12 @@ class ApprovalServices {
   }
 
   final ApprovalClient client;
+
+  /// The device keys for everything behind the lock: a signature that prompts is asked for only while the app is open, whatever the caller waited for before.
   final DeviceKeyStore keys;
+
+  /// The same keys for the enrollment, which is not behind the lock.
+  final DeviceKeyStore enrollmentKeys;
 
   /// The app learns of a sign-out from it, and it keeps an enrollment whose write failed, so everything that reads the enrollment shares this one.
   final ObservableEnrollmentStore enrollment;
@@ -97,4 +106,42 @@ class ApprovalServices {
         trustSettings: trustSettings,
         clock: clock,
       );
+}
+
+class _GatedKeys implements DeviceKeyStore {
+  const _GatedKeys(this._keys, this._gate);
+
+  final DeviceKeyStore _keys;
+  final BiometricGate _gate;
+
+  @override
+  Future<Uint8List> signApproval(Uint8List data,
+          {required String promptTitle, required String promptSubtitle}) =>
+      _gate.whileOpen(() => _keys.signApproval(data,
+          promptTitle: promptTitle, promptSubtitle: promptSubtitle));
+
+  // Nothing below asks the user for anything.
+  @override
+  Future<KeyStoreStatus> status() => _keys.status();
+  @override
+  Future<DeviceKeys> generateKeys() => _keys.generateKeys();
+  @override
+  Future<DeviceKey> generatePresenceKey() => _keys.generatePresenceKey();
+  @override
+  Future<DeviceKey?> loadLegacy(String alias) => _keys.loadLegacy(alias);
+  @override
+  Future<Uint8List> signLegacy(String alias, Uint8List data) =>
+      _keys.signLegacy(alias, data);
+  @override
+  Future<DeviceKey?> loadApproval() => _keys.loadApproval();
+  @override
+  Future<DeviceKey?> loadPresence() => _keys.loadPresence();
+  @override
+  Future<KeysState> keysState() => _keys.keysState();
+  @override
+  Future<Uint8List> signPresence(Uint8List data) => _keys.signPresence(data);
+  @override
+  Future<void> deleteKeys() => _keys.deleteKeys();
+  @override
+  Future<void> deleteLegacyKey(String alias) => _keys.deleteLegacyKey(alias);
 }

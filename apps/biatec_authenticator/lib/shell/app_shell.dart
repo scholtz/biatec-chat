@@ -13,6 +13,7 @@ import '../codes/codes_services.dart';
 import '../config.dart';
 import '../devices/devices_screen.dart';
 import '../links/link_screen.dart';
+import '../lock/lock_controller.dart';
 import '../privacy/phone_eraser.dart';
 import '../push/device_event_controller.dart';
 import '../settings/settings_screen.dart';
@@ -82,6 +83,9 @@ class _AppShellState extends State<AppShell> {
         widget.controller.selected == AppTab.approvals;
     widget.controller.sessionStarted();
     widget.controller.addListener(_onSelect);
+    widget.controller.foreground.addListener(_onLock);
+    _lock.addListener(_onLock);
+    _onLock();
     // A link code another app opened this app with (`biatec-authenticator://link?...`) waits in the intake until the signed-in app can show the link screen for it.
     widget.settings.links?.intake.addListener(_onLinkCode);
     // Once the tab navigators exist, open a card a notification asked for.
@@ -91,10 +95,46 @@ class _AppShellState extends State<AppShell> {
     });
   }
 
+  LockController get _lock => widget.codes.lock;
+
+  /// The user can see the tabs: the app is in front and unlocked. Nothing polls and nothing is announced otherwise.
+  final ValueNotifier<bool> _inUse = ValueNotifier(true);
+  DateTime? _lockedAt;
+
+  /// Under the lock the shell stays as it is. What arrived meanwhile (a tapped notification, a deep link) opens after the unlock, and lists that waited for a while load again.
+  void _onLock() {
+    final c = widget.controller;
+    final open = _lock.isUnlocked;
+    final was = !c.locked;
+    c.locked = !open;
+    _inUse.value = open && c.foreground.value;
+    if (was == open) return;
+    if (!open) {
+      _lockedAt = c.clock();
+      return;
+    }
+    final at = _lockedAt;
+    if (at != null) {
+      final away = c.clock().difference(at);
+      if (away.isNegative || away >= ShellController.reloadAfter) {
+        c.reloads[c.selected]!.value++;
+        c.requestsChanged.value++;
+      }
+    }
+    // After this frame: the cover is gone then.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      c.openQueued();
+      _onLinkCode();
+    });
+  }
+
   /// Opens the link screen for a waiting deep link, exactly as for a scanned code: it is parsed strictly and nothing is linked until the user types the code and presses Link.
   void _onLinkCode() {
     final links = widget.settings.links;
-    if (links == null || !mounted || !links.intake.hasPending) return;
+    if (links == null || !mounted || !_lock.isUnlocked || !links.intake.hasPending) {
+      return;
+    }
     final raw = links.intake.take();
     if (raw == null) return;
     openLinkCode(context, links, raw,
@@ -122,6 +162,9 @@ class _AppShellState extends State<AppShell> {
     widget.settings.links?.intake.removeListener(_onLinkCode);
     _settingsController?.dispose();
     widget.controller.removeListener(_onSelect);
+    widget.controller.foreground.removeListener(_onLock);
+    _lock.removeListener(_onLock);
+    _inUse.dispose();
     // The next shell (after a sign-out and a new enrollment) starts on Codes, or Approvals if a request is waiting.
     widget.controller.reset();
     super.dispose();
@@ -152,12 +195,12 @@ class _AppShellState extends State<AppShell> {
         AppTab.codes => CodesScreen(
             services: widget.codes,
             active: widget.controller.codesActive,
-            foreground: widget.controller.foreground),
+            foreground: _inUse),
         AppTab.approvals => PendingScreen(
             services: widget.approvals,
             pushes: widget.push?.requestArrived,
             active: widget.controller.approvalsActive,
-            foreground: widget.controller.foreground,
+            foreground: _inUse,
             refreshOn: widget.controller.requestsChanged,
             onCount: widget.controller.pendingLoaded,
           ),
@@ -246,7 +289,10 @@ class _AppShellState extends State<AppShell> {
         SafeArea(bottom: false, child: Column(children: header)),
       Expanded(
           child: MediaQuery.removePadding(
-              context: context, removeTop: header.isNotEmpty, child: tabs)),
+              context: context,
+              removeTop: header.isNotEmpty,
+              // A container of its own: the navigator of a tab hides from a screen reader what is painted before it, which is the header.
+              child: Semantics(container: true, child: tabs))),
     ]);
     return PopScope(
       canPop: false,

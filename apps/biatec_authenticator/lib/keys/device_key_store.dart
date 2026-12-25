@@ -326,6 +326,7 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
       // The Windows key store: a refusal of the TPM or a vanished key, said without its internal status.
       // A key that is gone cannot sign by trying again: the device has to enroll again (the same typed answer as for the approval key).
       if (e.code == 'key_missing') throw const ApprovalKeysMissing();
+      if (e.code == 'phone_locked') throw KeyPromptFailed(e.code, _promptProblem(e.code));
       if (e.code == 'sign_failed' || e.code == 'key_failed' || e.code == 'no_tpm') {
         throw KeyPromptFailed('auth_failed', KeyTexts.of().text('couldNotSign'));
       }
@@ -341,6 +342,7 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
             : 'lockedOut',
         'no_activity' => 'noScreen',
         'prompt_active' => 'promptActive',
+        'phone_locked' => 'phoneLocked',
         _ => 'checkFailed',
       });
 
@@ -355,13 +357,14 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
           'cancel': KeyTexts.of().text('cancelButton'),
           if (pin != null) 'pin': pin,
         });
+    final closed = pinDialogsClosed;
     try {
       try {
         return (await sign(null))!;
       } on PlatformException catch (e) {
         // A Windows enrollment that uses the PIN of the app: the user is asked for it, and the TPM checks it in the call that signs.
         if (e.code != 'pin_required') rethrow;
-        final pin = await askPin(create: false, reason: '$promptTitle\n$promptSubtitle'.trim());
+        final pin = await askPin(create: false, reason: '$promptTitle\n$promptSubtitle'.trim(), closed: closed);
         if (pin == null) throw const KeyPromptCancelled();
         return (await sign(pin))!;
       }
@@ -375,6 +378,7 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
         case 'locked_out':
         case 'no_activity':
         case 'prompt_active':
+        case 'phone_locked':
         case 'auth_failed':
           throw KeyPromptFailed(e.code, _promptProblem(e.code));
         // The Windows key store could not sign (the TPM refused, or the key vanished between the check and the signature): a plain failure, never its internal status.

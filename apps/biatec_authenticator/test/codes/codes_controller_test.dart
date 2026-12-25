@@ -200,6 +200,48 @@ void main() {
       expect(c.entries, isEmpty);
     });
 
+    test('the list comes back after the unlock, and a copy added at once is noticed (BCHAT-081)',
+        () async {
+      final (rig, c) = await open();
+      await c.load();
+      await c.add(account(seed: 1));
+      rig.lock.lock();
+      expect(c.entries, isEmpty);
+      await rig.lock.unlock();
+      await expectLater(c.add(account(seed: 1)), throwsA(isA<AddRefused>()));
+      await c.settled;
+      expect(c.entries, hasLength(1));
+      expect(c.entries.single.account.isWiped, isFalse);
+      expect(await rig.vault.list(), hasLength(1));
+    });
+
+    test('each unlock moves the accounts of an Android 10 phone to a proper key (BCHAT-055)',
+        () async {
+      final (rig, c) = await open();
+      rig.keys.platform.beOldAndroid();
+      await rig.addAccount(account(seed: 1));
+      rig.lock.lock();
+      rig.keys.platform.oldRelease = false;
+      rig.keys.platform.secretCallsLeft = 0;
+      await rig.lock.unlock();
+      await rig.vault.list();
+      expect(rig.keys.platform.weakKey, isNotNull, reason: 'it did not work yet');
+      rig.keys.platform.secretCallsLeft = null;
+      rig.lock.lock();
+      await rig.lock.unlock();
+      await c.load();
+      expect(rig.keys.platform.weakKey, isNull);
+      expect(c.entries, hasLength(1));
+    });
+
+    test('changed biometrics noticed while adding close the app', () async {
+      final (rig, c) = await open();
+      await c.load();
+      rig.keys.invalidated = true;
+      await expectLater(c.add(account(seed: 1)), throwsA(anything));
+      expect(rig.lock.state.name, 'biometricsChanged');
+    });
+
     test('disposing wipes them too', () async {
       final rig = await CodesRig.create();
       final c = CodesController(rig.services);

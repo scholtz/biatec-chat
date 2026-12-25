@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../security/settings_frame.dart' show confirmSheet;
+import '../totp/vault/vault_key_store.dart' show VaultNotOpening;
 import '../theme.dart';
 import '../update/update_guard.dart';
 import '../ui/ui.dart';
@@ -17,6 +19,7 @@ class LockScreen extends StatelessWidget {
         BiometricOutcome.failed => t.text('failed'),
         BiometricOutcome.lockout => t.text('lockout'),
         BiometricOutcome.unavailable => t.text('unavailable'),
+        BiometricOutcome.unclear => t.text('unclear'),
         _ => null,
       };
 
@@ -81,6 +84,14 @@ class LockScreen extends StatelessWidget {
                     icon: const Icon(Icons.fingerprint),
                     label: Text(t.text(busy ? 'checking' : 'unlock')),
                   ),
+                  if (lock.canGoOnWithoutKeys) ...[
+                    const SizedBox(height: AppSpacing.s),
+                    TextButton(
+                      key: const Key('go-on-without-keys'),
+                      onPressed: lock.goOnWithoutKeys,
+                      child: Text(t.text('unclearGoOn')),
+                    ),
+                  ],
                 ],
               ),
             );
@@ -143,17 +154,80 @@ class NoBiometricScreen extends StatelessWidget {
   }
 }
 
-/// The phone's fingerprints or faces changed, so the hardware keys stopped working. Says what happened and what to do; there is no way in from here.
-class BiometricsChangedScreen extends StatelessWidget {
-  const BiometricsChangedScreen({super.key, this.restoreBuilder});
+/// The phone's fingerprints or faces changed, so the hardware keys stopped working. Says what happened and what to do. Neither way on opens anything the old biometrics protected.
+///
+/// The same screen, with other words, for keys that still do not open after a restart ([withoutKeys]).
+class BiometricsChangedScreen extends StatefulWidget {
+  const BiometricsChangedScreen(
+      {super.key,
+      this.restoreBuilder,
+      this.onContinue,
+      this.withoutKeys = false,
+      this.onTryAgain});
 
   /// Opens the restore-from-backup screen; null hides the action.
   final WidgetBuilder? restoreBuilder;
+
+  /// Goes on without a backup: the accounts that cannot be opened are given up. False when the biometric was refused; null hides the action.
+  final Future<bool> Function()? onContinue;
+
+  /// The user chose to come here because the keys give no clear answer; whether the biometrics changed is not known.
+  final bool withoutKeys;
+
+  /// Back to the lock screen; null hides the action.
+  final VoidCallback? onTryAgain;
+
+  @override
+  State<BiometricsChangedScreen> createState() =>
+      _BiometricsChangedScreenState();
+}
+
+class _BiometricsChangedScreenState extends State<BiometricsChangedScreen> {
+  bool _busy = false;
+
+  /// What the last try to continue came to, or null.
+  String? _problem;
+
+  Future<void> _continue() async {
+    final t = LockTexts.of(Localizations.maybeLocaleOf(context));
+    final yes = await confirmSheet(
+      context,
+      title: t.text('continueTitle'),
+      message: t.text('continueText'),
+      warning: t.text(widget.withoutKeys ? 'unclearWarning' : 'continueWarning'),
+      confirmLabel: t.text('continueConfirm'),
+      cancelLabel: t.text('back'),
+      confirmKey: const Key('confirm-continue'),
+      biometric: true,
+      icon: Icons.warning_amber_rounded,
+    );
+    if (!yes || !mounted) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    String? problem;
+    try {
+      if (!await widget.onContinue!()) problem = 'continueFailed';
+    } on Object catch (e) {
+      // The same way out as on the lock screen.
+      problem = e is KeysNotOpening || e is VaultNotOpening
+          ? 'unclear'
+          : 'continueFailed';
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _problem = problem;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = LockTexts.of(Localizations.maybeLocaleOf(context));
+    final restoreBuilder = widget.restoreBuilder;
     return Scaffold(
       key: const Key('biometrics-changed'),
       body: SafeArea(
@@ -168,12 +242,12 @@ class BiometricsChangedScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.m),
               Semantics(
                 header: true,
-                child: Text(t.text('changedTitle'),
+                child: Text(t.text(widget.withoutKeys ? 'unclearTitle' : 'changedTitle'),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall),
               ),
               const SizedBox(height: AppSpacing.s),
-              Text(t.text('changedText')),
+              Text(t.text(widget.withoutKeys ? 'unclearText' : 'changedText')),
               const SizedBox(height: AppSpacing.m),
               Text(t.text('whatToDo')),
               const SizedBox(height: AppSpacing.xs),
@@ -183,10 +257,40 @@ class BiometricsChangedScreen extends StatelessWidget {
                 const SizedBox(height: AppSpacing.l),
                 FilledButton.icon(
                   key: const Key('restore-from-backup'),
-                  onPressed: () => Navigator.of(context)
-                      .push(MaterialPageRoute<void>(builder: restoreBuilder!)),
+                  onPressed: _busy
+                      ? null
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: restoreBuilder)),
                   icon: const Icon(Icons.download),
                   label: Text(t.text('restoreFromBackup')),
+                ),
+              ],
+              if (_problem != null) ...[
+                const SizedBox(height: AppSpacing.m),
+                Semantics(
+                  liveRegion: true,
+                  child: StatusBanner(
+                    key: const Key('continue-problem'),
+                    severity: StatusSeverity.warning,
+                    title: t.text('notUnlocked'),
+                    message: t.text(_problem!),
+                  ),
+                ),
+              ],
+              if (widget.onContinue != null) ...[
+                const SizedBox(height: AppSpacing.s),
+                TextButton(
+                  key: const Key('continue-without-backup'),
+                  onPressed: _busy ? null : _continue,
+                  child: Text(t.text('continueConfirm')),
+                ),
+              ],
+              if (widget.onTryAgain != null) ...[
+                const SizedBox(height: AppSpacing.s),
+                TextButton(
+                  key: const Key('try-keys-again'),
+                  onPressed: _busy ? null : widget.onTryAgain,
+                  child: Text(t.text('unclearTryAgain')),
                 ),
               ],
             ],

@@ -83,10 +83,16 @@ class TotpVault {
     return done;
   }
 
-  Future<Uint8List> _prompted(Future<Uint8List> op) => op.timeout(
-        promptTimeout,
-        onTimeout: () => throw const VaultAuthFailed(),
-      );
+  /// Asked right before each call that may open a prompt: false (the app is locked) and nothing is asked. The app sets it (`CodesServices`).
+  bool Function() mayPrompt = () => true;
+
+  Future<Uint8List> _prompted(Future<Uint8List> Function() op) async {
+    if (!mayPrompt()) throw const VaultAuthFailed();
+    return op().timeout(
+      promptTimeout,
+      onTimeout: () => throw const VaultAuthFailed(),
+    );
+  }
 
   Uint8List _indexAad(int version) =>
       Uint8List.fromList(utf8.encode('biatec.vault.index.v1|$version'));
@@ -207,6 +213,50 @@ class TotpVault {
         await keys.endSession();
       });
 
+  /// Whether a secret cannot be opened any more because the phone's biometrics changed: what the keystore says, and else each secret is tried, so an account that nothing opens never keeps the app closed. Call it right after a successful biometric, or it asks for one.
+  ///
+  /// Throws when that cannot be told now ([VaultNotOpening], a refused biometric): then it is not known, and nothing may be given up.
+  Future<bool> secretsLost() => _serial(() async {
+        if (await keys.secretLost()) return true;
+        try {
+          for (final e in (await _load()).entries) {
+            final secret = await _prompted(() => keys.open(
+                VaultKeyPurpose.secret, e.record, _recordAad(e.info.id)));
+            secret.fillRange(0, secret.length, 0);
+          }
+        } on VaultBiometricsChanged {
+          return true;
+        } on VaultCorrupt {
+          // Damaged: not lost for this reason. The Codes tab says what is wrong.
+        }
+        return false;
+      });
+
+  /// Moves the secrets of a phone with Android 9 or 10 from the key the first releases made there, which the phone's PIN opens too, to a proper one, and deletes the old key.
+  ///
+  /// Every secret is opened and sealed again, then the file is written once, and only then does the old key go. Cut off before the write, the old file and its key are still there; cut off after it, the next run finds nothing left to seal and deletes the key. An account whose biometric is refused stops it: nothing was changed, and the next unlock tries again. Nothing to do costs one question to the keystore.
+  Future<void> upgradeKeys() => _serial(() async {
+        if (!await keys.hasWeakKey()) return;
+        final state = await _load();
+        final next = <_Entry>[];
+        var changed = false;
+        for (final e in state.entries) {
+          final record =
+              await _prompted(() => keys.reseal(e.record, _recordAad(e.info.id)));
+          changed = changed || _digest(record) != _digest(e.record);
+          next.add(_Entry(e.info, record));
+        }
+        if (changed) await _save(state, next);
+        // What is on the disk is what counts: the old key is the last way to anything that did not get there.
+        final saved = {
+          for (final e in (await _load()).entries) e.info.id: _digest(e.record)
+        };
+        if (next.any((e) => saved[e.info.id] != _digest(e.record))) {
+          throw const VaultCorrupt('The accounts were not saved.');
+        }
+        await keys.dropWeakKey(sealedAgain: next.isNotEmpty);
+      });
+
   /// The accounts in their order, without secrets. Needs no biometric.
   Future<List<VaultAccountInfo>> list() =>
       _serial(() async => [for (final e in (await _load()).entries) e.info]);
@@ -219,7 +269,7 @@ class TotpVault {
         final Uint8List record;
         try {
           record = await _prompted(
-              keys.seal(VaultKeyPurpose.secret, secret, _recordAad(id)));
+              () => keys.seal(VaultKeyPurpose.secret, secret, _recordAad(id)));
         } finally {
           secret.fillRange(0, secret.length, 0);
         }
@@ -242,7 +292,7 @@ class TotpVault {
         final state = await _load();
         final entry = _find(state, id);
         final secret = await _prompted(
-            keys.open(VaultKeyPurpose.secret, entry.record, _recordAad(id)));
+            () => keys.open(VaultKeyPurpose.secret, entry.record, _recordAad(id)));
         try {
           final i = entry.info;
           return OtpAccount(

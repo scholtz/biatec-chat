@@ -50,6 +50,28 @@ void main() {
       expect(await withPin('000000', 'pin_required', []), BiometricOutcome.failed, reason: 'asked once, never in a loop');
     });
 
+    test('a lock before the dialog opens asks nobody, and one while it is open makes the PIN count for nothing', () async {
+      for (final before in [true, false]) {
+        final auth = PlatformBiometricAuthenticator();
+        final calls = <MethodCall>[];
+        var asked = 0;
+        messenger.setMockMethodCallHandler(channel, (c) async {
+          if (c.method != 'authenticate') return null;
+          calls.add(c);
+          if (before) await auth.cancel();
+          return (c.arguments as Map)['pin'] == null ? 'pin_required' : 'success';
+        });
+        pinPromptHandler = ({required create, required reason}) async {
+          asked++;
+          await auth.cancel();
+          return '246810';
+        };
+        expect(await auth.authenticate('Unlock'), BiometricOutcome.cancelled);
+        expect(asked, before ? 0 : 1);
+        expect(calls, hasLength(1), reason: 'the PIN goes nowhere');
+      }
+    });
+
     test('a closed PIN dialog is a cancel, and nobody to ask is a cancel: nothing opens', () async {
       final calls = <MethodCall>[];
       expect(await withPin(null, 'success', calls), BiometricOutcome.cancelled);
@@ -107,6 +129,22 @@ void main() {
       expect(await status('unavailable'), BiometricStatus.unavailable);
       expect(await status('weak'), BiometricStatus.unavailable);
       expect(await status(null), BiometricStatus.unavailable);
+    });
+
+    test('closing a prompt never throws; accepting a change that failed does', () async {
+      final auth = PlatformBiometricAuthenticator();
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        calls.add(c.method);
+        throw PlatformException(code: 'keystore_error');
+      });
+      await auth.cancel();
+      await expectLater(auth.acceptChange(), throwsA(isA<PlatformException>()));
+      expect(calls, ['cancel', 'accept']);
+      // A Windows build has neither.
+      messenger.setMockMethodCallHandler(channel, (c) async => throw MissingPluginException());
+      await auth.cancel();
+      await auth.acceptChange();
     });
 
     test('the reason is sent, and a screen lock event reaches Dart', () async {

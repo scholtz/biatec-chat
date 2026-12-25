@@ -27,6 +27,8 @@ import '../security/fake_proof.dart';
 import 'support.dart';
 
 class FakeGate implements BiometricGate {
+  @override
+  Future<T> whileOpen<T>(Future<T> Function() ask) => ask();
   bool pass = true;
   int asked = 0;
   @override

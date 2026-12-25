@@ -111,6 +111,9 @@ class ShellController extends ChangeNotifier {
   static const queuedOpenTtl = Duration(minutes: 2);
   DateTime Function() clock = DateTime.now;
 
+  /// The app is behind the lock: a card that is asked for waits (its id only) until the user is in.
+  bool locked = false;
+
   /// Called by the pending list each time it loads. Sets the badge, and on the first load of a session, if it finds a request waiting, brings the Approvals tab to the front, because that is what needs the user first. Never after a tab was chosen.
   void pendingLoaded(int count) {
     if (_disposed) return;
@@ -191,6 +194,7 @@ class ShellController extends ChangeNotifier {
     _chosen = false;
     _loadedOnce = false;
     _startedAt = null;
+    locked = false;
     approvalsActive.value = false;
     codesActive.value = true;
     // A count from the old session is not the next one's.
@@ -215,12 +219,12 @@ class ShellController extends ChangeNotifier {
     navigators[tab]?.currentState?.popUntil((r) => r.isFirst || _isCard(r));
   }
 
-  /// Opens the card for [authReqId] inside the Approvals tab (a tapped notification). While the app has no shell yet (it is still checking enrollment, or the device is not enrolled) the request is kept and opened when the shell appears.
+  /// Opens the card for [authReqId] inside the Approvals tab (a tapped notification). While the app has no shell yet (it is still checking enrollment, or the device is not enrolled) or is locked, the request is kept and opened when the shell appears.
   ///
   /// A card for it that is already open is not opened twice: its tab is shown, and the card is uncovered when only screens that can be opened again lie on it (the recovery code screen). The card itself is never closed, so a code being typed or a signature in progress is not lost; another card on top is left as well, and back leads to this one.
   void openApproval(ApprovalServices services, String authReqId) {
     final navigator = navigators[AppTab.approvals]?.currentState;
-    if (navigator == null) {
+    if (navigator == null || locked) {
       if (canQueue) _queuedOpen = (services, authReqId, clock());
       return;
     }
@@ -245,7 +249,7 @@ class ShellController extends ChangeNotifier {
   void openQueued() {
     if (_disposed) return;
     final queued = _queuedOpen;
-    if (queued == null) return;
+    if (queued == null || locked) return;
     // Still no shell: it stays queued with its original time, so it can expire.
     if (navigators[AppTab.approvals]?.currentState == null) return;
     _queuedOpen = null;

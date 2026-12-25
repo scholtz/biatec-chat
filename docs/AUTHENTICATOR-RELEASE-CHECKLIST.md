@@ -35,7 +35,14 @@ in CI ([ci.yml](../.github/workflows/ci.yml), job `authenticator` and `authentic
 ## Checks on the signed build, on devices (open item O-1)
 
 - [ ] Fresh install on an Android phone with StrongBox, one without, and an iPhone: enroll, approve, add a two-factor account by QR,
-      link and key, copy a code, lock and unlock, lose and re-enroll a biometric (the changed-biometrics screen shows).
+      link and key, copy a code, lock and unlock, lose and re-enroll a biometric (the changed-biometrics screen shows, before any prompt).
+- [ ] On a phone with Android 9 or 10 that has the previous release and two-factor accounts: update, unlock with a finger, and the codes are
+      there; add a second finger in the phone's settings, and the app says that the biometrics changed. On an emulator the second finger is not
+      noticed on Android 10 (its fingerprint hardware keeps its identifier), so this needs a phone.
+- [ ] On a phone with Android 12, 13 or 14 that also unlocks with a weaker face check: unlock the phone with the face, open the app with a finger. Codes
+      either open or the app says to lock the phone and unlock it with its PIN; after that they open. It never says that the biometrics changed.
+- [ ] On an iPhone (the Swift code was never run): add a second finger or an alternate face while the app is in the background, come back within
+      the lock delay, and the app says that the biometrics changed; open a dialog, lock the phone, and only the lock screen is there.
 - [ ] The camera permission is asked only when the scanner opens; no other permission prompt appears.
 - [ ] Screenshots and screen recording show a blank screen on the secure area; the app switcher shows no data.
 - [ ] A rooted or jailbroken phone, a debugger and Frida each close the app (and the same build opens on a healthy phone).

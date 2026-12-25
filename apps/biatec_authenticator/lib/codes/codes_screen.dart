@@ -20,7 +20,7 @@ import 'widgets/code_tile.dart';
 
 /// The Codes tab: the two-factor accounts with their current codes.
 ///
-/// The secrets are held in memory only while this screen exists, and it exists only while the app is unlocked (see `AppLockGate`); the countdowns run on one ticker that stops when the tab is hidden, the app is in the background or the screen is gone.
+/// The secrets are held in memory only while this screen exists, and only while the app is unlocked: locking wipes them, also while this screen waits under the lock (see `LockCover`); the countdowns run on one ticker that stops when the tab is hidden, the app is in the background or the screen is gone.
 class CodesScreen extends StatefulWidget {
   const CodesScreen({
     super.key,
@@ -47,6 +47,7 @@ class _CodesScreenState extends State<CodesScreen> {
   late final CodesController _controller = CodesController(widget.services);
   late final CodeTicker _ticker = CodeTicker(clock: widget.services.clock);
   final Map<String, DateTime> _revealed = {};
+  late final VoidCallback _removeHook;
   final _search = TextEditingController();
   bool _searching = false;
   String? _lastAnnounced;
@@ -59,6 +60,8 @@ class _CodesScreenState extends State<CodesScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_sync);
+    // Codes that were uncovered by a tap are covered again after a lock.
+    _removeHook = widget.services.lock.addLockListener(_revealed.clear);
     widget.active?.addListener(_sync);
     widget.foreground?.addListener(_sync);
     _ticker.addListener(_onTick);
@@ -67,6 +70,7 @@ class _CodesScreenState extends State<CodesScreen> {
 
   @override
   void dispose() {
+    _removeHook();
     widget.active?.removeListener(_sync);
     widget.foreground?.removeListener(_sync);
     _controller.removeListener(_sync);

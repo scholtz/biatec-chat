@@ -28,6 +28,8 @@ class KeyTexts extends Texts {
         'There is no screen to show the check on. Open the app and try again.',
     'promptActive':
         'Another approval prompt is already open. Close it, then try again.',
+    'phoneLocked':
+        'Your phone does not open the keys of this device right now. Lock the phone, unlock it with its PIN or your fingerprint, then try again.',
   });
 
   static const sk = KeyTexts._({
@@ -51,5 +53,7 @@ class KeyTexts extends Texts {
         'Overenie nemá na ktorej obrazovke prebehnúť. Otvorte aplikáciu a skúste to znova.',
     'promptActive':
         'Už je otvorená iná výzva na schválenie. Zatvorte ju a skúste to znova.',
+    'phoneLocked':
+        'Telefón teraz neotvorí kľúče tohto zariadenia. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova.',
   });
 }

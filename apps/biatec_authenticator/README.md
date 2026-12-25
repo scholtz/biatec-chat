@@ -74,7 +74,7 @@ The Codes tab has a backup action (and the "fingerprints changed" screen a resto
 
 File layout (`lib/totp/backup/backup_format.dart`): `"BTBK"`, version, KDF id, Argon2id memory (KiB), iterations, lanes, a 16-byte random salt, a 12-byte random nonce, then AES-256-GCM of the accounts as JSON padded to a multiple of 4 KiB (the size hides the account count). The header is the associated data, so any changed byte fails authentication. The key is Argon2id (RFC 9106, `pointycastle`) of the passphrase. The floor is 64 MiB, 3 passes, 4 lanes; a file made below it is refused as a downgrade, and one above the ceilings (256 MiB, 12 passes, 16 lanes) or the size and count limits (4 MiB, 1000 accounts) is refused without running the derivation. Every failure (wrong passphrase, damaged or foreign file) gives the same message, and a refused file still costs one derivation at the floor, so a quick refusal is not an oracle (a file that is accepted but fails authentication can take longer; the passphrase is the only secret, and this does not reveal it). Each account in a file goes through the same validation as a scanned QR code.
 
-The passphrase needs at least 12 characters and an estimated 50 bits, is typed twice, and is never stored, logged or kept after use. It cannot be recovered: the screen says so. Restoring adds the accounts that are not already there (duplicates are counted and skipped) after showing them. After the phone's biometrics changed the old vault cannot be opened; restoring then replaces it with a new vault holding the file's accounts and returns to the lock screen. `test/codes/backup_screen_test.dart` also checks that only the vault and the backup code read a saved seed.
+The passphrase needs at least 12 characters and an estimated 50 bits, is typed twice, and is never stored, logged or kept after use. It cannot be recovered: the screen says so. Restoring adds the accounts that are not already there (duplicates are counted and skipped) after showing them. After the phone's biometrics changed, a vault that cannot be opened any more is replaced by a new one with the file's accounts; if it still opens, its accounts stay and the file's are added (never over an existing one). The screen says which of the two it is before anything changes, and the app returns to the lock screen. `test/codes/backup_screen_test.dart` also checks that only the vault and the backup code read a saved seed.
 
 ### Identity, motion and haptics (T-231)
 
@@ -410,8 +410,13 @@ navigator, so back goes up inside a tab first, then to Codes, and only then leav
 
 - `lib/lock/lock_controller.dart`: `LockController` (locked, unlocking, unlocked, noBiometric, biometricsChanged, compromised). The only way to
   `unlocked` is `unlock()` with a `BiometricOutcome.success`; there is no PIN, no fallback and no debug switch. A process start is a locked state.
-- `lib/shell/app_lock_gate.dart`: builds the shell only while unlocked, so while locked the widget tree holds a lock screen and no secure-area
-  screen. It reports the app lifecycle and every touch to the controller. The enrollment screens are the first-run explanation, not the secure area.
+- `lib/shell/app_lock_gate.dart` marks the shell as the secure area. It is not built before the first unlock and is taken down when the lock closes for
+  good (biometrics changed, compromised, update). In between, `lib/shell/lock_cover.dart` lies over the whole app: it sits above the navigator
+  (`MaterialApp.builder`), so dialogs, sheets, menus, snackbars and the link screen are under it. What is under it is kept but not painted, hit, focused
+  or told to a screen reader. The lock screens have a navigator of their own; the restore screen and the PIN dialog open in it. The gate reports the
+  app lifecycle to the controller, the cover every touch. The enrollment screens are the first-run explanation, not the secure area.
+- `lib/lock/steady_clock.dart`: the delays are measured with the time since the device was started, sleep included (`CLOCK_BOOTTIME`,
+  `CLOCK_MONOTONIC` on iOS, `GetTickCount64`), read over `dart:ffi`. The clock of the phone is only one more reason to lock.
 - Strong biometric only: `lib/security/biometric_policy.dart` over the channel `io.biatec.authenticator/biometric`. Android
   (`BiometricChannel.kt`): `BiometricPrompt` with `BIOMETRIC_STRONG` and no `DEVICE_CREDENTIAL`; iOS (`BiometricChannel.swift`): the policy
   `deviceOwnerAuthenticationWithBiometrics` with the fallback button hidden. `local_auth` is not used (on Android its biometric-only mode also accepts
@@ -422,19 +427,35 @@ navigator, so back goes up inside a tab first, then to Codes, and only then leav
 - A fresh biometric for each action goes through `LockBiometricGate` (approvals) and `SettingsController.apply` (every security setting, tightening
   too). The biometric requirement is no longer a switch in Settings.
 - A tapped notification while locked is queued by id in `ShellController` (memory only); the card opens after the unlock.
-- `markBiometricsChanged()` (for the vault and key code to call when a key is invalidated, T-223) and `markCompromised()` (T-228) put the app on a
-  screen that says what happened; nothing opens from there.
-- Not run on a device: the Kotlin and Swift code (CI builds Android).
+- `markBiometricsChanged()` and `markCompromised()` (T-228) put the app on a screen that says what happened.
+- Changed biometrics (T-281): `status` answers `changed` without a prompt. Android asks a key of its own that no data is sealed with
+  (`BiometricBinding.kt`; for an install from before it, the approval key and the vault's key), iOS compares `evaluatedPolicyDomainState`, Windows
+  cannot tell. It is asked at unlock, on resume and before an approval. The two ways on, a restored backup or "Continue without a backup"
+  (`BackupService`), end in `LockController.acceptBiometrics()`, which runs `beforeAccepting` first: `DeviceRelease` (`lib/enrollment/device_release.dart`)
+  notes who was enrolled, deletes the device keys and hides the history. It runs before the old vault is given up (`prepareToAccept`): after an update
+  the vault's key may be the only one that shows the change. Until `accept`, one sign of the change is always there, also when the app is closed half
+  way: on an install that has no key of its own yet, `BiometricBinding.arm` first writes it down. A banner then offers to enroll again; `DeviceRelease.pending` gives the history
+  back to the same person and erases it for anybody else. The full recovery flow of T-282 belongs in these two places.
+- No clear answer (`unclear`): the app stays locked and keeps everything. The unlock still asks for the biometric, because a vault key that opens for it
+  proves that the set is the same (the old weak key of Android 9 and 10 proves nothing); a damaged key of the app's own is then made again. When it lasts
+  beyond a restart of the phone (`LockController.unclearLasts`, by the time since the phone was started), the lock screen offers to go on without the
+  keys: the same two ways on, with a warning that the accounts on this phone are deleted (`goOnWithoutKeys`).
+- A phone with only a weak biometric (Android Class 1 or 2) or none shows `NoBiometricScreen`; nothing opens and nothing is moved or deleted.
+- `VaultKeyInstrumentedTest` and `ApprovalKeyInstrumentedTest` run on a phone or emulator with an enrolled fingerprint
+  (`./gradlew :app:connectedDebugAndroidTest`). An emulator that keeps its keys in software fails the approval test (the app refuses such keys). The Swift
+  code was not compiled or run here.
 
 ## Codes tab (T-224)
 
 - `lib/codes/codes_screen.dart` is the first tab: the list (issuer, account name, the code in groups of three, a countdown ring with the seconds in text, the next code in the last 5 seconds, tap to copy, a button for counter-based accounts), search, reorder (drag handle, or Move up and Move down in the menu), rename, delete (a confirmation, then a fresh biometric), and an optional "hide codes until tapped" mode kept on this phone.
-- `CodesController` reads the vault (`lib/totp/vault`) when the tab opens and holds the secrets in memory only while the screen exists. The screen exists only while the app is unlocked, and the controller also wipes on the lock listener. One `CodeTicker` drives every countdown; it ticks on the whole second of the clock, and runs only while the tab shows, the app is in front and the list is loaded.
+- `CodesController` reads the vault (`lib/totp/vault`) when the tab opens and holds the secrets in memory only while the screen exists. The controller wipes on the lock listener, and reads the list again after the unlock. One `CodeTicker` drives every countdown; it ticks on the whole second of the clock, and runs only while the tab shows, the app is in front and the list is loaded.
 - Adding (`lib/codes/add/`): QR scanner (`mobile_scanner`; the camera permission is asked when the scanner screen opens, no picture is kept), a pasted `otpauth://` link, or a typed Base32 key. All three end in the same `OtpAccount`; an entry that is refused shows the engine's own message; the account is shown before it is saved; a copy of an account in the list is refused.
 - Copy goes through `io.biatec.authenticator/clipboard` (`ClipboardChannel.kt`: `EXTRA_IS_SENSITIVE`; `ClipboardChannel.swift`: local only, expiring) and is cleared after 30 seconds only if the clipboard still holds that code.
 - Clock: `ServerClock` reads the `Date` header of the calls to Biatec OIDC (the pinned client reports to it) and the tab warns above 5 seconds. A time earlier than the latest time shown (`OtpGenerator.clockIsPlausible`) hides time-based codes; a saved time more than 30 days ahead of the clock is forgotten, so a corrected clock is trusted again.
-- Vault key window: the vault's secret key accepts a strong biometric for 30 seconds (Android `setUserAuthenticationParameters`, iOS `touchIDAuthenticationAllowableReuseDuration`), so the unlock that opened the app also opens every secret instead of one prompt per account. After the window each secret read prompts again.
-- Not run on a device: the scanner, the clipboard channels and the vault window (Kotlin, Swift).
+- Vault key window: the vault's secret key accepts a strong biometric for 30 seconds (Android `setUserAuthenticationParameters`, iOS `touchIDAuthenticationAllowableReuseDuration`), so the unlock that opened the app also opens every secret instead of one prompt per account. After the window each secret read prompts again. On Android 9 and 10 such a keystore key would also open with the phone's PIN and outlive a new fingerprint. There (and on a phone that was updated from them) the secrets are sealed with a data key that a per-use biometric key wraps: the prompt of the unlock unwraps it, and it stays in memory for the same 30 seconds or until the app locks (`VaultSession` in `BiometricBinding.kt`). `TotpVault.upgradeKeys` moves a vault of an earlier release at the first unlock: every secret is sealed again, the file is written once, and only then is the old key deleted, so an interrupted move starts over with nothing lost. The wrapped data key is a file in the folder that is never backed up; it is read back from the disk before a secret is sealed again and before the old key goes.
+- Only a positive sign ends a key: the keystore says that it was invalidated, or that it is not there while it finds a key that must be (`PerUseKey.find`). From Android 12 a key with a time window that a new fingerprint ended only answers "not authenticated", for ever, and so does a healthy one on a phone that was unlocked with a weaker face check. Right after a strong biometric a key made in the same way for the set enrolled now tells the two apart (`VaultSession.isEnded`). Without a clear answer the app stays locked, keeps everything and says what to do (`unclear`, `VaultNotOpening`); a question never deletes or notes anything.
+- One gate for prompts: `LockController.whileOpen` looks at the lock in the same step as a prompt is asked for. `ApprovalServices.keys` puts every signature with the approval key behind it (the enrollment is not behind the lock and has `enrollmentKeys`), `TotpVault.mayPrompt` the vault. On the native side `OpenPrompt` (Android) and `BiometricChannel.opened` (iOS) refuse a request from before a lock; on Android there is never a second prompt, and every request is answered.
+- Not run on a device: the scanner, the clipboard channels and the vault window on iOS.
 
 ## Device integrity (T-228)
 

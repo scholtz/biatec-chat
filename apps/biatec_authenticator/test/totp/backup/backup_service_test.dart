@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:biatec_authenticator/codes/codes_controller.dart';
@@ -23,6 +24,9 @@ class FakeFiles implements BackupFiles {
   final List<(Uint8List, String)> shared = [];
   Uint8List? next;
   int picks = 0;
+
+  /// When set, the file picker is open until it completes.
+  Completer<Uint8List?>? waiting;
   bool offered = true;
 
   @override
@@ -34,6 +38,8 @@ class FakeFiles implements BackupFiles {
   @override
   Future<Uint8List?> pick() async {
     picks++;
+    final open = waiting;
+    if (open != null) return open.future;
     return next;
   }
 }
