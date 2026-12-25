@@ -163,10 +163,10 @@ void main() {
         storages[i % 2].write(key: 'k$i', value: '$i'),
       storages[1].delete(key: 'gone'),
     ];
-    expect(await storages[1].read(key: 'k19'), '19',
-        reason: 'a read sees what was asked for before it');
+    final after = storages[1].read(key: 'k19');
     await Future.wait(writes);
     expect(await storages[0].readAll(), {for (var i = 0; i < 20; i++) 'k$i': '$i'});
+    expect(await after, '19', reason: 'a read sees what was asked for before it');
   });
 
   test('the computer stops half way through a write: the old values are there, and what the write left is deleted', () async {
@@ -259,12 +259,13 @@ void main() {
   });
 
   test('a write that is stuck ends with an error, does not stop the next one, and changes nothing when the disk answers at last', () async {
-    final s = start(const Duration(milliseconds: 500));
+    final s = start(const Duration(seconds: 3));
     await write(s, 'a', 'old');
     final disc = disk.stopsHalfWay = Completer<void>();
     final stuck = write(s, 'a', 'stuck');
     final refused = expectLater(stuck, throwsA(isA<TimeoutException>()));
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    // The next one has the time that is left after the stuck one was given up: these two seconds.
+    await Future<void>.delayed(const Duration(seconds: 2));
     final behind = write(s, 'a', 'new');
     await refused;
     await behind;
@@ -297,6 +298,22 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(await read(s, 'a'), '1');
     expect(names(), [WindowsSecureStorage.fileName]);
+  });
+
+  test('a call that was given up leaves the file of a later write alone', () async {
+    final slow = Completer<void>();
+    final s = WindowsSecureStorage(
+        folder: () async {
+          await slow.future;
+          return folder;
+        },
+        cipher: _cipher,
+        limit: const Duration(milliseconds: 100));
+    await expectLater(s.delete(key: 'a', options: const {}), throwsA(isA<TimeoutException>()));
+    final later = File('${file.path}.7.tmp')._realFile..writeAsBytesSync([1]);
+    slow.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(later.existsSync(), isTrue);
   });
 
   group('an erase', () {

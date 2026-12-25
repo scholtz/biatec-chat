@@ -149,7 +149,7 @@ class WindowsSecureStorage extends FlutterSecureStoragePlatform {
     final file = await _file();
     if (!_swept) {
       _swept = true;
-      await _sweep(file);
+      await _sweep(turn, file);
     }
     final Uint8List sealed;
     try {
@@ -187,8 +187,8 @@ class WindowsSecureStorage extends FlutterSecureStoragePlatform {
     }
   }
 
-  /// Deletes what unfinished changes left. False when something stayed.
-  Future<bool> _sweep(File file) async {
+  /// Deletes what unfinished changes left, but not the file of a later call. False when something stayed.
+  Future<bool> _sweep(_Turn turn, File file) async {
     var clean = true;
     try {
       await for (final entry in file.parent.list()) {
@@ -198,6 +198,7 @@ class WindowsSecureStorage extends FlutterSecureStoragePlatform {
             !name.endsWith('.tmp')) {
           continue;
         }
+        if (turn.over) return false;
         try {
           entry.deleteSync();
         } on PathNotFoundException {
@@ -219,7 +220,7 @@ class WindowsSecureStorage extends FlutterSecureStoragePlatform {
 
   Future<void> _clear(_Turn turn) async {
     final file = await _file();
-    final clean = await _sweep(file);
+    final clean = await _sweep(turn, file);
     try {
       await _patiently(turn, () {
         file.deleteSync();
@@ -258,7 +259,7 @@ class WindowsSecureStorage extends FlutterSecureStoragePlatform {
       _run((turn) async {
         final values = await _load(turn);
         if (values.remove(key) != null) await _save(turn, values);
-        if (!await _sweep(await _file())) _left();
+        if (!await _sweep(turn, await _file())) _left();
       });
 
   /// Throws when anything stayed. A damaged file goes too.
