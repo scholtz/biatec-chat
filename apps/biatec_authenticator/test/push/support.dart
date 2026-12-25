@@ -32,6 +32,8 @@ class FakeNotifier implements DeviceNotifier {
   @override
   Future<void> cancelRequest(String authReqId) async =>
       cancelled.add(authReqId);
+  @override
+  Future<void> cancelAll() async => cancelled.add('all');
 }
 
 class FakeApple implements ApplePushRegistration {

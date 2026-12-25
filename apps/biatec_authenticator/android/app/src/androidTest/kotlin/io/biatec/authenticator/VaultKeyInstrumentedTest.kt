@@ -224,6 +224,84 @@ class VaultKeyInstrumentedTest {
     }
 
     @Test
+    fun aVaultKeyMadeWhileTheSetWasChangedProvesNothing() {
+        val binding = BiometricBinding(context)
+        binding.accept()
+        // The "biometrics changed" screen: a backup is restored into a new vault, and the app is closed before the new set is accepted.
+        PerUseKey.delete(BiometricBinding.ALIAS)
+        assertEquals(EnrolledSet.CHANGED, binding.check())
+        session.opening()
+        session.opened(firstOpening())
+        lock()
+        withoutAnswerFor(BiometricBinding.ALIAS) {
+            assertEquals(EnrolledSet.UNCLEAR, binding.check())
+            assertFalse("it was made for whoever is enrolled now", binding.arm(laterOpening()))
+        }
+        assertEquals(EnrolledSet.CHANGED, binding.check())
+        binding.accept()
+        withoutAnswerFor(BiometricBinding.ALIAS) { assertTrue("accepted by the user", binding.arm(laterOpening())) }
+    }
+
+    @Test
+    fun aVaultKeyMadeBesideTheOldWeakKeyProvesNothingUntilTheSetIsKnown() {
+        val binding = BiometricBinding(context)
+        makeOldKey()
+        binding.accept()
+        session.opening()
+        session.opened(firstOpening())
+        assertNull(call("dropWeakKey", mapOf("sealedAgain" to true)).errorCode)
+        lock()
+        withoutAnswerFor(BiometricBinding.ALIAS) { assertFalse(binding.arm(laterOpening())) }
+        assertEquals(EnrolledSet.SAME, binding.check())
+        assertTrue("the app's own key says that the set is the known one", binding.arm())
+        withoutAnswerFor(BiometricBinding.ALIAS) { assertTrue(binding.arm(laterOpening())) }
+    }
+
+    @Test
+    fun anOpenedValueIsWipedAfterTheAnswer() {
+        val words = mapOf("purpose" to "metadata", "aad" to ByteArray(4), "title" to "t", "cancel" to "c")
+        val sealed = call("seal", words + ("data" to ByteArray(20) { 7 })).value
+        var answered: ByteArray? = null
+        var kept: ByteArray? = null
+        val latch = CountDownLatch(1)
+        plugin.onMethodCall(MethodCall("open", words + ("data" to sealed)), object : MethodChannel.Result {
+            override fun success(result: Any?) { answered = result as ByteArray; kept = answered!!.copyOf(); latch.countDown() }
+            override fun error(code: String, message: String?, details: Any?) { latch.countDown() }
+            override fun notImplemented() { latch.countDown() }
+        })
+        assertTrue(latch.await(30, TimeUnit.SECONDS))
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertArrayEquals(ByteArray(20) { 7 }, kept)
+        assertArrayEquals(ByteArray(20), answered)
+    }
+
+    @Test
+    fun erasingEverythingLeavesNothingOfTheLockTheVaultOrTheService() {
+        val binding = BiometricBinding(context)
+        binding.accept()
+        session.opening()
+        session.opened(firstOpening())
+        File(wrappedFile.path + ".new").writeBytes(ByteArray(3))
+        StayConnectedPrefs(context).apply { enabled = true; active = true; title = "t"; batteryOffered = true }
+        call("deleteKeys")
+        binding.forget()
+        val c = Capture()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { StayConnectedPlugin(context).onMethodCall(MethodCall("forget", null), c) }
+        assertTrue(c.latch.await(30, TimeUnit.SECONDS))
+        assertNull(c.errorCode)
+        // The service that stops only now writes nothing.
+        StayConnectedPrefs(context).active = false
+        for (prefs in listOf("biatec_vault_markers", "biatec_lock_markers", "stay_connected")) {
+            assertTrue(prefs, context.getSharedPreferences(prefs, Context.MODE_PRIVATE).all.isEmpty())
+        }
+        assertFalse(wrappedFile.exists())
+        assertFalse(File(wrappedFile.path + ".new").exists())
+        assertEquals(emptyList<String>(), keystore().aliases().toList().filter { it.startsWith("biatec.lock") || it.startsWith("biatec.vault") })
+        assertFalse(binding.armed)
+        assertEquals(EnrolledSet.SAME, binding.check())
+    }
+
+    @Test
     fun theOldKeyOfAndroid9And10IsRecognisedAndRemoved() {
         assertEquals(false, call("hasWeakKey").value)
         makeOldKey()

@@ -68,13 +68,16 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
         case "signApproval":
             signApproval(args, asked, result)
         case "deleteKeys":
-            deleteKeys()
+            guard deleteKeys() else { return result(FlutterError(code: "keystore_error", message: "The keychain did not delete the keys", details: nil)) }
             result(nil)
         case "delete":
             // The single key of an install from before the two keys, by its tag.
             if let alias = args["alias"] as? String, !alias.isEmpty,
                alias != KeystorePlugin.approvalTag, alias != KeystorePlugin.presenceTag {
-                SecItemDelete(query(alias) as CFDictionary)
+                let status = SecItemDelete(query(alias) as CFDictionary)
+                guard status == errSecSuccess || status == errSecItemNotFound else {
+                    return result(FlutterError(code: "keystore_error", message: "The keychain did not delete the key", details: nil))
+                }
             }
             result(nil)
         default:
@@ -262,10 +265,13 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
         result(["approval": a, "presence": p])
     }
 
-    private func deleteKeys() {
-        SecItemDelete(query(KeystorePlugin.approvalTag) as CFDictionary)
-        SecItemDelete(query(KeystorePlugin.presenceTag) as CFDictionary)
+    /// False when a key is still there.
+    @discardableResult
+    private func deleteKeys() -> Bool {
+        let approval = SecItemDelete(query(KeystorePlugin.approvalTag) as CFDictionary)
+        let presence = SecItemDelete(query(KeystorePlugin.presenceTag) as CFDictionary)
         UserDefaults.standard.removeObject(forKey: KeystorePlugin.markerKey)
+        return [approval, presence].allSatisfy { $0 == errSecSuccess || $0 == errSecItemNotFound }
     }
 
     /// Without a prompt: asking with an LAContext that may not interact answers errSecInteractionNotAllowed for a key that exists and is usable, and errSecItemNotFound once the biometric set changed.

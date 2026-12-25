@@ -42,6 +42,14 @@ class FakeStayConnected implements StayConnectedPlatform {
     running = false;
   }
 
+  bool failForget = false;
+
+  @override
+  Future<void> forget() async {
+    if (failForget) throw StateError('not saved');
+    running = enabled = batteryOffered = false;
+  }
+
   @override
   Future<bool> takeBatteryOffer() async {
     if (batteryOffered) return false;
@@ -115,6 +123,23 @@ void main() {
     await store.write(record());
     await pumpEventQueue();
     expect(platform.running, isTrue);
+  });
+
+  test('erased: the service is stopped, the choice is gone, and a new enrollment starts nothing',
+      () async {
+    await store.write(record());
+    await controller.load();
+    await controller.setEnabled(true);
+    await controller.forget();
+    expect(platform.running, isFalse);
+    expect(platform.enabled, isFalse);
+    expect(controller.enabled, isFalse);
+    await store.clear();
+    await store.write(record());
+    await pumpEventQueue();
+    expect(platform.running, isFalse);
+    platform.failForget = true;
+    await expectLater(controller.forget(), throwsStateError);
   });
 
   test('on but not enrolled: nothing is started', () async {

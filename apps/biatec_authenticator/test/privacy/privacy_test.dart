@@ -13,10 +13,15 @@ import 'package:biatec_authenticator/privacy/privacy_texts.dart';
 import 'package:biatec_authenticator/privacy/storage_inventory.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:biatec_authenticator/totp/vault/vault_storage.dart';
+import 'package:biatec_authenticator/channel/stay_connected.dart';
+import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../channel/stay_connected_test.dart' show FakeStayConnected;
 import '../codes/support.dart';
+import '../push/support.dart' show FakeNotifier;
 import '../shell/app_shell_test.dart' show ShellRig;
 import '../totp/vault/support.dart' show account;
 
@@ -27,7 +32,7 @@ class Order {
 class RecordingWipe implements SecureWipe {
   RecordingWipe(this.order, {this.fail = false});
   final Order order;
-  final bool fail;
+  bool fail;
 
   @override
   Future<void> deleteAll() async {
@@ -127,6 +132,10 @@ class Rig {
   final RecordingEnrollment enrollment;
   final RecordingDeviceKeys deviceKeys;
   final RecordingWipe wipe;
+  final stay = FakeStayConnected();
+  late final stayConnected = StayConnectedController(
+      platform: stay, enrollment: ObservableEnrollmentStore(enrollment));
+  final notifier = FakeNotifier();
 
   PhoneEraser get eraser => PhoneEraser(
         lock: codes.lock,
@@ -135,13 +144,16 @@ class Rig {
         deviceKeys: deviceKeys,
         enrollment: enrollment,
         secure: wipe,
+        backupFiles: codes.files,
+        forgetStayConnected: stayConnected.forget,
+        clearNotifications: notifier.cancelAll,
       );
 }
 
 Future<void> pumpScreen(WidgetTester tester, Widget screen,
     {bool dark = false,
     double text = 1,
-    Size size = const Size(360, 3600)}) async {
+    Size size = const Size(360, 4800)}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -228,8 +240,9 @@ void main() {
         expect(find.text(t), findsOneWidget, reason: t);
       }
       expect(find.text('Stored on this phone'), findsOneWidget);
-      // Kept natively (StayConnectedPrefs), so no storage key names it; an erase leaves it (T-282).
+      // Kept natively (StayConnectedPrefs), so no storage key names it.
       expect(find.textContaining('“Stay connected for approvals” choice'), findsOneWidget);
+      expect(find.textContaining('the app cannot find or delete it'), findsOneWidget, reason: 'a backup file that was saved elsewhere');
       expect(find.text('Sent to Biatec OIDC'), findsOneWidget);
       expect(find.byKey(const Key('erase-everything')), findsNothing,
           reason: 'no eraser, no button');
@@ -315,13 +328,76 @@ void main() {
       }
     });
 
-    test(
-        'a failure of the storage wipe is named, and the device is signed out anyway',
-        () async {
+    test('a failure of the storage wipe is told, and can be tried again', () async {
       final rig = await Rig.create(failSecure: true);
       final result = await rig.eraser.erase();
       expect(result!.failed, ['Settings, history and saved data']);
+      expect(rig.order.calls, isNot(contains('enrollment')),
+          reason: 'the enrollment screen would not say it');
+      rig.wipe.fail = false;
+      expect((await rig.eraser.erase())!.complete, isTrue);
       expect(await rig.enrollment.read(), isNull);
+    });
+
+    test('also removes the backup copies, the "Stay connected" choice, the notifications and what the lock keeps', () async {
+      final rig = await Rig.create();
+      await rig.stayConnected.load();
+      await rig.stayConnected.setEnabled(true);
+      rig.stay.batteryOffered = true;
+      expect(rig.stay.running, isTrue);
+      expect((await rig.eraser.erase())!.complete, isTrue);
+      expect(rig.stay.running, isFalse);
+      expect(rig.stay.enabled, isFalse);
+      expect(rig.stay.batteryOffered, isFalse);
+      expect(rig.stayConnected.enabled, isFalse);
+      expect(rig.codes.files.deleted, contains(null));
+      expect(rig.notifier.cancelled, ['all']);
+      expect(rig.codes.auth.forgotten, 1);
+    });
+
+    final failures = <String, (void Function(Rig), void Function(Rig))>{
+      'Copies of backup files': (
+        (r) => r.codes.files.failDelete = true,
+        (r) => r.codes.files.failDelete = false
+      ),
+      'The “Stay connected for approvals” choice': (
+        (r) => r.stay.failForget = true,
+        (r) => r.stay.failForget = false
+      ),
+      'The two-factor accounts': (
+        (r) => r.codes.storage.failDeletes = true,
+        (r) => r.codes.storage.failDeletes = false
+      ),
+      'The sign that tells when fingerprints or faces change': (
+        (r) => r.codes.auth.failForget = true,
+        (r) => r.codes.auth.failForget = false
+      ),
+    };
+    for (final MapEntry(key: name, value: (on, off)) in failures.entries) {
+      test('told when it fails, and done by the next try: $name', () async {
+        final rig = await Rig.create();
+        await rig.codes.addAccount(account(seed: 1));
+        await rig.stayConnected.load();
+        on(rig);
+        expect((await rig.eraser.erase())!.failed, [name]);
+        expect(await rig.enrollment.read(), isNotNull);
+        expect(rig.order.calls, isNot(contains('secure')));
+        off(rig);
+        expect((await rig.eraser.erase())!.complete, isTrue);
+        expect(await rig.enrollment.read(), isNull);
+        expect(rig.codes.storage.bytes, isNull);
+      });
+    }
+
+    test('the app gives the erase every one of these', () {
+      final shell = File('lib/shell/app_shell.dart').readAsStringSync();
+      for (final part in [
+        'backupFiles: widget.codes.files',
+        'forgetStayConnected: widget.stayConnected?.forget',
+        'clearNotifications: widget.push?.notifier.cancelAll',
+      ]) {
+        expect(shell, contains(part));
+      }
     });
 
     test('what must outlive an erase is put back after the wipe', () async {
@@ -334,6 +410,7 @@ void main() {
         deviceKeys: rig.deviceKeys,
         enrollment: rig.enrollment,
         secure: rig.wipe,
+        backupFiles: rig.codes.files,
         afterWipe: () async {
           rig.order.calls.add('restore');
           restored++;
@@ -362,11 +439,12 @@ void main() {
         deviceKeys: rig.deviceKeys,
         enrollment: rig.enrollment,
         secure: _Hangs(),
+        backupFiles: rig.codes.files,
         stepTimeout: const Duration(milliseconds: 50),
       );
       final result = await hanging.erase();
       expect(result!.failed, ['Settings, history and saved data']);
-      expect(await rig.enrollment.read(), isNull);
+      expect(await rig.enrollment.read(), isNotNull);
     });
 
     test('the vault file and its half-written copy are both removed', () async {
@@ -434,6 +512,7 @@ void main() {
         'Settings opens Privacy, and erasing takes the app back to enrollment',
         (tester) async {
       final semantics = tester.ensureSemantics();
+      FlutterSecureStorage.setMockInitialValues({'biatec.theme': 'dark'});
       final rig = ShellRig();
       await rig.pump(tester, size: const Size(400, 3000));
       await tester.tap(find.descendant(
@@ -448,9 +527,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm-erase')));
       await tester.pump();
-      // The secure storage has no platform side in a test and never answers: the step is given up on after its time.
-      await tester.pump(const Duration(seconds: 20));
       await tester.pumpAndSettle();
+      expect(await const FlutterSecureStorage().read(key: 'biatec.theme'), isNull);
       expect(find.byType(EnrollmentScreen), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
       semantics.dispose();

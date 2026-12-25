@@ -20,9 +20,11 @@ abstract class VaultStorage {
 
 /// A file in the app's private storage. Written to a temporary file in the same folder, flushed, and renamed over the real one, so a crash leaves a whole file. The folder is flushed too: when [write] is done, the new file is the one that is there after a power loss (the old key goes next, see `TotpVault.upgradeKeys`).
 class FileVaultStorage implements VaultStorage {
-  FileVaultStorage(this.file);
+  FileVaultStorage(this.file, {void Function(Directory folder)? sync})
+      : _sync = sync ?? syncFolder;
 
   final File file;
+  final void Function(Directory folder) _sync;
 
   @override
   Future<Uint8List?> read() async {
@@ -37,7 +39,7 @@ class FileVaultStorage implements VaultStorage {
     try {
       await temp.writeAsBytes(bytes, flush: true);
       await temp.rename(file.path);
-      syncFolder(file.parent);
+      _sync(file.parent);
     } on Object {
       // No half-written copy is left lying around.
       if (await temp.exists()) await temp.delete();

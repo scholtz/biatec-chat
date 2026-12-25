@@ -21,7 +21,7 @@ class PrivacyTexts extends Texts {
     'never': 'Never collected',
     'erase': 'Erase',
     'eraseBody':
-        'Removes what the list above says is stored on this phone, except the oldest version Biatec OIDC accepts and, on Android, the “Stay connected for approvals” choice and the texts of its notification: those stay on this phone. It does not remove what Biatec OIDC holds about your account, including its record of this device.',
+        'Removes what the list above says is stored on this phone, except the oldest version Biatec OIDC accepts: that stays on this phone. It cannot remove backup files that you saved or sent somewhere: delete those yourself. It does not remove what Biatec OIDC holds about your account, including its record of this device.',
     'refusedTitle': 'Nothing was erased',
     'refusedBody': 'The fingerprint or face check did not pass.',
     'incompleteTitle': 'Some data could not be removed',
@@ -40,6 +40,9 @@ class PrivacyTexts extends Texts {
     'accounts.title': 'Your two-factor accounts',
     'accounts.text':
         'The service, the account name and the settings of each account are in a file in the app\'s private folder. The secret key of each one is encrypted with a key that never leaves the phone\'s secure hardware and opens only with your fingerprint or face. The secret keys are not shown again. They leave the phone only in a backup file that you make yourself, encrypted with your passphrase.',
+    'backups.title': 'Copies of backup files',
+    'backups.text':
+        'When you make or restore a backup, a copy of the encrypted file is in the app\'s temporary folder. A copy that was shared is deleted when you open the app an hour or more later, any other as soon as it is no longer needed. The file that you saved or sent somewhere is yours: the app cannot find or delete it.',
     'deviceKey.title': 'The device key',
     'deviceKey.text':
         'The key that signs your approvals. It is made in the device\'s secure hardware and cannot be copied out. A Windows computer without a TPM security chip keeps it in your Windows account instead. Settings shows where yours is.',
@@ -51,7 +54,7 @@ class PrivacyTexts extends Texts {
         'What you approved or denied, with the amount, who asked and when, so you can read the receipt later. Nothing that would let someone else act on it.',
     'settings.title': 'Your settings',
     'settings.text':
-        'The light or dark choice, when the app locks, whether codes are hidden until tapped, the latest time the app showed codes at, and since when the phone has not opened the keys of the app, if it does not. On Android also the “Stay connected for approvals” choice and the texts of its notification.',
+        'The light or dark choice, when the app locks, whether codes are hidden until tapped, the latest time the app showed codes at, and since when the phone has not opened the keys of the app, if it does not. A sign that tells the app when a fingerprint or face was added to the phone or removed; it holds no fingerprint and no face. On Android also the “Stay connected for approvals” choice, the texts of its notification and whether you were asked about battery use.',
     'update.title': 'Update information',
     'update.text':
         'The oldest version of the app that Biatec OIDC still accepts, and a marker that says the storage was upgraded.',
@@ -87,6 +90,10 @@ class PrivacyTexts extends Texts {
     'stepVaultKeys': 'The keys that protect the two-factor accounts',
     'stepDeviceKey': 'The device key',
     'stepStorage': 'Settings, history and saved data',
+    'stepBackups': 'Copies of backup files',
+    'stepStayConnected': 'The “Stay connected for approvals” choice',
+    'stepNotifications': 'Notifications of this app',
+    'stepLock': 'The sign that tells when fingerprints or faces change',
     'stepUpdate': 'Update information',
     'stepEnrollment': 'The enrollment',
   });
@@ -101,7 +108,7 @@ class PrivacyTexts extends Texts {
     'never': 'Nikdy sa nezbiera',
     'erase': 'Vymazanie',
     'eraseBody':
-        'Odstráni to, čo je podľa zoznamu vyššie uložené v tomto telefóne, okrem údaja o najstaršej verzii aplikácie, ktorú Biatec OIDC ešte prijíma, a v Androide aj voľby „Trvalé pripojenie na príjem žiadostí“ a textov jej upozornenia: tie v telefóne zostanú. Neodstráni to, čo o vašom účte uchováva Biatec OIDC, teda ani záznam o tomto zariadení.',
+        'Odstráni to, čo je podľa zoznamu vyššie uložené v tomto telefóne, okrem údaja o najstaršej verzii aplikácie, ktorú Biatec OIDC ešte prijíma: ten v telefóne zostane. Nemôže odstrániť záložné súbory, ktoré ste si niekam uložili alebo poslali: tie vymažte sami. Neodstráni ani to, čo o vašom účte uchováva Biatec OIDC, teda ani záznam o tomto zariadení.',
     'refusedTitle': 'Nič sa nevymazalo',
     'refusedBody': 'Overenie odtlačkom prsta alebo tvárou neprešlo.',
     'incompleteTitle': 'Niektoré údaje sa nepodarilo odstrániť',
@@ -119,6 +126,9 @@ class PrivacyTexts extends Texts {
     'accounts.title': 'Vaše dvojfaktorové účty',
     'accounts.text':
         'Služba, názov účtu a nastavenia každého účtu sú v súbore v súkromnom priečinku aplikácie. Tajný kľúč každého účtu je zašifrovaný kľúčom, ktorý nikdy neopustí zabezpečený hardvér telefónu a použije sa iba po overení odtlačkom prsta alebo tvárou. Tajné kľúče sa už znova nezobrazia. Telefón opustia iba v záložnom súbore, ktorý si sami vytvoríte a ktorý je zašifrovaný vašou prístupovou frázou.',
+    'backups.title': 'Kópie záložných súborov',
+    'backups.text':
+        'Keď vytvárate alebo obnovujete zálohu, kópia zašifrovaného súboru je v dočasnom priečinku aplikácie. Zdieľaná kópia sa vymaže, keď aplikáciu otvoríte po hodine alebo neskôr, ostatné hneď, ako nie sú potrebné. Súbor, ktorý ste si niekam uložili alebo poslali, je váš: aplikácia ho nevie nájsť ani vymazať.',
     'deviceKey.title': 'Kľúč zariadenia',
     'deviceKey.text':
         'Kľúč, ktorým sa podpisujú vaše schválenia. Vzniká v zabezpečenom hardvéri zariadenia a nedá sa z neho skopírovať. V počítači s Windows bez bezpečnostného čipu TPM ho uchováva váš účet vo Windows. Kde je ten váš, vidíte v Nastaveniach.',
@@ -130,7 +140,7 @@ class PrivacyTexts extends Texts {
         'Čo ste schválili alebo zamietli, suma, kto o to žiadal a kedy, aby ste si potvrdenie mohli neskôr prečítať. Nič, čo by niekomu inému umožnilo použiť ho za vás.',
     'settings.title': 'Vaše nastavenia',
     'settings.text':
-        'Voľba svetlého alebo tmavého vzhľadu, kedy sa aplikácia zamyká, či sú kódy skryté až do ťuknutia, posledný čas, keď aplikácia zobrazila kódy, a odkedy telefón neotvára kľúče aplikácie, ak ich neotvára. V Androide aj voľba „Trvalé pripojenie na príjem žiadostí“ a texty jej upozornenia.',
+        'Voľba svetlého alebo tmavého vzhľadu, kedy sa aplikácia zamyká, či sú kódy skryté až do ťuknutia, posledný čas, keď aplikácia zobrazila kódy, a odkedy telefón neotvára kľúče aplikácie, ak ich neotvára. Znak, podľa ktorého aplikácia zistí, že v telefóne pribudol alebo ubudol odtlačok prsta alebo tvár; samotný odtlačok ani tvár neobsahuje. V Androide aj voľba „Trvalé pripojenie na príjem žiadostí“, texty jej upozornenia a to, či sme sa vás už pýtali na používanie batérie.',
     'update.title': 'Informácie o aktualizácii',
     'update.text':
         'Najstaršia verzia aplikácie, ktorú Biatec OIDC ešte prijíma, a značka, že úložisko prešlo na novú verziu.',
@@ -162,6 +172,10 @@ class PrivacyTexts extends Texts {
     'stepVaultKeys': 'Kľúče, ktoré chránia dvojfaktorové účty',
     'stepDeviceKey': 'Kľúč zariadenia',
     'stepStorage': 'Nastavenia, história a uložené údaje',
+    'stepBackups': 'Kópie záložných súborov',
+    'stepStayConnected': 'Voľba „Trvalé pripojenie na príjem žiadostí“',
+    'stepNotifications': 'Upozornenia tejto aplikácie',
+    'stepLock': 'Znak, podľa ktorého sa zistí zmena odtlačkov prstov alebo tváre',
     'stepUpdate': 'Informácie o aktualizácii',
     'stepEnrollment': 'Registrácia',
   });

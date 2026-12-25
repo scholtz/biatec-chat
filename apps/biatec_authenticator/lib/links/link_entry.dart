@@ -90,6 +90,7 @@ class _PasteDialogState extends State<_PasteDialog> {
         autofocus: true,
         autocorrect: false,
         enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
         keyboardType: TextInputType.url,
         decoration: InputDecoration(labelText: s.t('pasteField')),
       ),

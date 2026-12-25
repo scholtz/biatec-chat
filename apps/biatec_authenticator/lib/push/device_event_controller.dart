@@ -19,6 +19,9 @@ abstract class DeviceNotifier {
 
   /// Removes the notification of a request that was decided, expired or withdrawn.
   Future<void> cancelRequest(String authReqId);
+
+  /// Removes every notification of the app.
+  Future<void> cancelAll();
 }
 
 /// Connects a [DeviceEventSource] to the app and acts on its events:

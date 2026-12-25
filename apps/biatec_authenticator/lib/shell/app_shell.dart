@@ -188,6 +188,11 @@ class _AppShellState extends State<AppShell> {
     deviceKeys: widget.approvals.keys,
     enrollment: widget.approvals.enrollment,
     secure: const DeviceBoundSecureWipe(),
+    backupFiles: widget.codes.files,
+    // Also in a build without the setting: an older one may have left a choice.
+    forgetStayConnected: widget.stayConnected?.forget ??
+        const MethodChannelStayConnected().forget,
+    clearNotifications: widget.push?.notifier.cancelAll,
     afterWipe: MinimumBuildMonitor.instance.persist,
   );
 

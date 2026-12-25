@@ -38,8 +38,11 @@ class DeviceRelease {
     }
   }
 
-  /// Throws when any part of it failed: the app then stays closed, and trying again starts over.
-  Future<void> release() async {
+  /// The enrollment that [pending] found was given up because the phone did not open its keys any more, not because the biometrics are known to have changed.
+  bool withoutKeys = false;
+
+  /// Throws when any part of it failed: the app then stays closed, and trying again starts over. [withoutKeys]: the user went on without keys that the phone does not open (`LockController.givesUpKeys`).
+  Future<void> release({bool withoutKeys = false}) async {
     final record = await enrollment.read();
     // First the note, so that whatever is interrupted, the history does not show.
     await _storage.write(
@@ -47,6 +50,7 @@ class DeviceRelease {
         value: jsonEncode({
           'kid': record?.kid,
           'owner': record == null ? null : ownerOf(record),
+          if (withoutKeys) 'withoutKeys': true,
         }));
     await keys.deleteKeys();
     if (record == null) return;
@@ -64,7 +68,10 @@ class DeviceRelease {
     } on Object {
       note = const {};
     }
-    if (note['kid'] == record.kid) return true;
+    if (note['kid'] == record.kid) {
+      withoutKeys = note['withoutKeys'] == true;
+      return true;
+    }
     final before = note['owner'];
     if (before == null || before != ownerOf(record)) await _eraseHistory();
     await _storage.delete(key: releasedStorageKey);

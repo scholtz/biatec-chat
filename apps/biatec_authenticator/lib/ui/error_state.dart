@@ -13,6 +13,7 @@ class ErrorState extends StatelessWidget {
     this.offline = false,
     this.onRetry,
     this.retryLabel,
+    this.actions = const [],
   });
 
   final String message;
@@ -21,6 +22,9 @@ class ErrorState extends StatelessWidget {
   final VoidCallback? onRetry;
   /// The text of the retry button; "Try again" in the language of the app when null.
   final String? retryLabel;
+
+  /// Other ways on, in front of the retry.
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +51,10 @@ class ErrorState extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            for (final action in actions) ...[
+              const SizedBox(height: AppSpacing.m),
+              action,
+            ],
             if (onRetry != null) ...[
               const SizedBox(height: AppSpacing.l),
               OutlinedButton.icon(

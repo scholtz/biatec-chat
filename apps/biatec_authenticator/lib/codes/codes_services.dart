@@ -92,8 +92,22 @@ class CodesServices {
   /// Each unlock is a fresh biometric, which is what moving old secrets to a proper key needs. It is queued before the Codes tab asks the vault for anything.
   void _onLock() {
     final open = lock.isUnlocked;
-    if (open && !_wasOpen) _upgradeKeys();
+    if (open && !_wasOpen) {
+      _upgradeKeys();
+      _deleteOldCopies();
+    }
     _wasOpen = open;
+  }
+
+  /// How long a copy of a backup file may stay for the app it was shared with.
+  static const keepCopiesFor = Duration(hours: 1);
+
+  Future<void> _deleteOldCopies() async {
+    try {
+      await files.deleteCopies(olderThan: keepCopiesFor);
+    } on Object {
+      // The next unlock tries again.
+    }
   }
 
   Future<void> _upgradeKeys() async {

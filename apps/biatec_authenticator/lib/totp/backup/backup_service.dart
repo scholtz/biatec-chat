@@ -21,13 +21,20 @@ class BackupRefused implements Exception {
 
 /// What opening a backup found: the accounts it would add, and how many the vault already has.
 class ImportPreview {
-  ImportPreview(this.toAdd, this.duplicates, {this.replaces = false});
+  ImportPreview(this.toAdd, this.duplicates,
+      {this.replaces = false, this.repairs = false});
 
   final List<OtpAccount> toAdd;
   final int duplicates;
 
   /// After a change of the phone's biometrics: the accounts on this phone cannot be opened any more, so [toAdd] replaces them. False: they stay, and [toAdd] joins them.
   final bool replaces;
+
+  /// The saved accounts are damaged: those that still open stay and [toAdd] joins them, the others are given up.
+  final bool repairs;
+
+  /// The file had accounts, and every one is on this phone.
+  bool get allHere => toAdd.isEmpty && duplicates > 0 && !replaces;
 
   /// Wipes the decrypted accounts.
   void wipe() {
@@ -87,24 +94,53 @@ class BackupService {
     }
   }
 
-  /// Opens a backup the user picks: a fresh biometric first, then the picker, then the passphrase. Null when the picker was closed. [existing] are the accounts already in the app (for the duplicate count); the preview's accounts are the caller's to wipe.
+  /// Opens a backup the user picks: a fresh biometric first, then the picker, then the passphrase. Null when the picker was closed. [existing] are the accounts already in the app (for the duplicate count); the preview's accounts are the caller's to wipe. When the vault is damaged ([repairs]) there is no list of them, and what still opens is read from it.
   Future<ImportPreview?> open(String passphrase,
-      {List<OtpAccount> existing = const []}) async {
+      {List<OtpAccount> existing = const [], bool repairs = false}) async {
     if (!await lock.reauthenticate(TotpTexts.of().text('restoreReason'))) {
       throw BackupRefused(TotpTexts.of().text('readAuthFailed'));
     }
-    return _read(passphrase, existing);
+    if (!repairs) return _read(passphrase, existing);
+    final List<OtpAccount> here;
+    try {
+      here = await vault.readable();
+    } on VaultAuthFailed {
+      throw BackupRefused(TotpTexts.of().text('readAuthFailed'));
+    } on VaultNotOpening {
+      throw BackupRefused(LockTexts.of().text('unclear'));
+    }
+    return _readBeside(passphrase, here, repairs: true);
+  }
+
+  /// [_read], and wipes [here].
+  Future<ImportPreview?> _readBeside(String passphrase, List<OtpAccount> here,
+      {bool replaces = false, bool repairs = false}) async {
+    try {
+      return await _read(passphrase, here,
+          replaces: replaces, repairs: repairs);
+    } finally {
+      for (final a in here) {
+        a.wipe();
+      }
+    }
   }
 
   /// The same as [open], for the screen shown after the phone's biometrics changed: the app is locked then, so the fresh biometric comes from the lock's own restore check.
   Future<ImportPreview?> openAfterBiometricsChanged(String passphrase) async {
     final bool replaces;
+    var damaged = false;
+    var here = const <OtpAccount>[];
     try {
       if (!await lock.verifyForRestore()) {
         throw BackupRefused(TotpTexts.of().text('readAuthFailed'));
       }
       // Now, right after the biometric: later it would take another one.
-      replaces = await _lost() || await _unreadable();
+      final lost = await _lost();
+      if (!lost) {
+        damaged = await _unreadable();
+        here = await vault.readable();
+      }
+      replaces = lost || (damaged && here.isEmpty);
     } on VaultAuthFailed {
       throw BackupRefused(TotpTexts.of().text('readAuthFailed'));
     } on VaultNotOpening {
@@ -112,7 +148,8 @@ class BackupService {
     } on KeysNotOpening {
       throw BackupRefused(LockTexts.of().text('unclear'));
     }
-    return _read(passphrase, const [], replaces: replaces);
+    return _readBeside(passphrase, here,
+        replaces: replaces, repairs: damaged && !replaces);
   }
 
   /// Whether the accounts on this phone cannot be opened any more. Throws when that is not known, unless it has not been known since before a restart: the user, who is told that such accounts are lost, then decides by going on.
@@ -126,7 +163,7 @@ class BackupService {
     }
   }
 
-  /// A damaged vault takes no account, so a restore replaces it as well.
+  /// A damaged vault takes no account: a restore keeps what still opens, and replaces the vault when that is nothing.
   Future<bool> _unreadable() async {
     try {
       await vault.list();
@@ -146,7 +183,7 @@ class BackupService {
   }
 
   Future<ImportPreview?> _read(String passphrase, List<OtpAccount> existing,
-      {bool replaces = false}) async {
+      {bool replaces = false, bool repairs = false}) async {
     final Uint8List? file = await files.pick();
     if (file == null) return null;
     final opened = await codec.decrypt(file, passphrase);
@@ -162,21 +199,25 @@ class BackupService {
         fresh.add(a);
       }
     }
-    return ImportPreview(fresh, duplicates, replaces: replaces);
+    return ImportPreview(fresh, duplicates,
+        replaces: replaces, repairs: repairs);
   }
 
   /// After the biometrics changed: [preview]'s accounts are put into a new vault if the old one cannot be opened any more, else they are added to it, without those that are there already; and the app goes back to its lock screen. Returns how many were added.
   ///
-  /// The preview is wiped only when every account was saved, so a failure part-way (a cancelled prompt, a full disk) can be retried from the same preview: each try starts again from an empty vault, or from what is there now. An empty backup is refused, so it can never leave the user with nothing.
+  /// The preview is wiped only when every account was saved, so a failure part-way (a cancelled prompt, a full disk) can be retried from the same preview: each try starts again from an empty vault, or from what is there now. An empty backup is refused, so it can never leave the user with nothing. A backup whose accounts are all here already (the app was closed right after they were restored) only lets the user go on.
   Future<int> restoreIntoFreshVault(ImportPreview preview) async {
-    if (preview.toAdd.isEmpty) {
+    if (preview.toAdd.isEmpty && !preview.allHere) {
       throw BackupRefused(TotpTexts.of().text('nothingToRestore'));
     }
     // Read before anything is given up.
-    final here = preview.replaces ? const <OtpAccount>[] : await _readable();
+    final here =
+        preview.replaces ? const <OtpAccount>[] : await vault.readable();
     var n = 0;
     try {
       await _giveUp(reset: preview.replaces);
+      // A vault that is whole by now (a second try) is not touched.
+      if (preview.repairs) await vault.startOver();
       for (final a in preview.toAdd) {
         // What is here is never replaced: the same name with another secret is an account of its own.
         if (here.any(a.isDuplicateOf)) continue;
@@ -192,26 +233,6 @@ class BackupService {
     await lock.acceptBiometrics();
     preview.wipe();
     return n;
-  }
-
-  /// The accounts on this phone, with their secrets: the caller wipes them. A damaged one is like nothing in the backup, and stays.
-  Future<List<OtpAccount>> _readable() async {
-    final accounts = <OtpAccount>[];
-    try {
-      for (final info in await vault.list()) {
-        try {
-          accounts.add(await vault.readSecret(info.id));
-        } on VaultCorrupt {
-          continue;
-        }
-      }
-      return accounts;
-    } on Object {
-      for (final a in accounts) {
-        a.wipe();
-      }
-      rethrow;
-    }
   }
 
   /// After the biometrics changed, without a backup file (or with nothing to restore): asks for a fresh biometric, gives up the accounts that cannot be opened any more, and lets the app open again. Accounts whose key still works are kept. False when the biometric was refused; nothing was changed then, and neither when it throws [KeysNotOpening] or [VaultNotOpening].

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../push/device_event_controller.dart';
@@ -95,5 +96,16 @@ class LocalDeviceNotifier implements DeviceNotifier {
   Future<void> cancelRequest(String authReqId) async {
     await initialize();
     await _plugin.cancel(notificationIdFor(authReqId));
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    // Elsewhere the app shows none, and the plugin is not set up for it.
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+    await initialize();
+    await _plugin.cancelAll();
   }
 }

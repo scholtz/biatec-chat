@@ -28,6 +28,7 @@ class DataItem {
 /// What the app stores on this phone.
 const storedOnPhone = [
   DataItem('accounts', keys: ['biatec.vault.version']),
+  DataItem('backups'),
   DataItem('deviceKey'),
   DataItem('enrollment', keys: [
     'biatec.enrollment',

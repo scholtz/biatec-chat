@@ -14,6 +14,7 @@ import UIKit
 /// authenticate(reason) -> success | cancelled | failed | lockout | none_enrolled | unavailable
 /// cancel closes the prompt the app has open, whichever part of the app asked (the app locked under it).
 /// accept makes the faces and fingers enrolled now the ones that count, after the data of the old set was given up or replaced.
+/// forget deletes what is kept about them ("Erase everything").
 /// Calls screenLocked on the channel when protected data becomes unavailable (the screen locked).
 public class BiometricChannel: NSObject, FlutterPlugin {
     private let channel: FlutterMethodChannel
@@ -80,6 +81,12 @@ public class BiometricChannel: NSObject, FlutterPlugin {
             _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
             forgetSet()
             remember(context.evaluatedPolicyDomainState)
+            result(nil)
+        case "forget":
+            let status = SecItemDelete(setQuery as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else {
+                return result(FlutterError(code: "keystore_error", message: "The keychain did not delete it", details: nil))
+            }
             result(nil)
         case "authenticate":
             // The words of the prompt come from Dart, in the app's language. An empty reason is refused by the system, so nothing is asked without them.
