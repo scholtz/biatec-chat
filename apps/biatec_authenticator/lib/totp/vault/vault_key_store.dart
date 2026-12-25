@@ -48,6 +48,11 @@ class VaultRolledBack extends VaultCorrupt {
       : super('The vault file is older than a version already seen.');
 }
 
+/// The vault file was written by a newer version of the app. It is not damaged: nothing may be given up, and the app must be updated.
+class VaultNewer extends VaultException {
+  const VaultNewer() : super('The vault file is of a newer version.');
+}
+
 /// Hardware-backed AES-256-GCM, used by the vault to seal values.
 ///
 /// The keys never leave the keystore. [seal] returns an opaque sealed value (on Android `nonce || ciphertext || tag`, on iOS an ECIES message) made with a fresh nonce inside the platform, never one the caller chose; [aad] is authenticated with it, so a sealed value only opens with the same [aad] it was sealed with. Opening a [VaultKeyPurpose.secret] value (and sealing one) needs the user's biometric.

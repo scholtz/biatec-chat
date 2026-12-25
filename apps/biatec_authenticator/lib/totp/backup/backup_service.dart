@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../../lock/lock_controller.dart';
@@ -17,6 +18,30 @@ class BackupRefused implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Which accounts are on this phone, for the comparison with a file that may be picked minutes later. It keeps no secret, so nothing is left in memory while the picker is open or the app locks: the accounts it is made from are wiped at once.
+class _Here {
+  _Here(List<OtpAccount> accounts) {
+    try {
+      for (final a in accounts) {
+        _digests.add(a.credentialDigest(_key));
+      }
+    } finally {
+      for (final a in accounts) {
+        a.wipe();
+      }
+    }
+  }
+
+  static final _random = Random.secure();
+  final _key =
+      Uint8List.fromList(List.generate(32, (_) => _random.nextInt(256)));
+  final _digests = <String>{};
+
+  bool get isEmpty => _digests.isEmpty;
+
+  bool has(OtpAccount a) => _digests.contains(a.credentialDigest(_key));
 }
 
 /// What opening a backup found: the accounts it would add, and how many the vault already has.
@@ -100,36 +125,30 @@ class BackupService {
     if (!await lock.reauthenticate(TotpTexts.of().text('restoreReason'))) {
       throw BackupRefused(TotpTexts.of().text('readAuthFailed'));
     }
-    if (!repairs) return _read(passphrase, existing);
-    final List<OtpAccount> here;
+    if (!repairs) {
+      return _read(passphrase,
+          (a) => existing.any((e) => !e.isWiped && a.isDuplicateOf(e)));
+    }
+    final _Here here;
     try {
-      here = await vault.readable();
+      here = _Here(await vault.readable());
+    } on VaultBiometricsChanged {
+      // Noticed here first, as in [export].
+      lock.markBiometricsChanged();
+      rethrow;
     } on VaultAuthFailed {
       throw BackupRefused(TotpTexts.of().text('readAuthFailed'));
     } on VaultNotOpening {
       throw BackupRefused(LockTexts.of().text('unclear'));
     }
-    return _readBeside(passphrase, here, repairs: true);
-  }
-
-  /// [_read], and wipes [here].
-  Future<ImportPreview?> _readBeside(String passphrase, List<OtpAccount> here,
-      {bool replaces = false, bool repairs = false}) async {
-    try {
-      return await _read(passphrase, here,
-          replaces: replaces, repairs: repairs);
-    } finally {
-      for (final a in here) {
-        a.wipe();
-      }
-    }
+    return _read(passphrase, here.has, repairs: true);
   }
 
   /// The same as [open], for the screen shown after the phone's biometrics changed: the app is locked then, so the fresh biometric comes from the lock's own restore check.
   Future<ImportPreview?> openAfterBiometricsChanged(String passphrase) async {
     final bool replaces;
     var damaged = false;
-    var here = const <OtpAccount>[];
+    var here = _Here(const []);
     try {
       if (!await lock.verifyForRestore()) {
         throw BackupRefused(TotpTexts.of().text('readAuthFailed'));
@@ -138,7 +157,7 @@ class BackupService {
       final lost = await _lost();
       if (!lost) {
         damaged = await _unreadable();
-        here = await vault.readable();
+        here = _Here(await vault.readable());
       }
       replaces = lost || (damaged && here.isEmpty);
     } on VaultAuthFailed {
@@ -147,8 +166,10 @@ class BackupService {
       throw BackupRefused(LockTexts.of().text('unclear'));
     } on KeysNotOpening {
       throw BackupRefused(LockTexts.of().text('unclear'));
+    } on VaultNewer {
+      throw BackupRefused(TotpTexts.of().text('vaultNewer'));
     }
-    return _readBeside(passphrase, here,
+    return _read(passphrase, here.has,
         replaces: replaces, repairs: damaged && !replaces);
   }
 
@@ -182,7 +203,7 @@ class BackupService {
     if (reset && !vaultFirst) await vault.resetAll();
   }
 
-  Future<ImportPreview?> _read(String passphrase, List<OtpAccount> existing,
+  Future<ImportPreview?> _read(String passphrase, bool Function(OtpAccount) isHere,
       {bool replaces = false, bool repairs = false}) async {
     final Uint8List? file = await files.pick();
     if (file == null) return null;
@@ -190,7 +211,7 @@ class BackupService {
     final fresh = <OtpAccount>[];
     var duplicates = 0;
     for (final a in opened) {
-      final already = existing.any((e) => !e.isWiped && a.isDuplicateOf(e)) ||
+      final already = isHere(a) ||
           fresh.any((e) => a.isDuplicateOf(e));
       if (already) {
         duplicates++;
@@ -211,23 +232,16 @@ class BackupService {
       throw BackupRefused(TotpTexts.of().text('nothingToRestore'));
     }
     // Read before anything is given up.
-    final here =
-        preview.replaces ? const <OtpAccount>[] : await vault.readable();
+    final here = _Here(preview.replaces ? const [] : await vault.readable());
     var n = 0;
-    try {
-      await _giveUp(reset: preview.replaces);
-      // A vault that is whole by now (a second try) is not touched.
-      if (preview.repairs) await vault.startOver();
-      for (final a in preview.toAdd) {
-        // What is here is never replaced: the same name with another secret is an account of its own.
-        if (here.any(a.isDuplicateOf)) continue;
-        await vault.add(a);
-        n++;
-      }
-    } finally {
-      for (final a in here) {
-        a.wipe();
-      }
+    await _giveUp(reset: preview.replaces);
+    // A vault that is whole by now (a second try) is not touched.
+    if (preview.repairs) await vault.startOver();
+    for (final a in preview.toAdd) {
+      // What is here is never replaced: the same name with another secret is an account of its own.
+      if (here.has(a)) continue;
+      await vault.add(a);
+      n++;
     }
     // Before the preview goes, so a failure can be tried again.
     await lock.acceptBiometrics();

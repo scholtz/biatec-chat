@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../security/settings_frame.dart' show confirmSheet;
-import '../totp/vault/vault_key_store.dart' show VaultNotOpening;
+import '../totp/vault/vault_key_store.dart' show VaultNewer, VaultNotOpening;
 import '../theme.dart';
+import '../totp/totp_texts.dart';
 import '../update/update_guard.dart';
 import '../ui/ui.dart';
 import 'biometric_authenticator.dart';
@@ -213,7 +214,9 @@ class _BiometricsChangedScreenState extends State<BiometricsChangedScreen> {
       // The same way out as on the lock screen.
       problem = e is KeysNotOpening || e is VaultNotOpening
           ? 'unclear'
-          : 'continueFailed';
+          : e is VaultNewer
+              ? 'vaultNewer'
+              : 'continueFailed';
     }
     if (mounted) {
       setState(() {
@@ -273,7 +276,9 @@ class _BiometricsChangedScreenState extends State<BiometricsChangedScreen> {
                     key: const Key('continue-problem'),
                     severity: StatusSeverity.warning,
                     title: t.text('notUnlocked'),
-                    message: t.text(_problem!),
+                    message: _problem == 'vaultNewer'
+                        ? TotpTexts.of(Localizations.maybeLocaleOf(context)).text('vaultNewer')
+                        : t.text(_problem!),
                   ),
                 ),
               ],

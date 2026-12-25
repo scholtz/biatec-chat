@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 import '../totp_texts.dart';
 
@@ -348,6 +351,21 @@ class OtpAccount {
       diff |= _secret[i] ^ other._secret[i];
     }
     return diff == 0;
+  }
+
+  /// A digest, keyed with the random [key], that two accounts share exactly when [isDuplicateOf] says so. For comparing later without keeping the secret in memory.
+  String credentialDigest(Uint8List key) {
+    checkUsable();
+    final said = utf8.encode(
+        '${type.name}|${algorithm.name}|$digits|${type == OtpType.totp ? period : ''}|');
+    final bytes = Uint8List(said.length + _secret.length)
+      ..setAll(0, said)
+      ..setAll(said.length, _secret);
+    try {
+      return Hmac(sha256, key).convert(bytes).toString();
+    } finally {
+      bytes.fillRange(0, bytes.length, 0);
+    }
   }
 
   /// Names neither the secret nor the person: the issuer and label are usually an email address, and logs and crash reports must not carry one.

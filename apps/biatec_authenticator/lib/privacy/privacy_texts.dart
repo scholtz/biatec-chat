@@ -93,7 +93,7 @@ class PrivacyTexts extends Texts {
     'stepBackups': 'Copies of backup files',
     'stepStayConnected': 'The “Stay connected for approvals” choice',
     'stepNotifications': 'Notifications of this app',
-    'stepLock': 'The sign that tells when fingerprints or faces change',
+    'stepLock': 'What the app lock keeps: the sign that tells when fingerprints or faces change, or the PIN of this app',
     'stepUpdate': 'Update information',
     'stepEnrollment': 'The enrollment',
   });
@@ -175,7 +175,7 @@ class PrivacyTexts extends Texts {
     'stepBackups': 'Kópie záložných súborov',
     'stepStayConnected': 'Voľba „Trvalé pripojenie na príjem žiadostí“',
     'stepNotifications': 'Upozornenia tejto aplikácie',
-    'stepLock': 'Znak, podľa ktorého sa zistí zmena odtlačkov prstov alebo tváre',
+    'stepLock': 'Údaje zámku aplikácie: znak, podľa ktorého sa zistí zmena odtlačkov prstov alebo tváre, alebo PIN tejto aplikácie',
     'stepUpdate': 'Informácie o aktualizácii',
     'stepEnrollment': 'Registrácia',
   });

@@ -194,8 +194,8 @@ abstract class DeviceKeyStore {
   Future<Uint8List> signApproval(Uint8List data,
       {required String promptTitle, required String promptSubtitle});
 
-  /// Removes both keys (after a failed enrollment, a sign-out or an erase).
-  Future<void> deleteKeys();
+  /// Removes both keys (after a failed enrollment, a sign-out or an erase). A Windows computer that uses the app's PIN loses that too, unless [keepLock]: an erase keeps what opens the app until the rest is gone (`BiometricAuthenticator.forget`).
+  Future<void> deleteKeys({bool keepLock = false});
 
   /// Removes the single key of an install from before the two keys, by its alias.
   Future<void> deleteLegacyKey(String alias);
@@ -207,7 +207,7 @@ String channelUse(KeyUse use) => use == KeyUse.approve ? 'approval' : 'presence'
 
 /// Talks to the native keystore code over a platform channel.
 ///
-/// The native side (`KeystorePlugin` for Android and iOS, `key_channels.cpp` for Windows, which also answers `probe`) implements `generateKeys`, `load` (argument `use`), `keysState`, `signPresence`, `signApproval` (arguments `data`, `title`, `subtitle`, and on Windows `pin` after the answer `pin_required`, as for `generateKeys` and `generatePresence`), `deleteKeys` and `delete` (argument `alias`, for the single key of old installs). A key is `{x, y, securityLevel, authBound, appGated}` (coordinates base64url, level as in [KeySecurityLevel.wire]).
+/// The native side (`KeystorePlugin` for Android and iOS, `key_channels.cpp` for Windows, which also answers `probe`) implements `generateKeys`, `load` (argument `use`), `keysState`, `signPresence`, `signApproval` (arguments `data`, `title`, `subtitle`, and on Windows `pin` after the answer `pin_required`, as for `generateKeys` and `generatePresence`), `deleteKeys` (on Windows with `keepLock`, which leaves the app's PIN) and `delete` (argument `alias`, for the single key of old installs). A key is `{x, y, securityLevel, authBound, appGated}` (coordinates base64url, level as in [KeySecurityLevel.wire]).
 class PlatformDeviceKeyStore implements DeviceKeyStore {
   const PlatformDeviceKeyStore(
       [this._channel =
@@ -395,7 +395,8 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
   }
 
   @override
-  Future<void> deleteKeys() => _channel.invokeMethod('deleteKeys');
+  Future<void> deleteKeys({bool keepLock = false}) => _channel.invokeMethod(
+      'deleteKeys', keepLock ? {'keepLock': true} : null);
 
   @override
   Future<void> deleteLegacyKey(String alias) =>

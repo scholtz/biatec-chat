@@ -141,7 +141,8 @@ class _GatedKeys implements DeviceKeyStore {
   @override
   Future<Uint8List> signPresence(Uint8List data) => _keys.signPresence(data);
   @override
-  Future<void> deleteKeys() => _keys.deleteKeys();
+  Future<void> deleteKeys({bool keepLock = false}) =>
+      _keys.deleteKeys(keepLock: keepLock);
   @override
   Future<void> deleteLegacyKey(String alias) => _keys.deleteLegacyKey(alias);
 }

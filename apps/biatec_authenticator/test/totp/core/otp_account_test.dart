@@ -44,6 +44,39 @@ void main() {
       expect(view.every((b) => b == 0), isTrue);
     });
 
+    test('credentialDigest agrees with isDuplicateOf', () {
+      OtpAccount of({int seed = 1, OtpAlgorithm algorithm = OtpAlgorithm.sha1, int digits = 6, int period = 30, OtpType type = OtpType.totp, int length = 20}) =>
+          OtpAccount(
+              issuer: 'I$seed$digits$period',
+              label: 'l',
+              secret: Uint8List.fromList(List.generate(length, (i) => seed + i)),
+              algorithm: algorithm,
+              digits: digits,
+              period: period,
+              type: type);
+      final all = [
+        of(),
+        of(),
+        of(seed: 2),
+        of(length: 21),
+        of(algorithm: OtpAlgorithm.sha256),
+        of(digits: 8),
+        of(period: 60),
+        of(type: OtpType.hotp),
+      ];
+      final key = Uint8List.fromList(List.generate(32, (i) => i));
+      for (final a in all) {
+        for (final b in all) {
+          expect(a.credentialDigest(key) == b.credentialDigest(key),
+              a.isDuplicateOf(b));
+        }
+      }
+      expect(all[0].credentialDigest(key),
+          isNot(all[0].credentialDigest(Uint8List(32))));
+      all[0].wipe();
+      expect(() => all[0].credentialDigest(key), throwsStateError);
+    });
+
     test(
         'isDuplicateOf compares the secret and parameters, not names, counter or id',
         () {

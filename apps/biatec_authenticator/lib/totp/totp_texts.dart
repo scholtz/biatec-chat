@@ -47,6 +47,8 @@ class TotpTexts extends Texts {
     // The backup
     'backupFailure':
         'This backup could not be opened. Check the passphrase and the file.',
+    'vaultNewer':
+        'Your accounts were saved by a newer version of this app, so this version cannot open them. Nothing is lost. Update the app.',
     'exportReason': 'Create a backup of your accounts',
     'restoreReason': 'Restore accounts from a backup',
     'continueReason': 'Continue without a backup',
@@ -102,6 +104,8 @@ class TotpTexts extends Texts {
     'b32TooShort': 'Kľúč je príliš krátky.',
     'backupFailure':
         'Túto zálohu sa nepodarilo otvoriť. Skontrolujte prístupovú frázu a súbor.',
+    'vaultNewer':
+        'Vaše účty uložila novšia verzia tejto aplikácie, preto ich táto verzia nevie otvoriť. Nič sa nestratilo. Aktualizujte aplikáciu.',
     'exportReason': 'Vytvoriť zálohu vašich účtov',
     'restoreReason': 'Obnoviť účty zo zálohy',
     'continueReason': 'Pokračovať bez zálohy',

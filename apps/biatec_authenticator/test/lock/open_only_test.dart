@@ -18,7 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../approvals/approval_test.dart' show vectorRequest;
-import '../codes/damaged_codes_test.dart' show VaultHelper;
+import '../codes/damaged_codes_test.dart' show VaultHelper, WatchingVault;
 import '../codes/support.dart';
 import '../security/fake_proof.dart';
 import '../settings/support.dart';
@@ -379,6 +379,35 @@ void main() {
       expect([for (final a in preview.toAdd) a.issuer],
           ['Newer than the backup', 'Only in the backup']);
       expect(preview.duplicates, 1);
+    });
+
+    test('no secret of this phone is in memory while the file is picked', () async {
+      files.waiting = Completer();
+      final vault = WatchingVault(rig);
+      final done = BackupService(
+              lock: rig.lock, vault: vault, files: files, codec: cheapCodec())
+          .openAfterBiometricsChanged(pass);
+      await pumpEventQueue();
+      expect(files.picks, 1);
+      expect(vault.read, hasLength(2));
+      expect(vault.read.every((a) => a.isWiped), isTrue);
+      files.waiting!.complete(files.next);
+      expect((await done)!.duplicates, 1);
+    });
+
+    test('accounts of a newer version of the app are not given up', () async {
+      final file = (jsonDecode(utf8.decode(rig.storage.bytes!)) as Map)
+          .cast<String, Object?>();
+      final newer = rig.storage.bytes = Uint8List.fromList(
+          utf8.encode(jsonEncode({...file, 'format': 2})));
+      await expectLater(
+          service.openAfterBiometricsChanged(pass),
+          throwsA(isA<BackupRefused>().having(
+              (e) => e.message, 'message', contains('Update the app'))));
+      await expectLater(
+          service.continueWithoutBackup(), throwsA(isA<VaultNewer>()));
+      expect(rig.storage.bytes, newer);
+      expect(rig.lock.state, AppLockState.biometricsChanged);
     });
 
     test('what still opens of a damaged vault stays', () async {

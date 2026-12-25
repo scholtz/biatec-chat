@@ -1,12 +1,20 @@
 // T-282 (BCHAT-083): what the user sees and can do when the saved accounts are damaged.
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:biatec_authenticator/codes/add/add_account_screen.dart';
 import 'package:biatec_authenticator/codes/backup_screen.dart';
 import 'package:biatec_authenticator/codes/codes_controller.dart';
+import 'package:biatec_authenticator/codes/codes_screen.dart';
+import 'package:biatec_authenticator/codes/codes_services.dart';
 import 'package:biatec_authenticator/codes/widgets/code_tile.dart';
 import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
+import 'package:biatec_authenticator/lock/lock_controller.dart';
+import 'package:biatec_authenticator/totp/backup/backup_service.dart';
+import 'package:biatec_authenticator/totp/core/otp_account.dart';
 import 'package:biatec_authenticator/totp/vault/totp_vault.dart';
+import 'package:biatec_authenticator/totp/vault/vault_key_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,6 +44,19 @@ class VaultHelper extends vaults.Rig {
   @override
   // ignore: overridden_fields
   late final storage = rig.storage;
+}
+
+/// Remembers the accounts it gave out, to see whether they are wiped.
+class WatchingVault extends TotpVault {
+  WatchingVault(CodesRig rig)
+      : super(keys: rig.keys, storage: rig.storage, versions: rig.versions);
+  final read = <OtpAccount>[];
+  @override
+  Future<List<OtpAccount>> readable() async {
+    final accounts = await super.readable();
+    read.addAll(accounts);
+    return accounts;
+  }
 }
 
 Future<void> _slow(WidgetTester tester) async {
@@ -145,6 +166,94 @@ void main() {
     expect(key('restore-done'), findsOneWidget);
     expect([for (final i in await rig.vault.list()) i.issuer],
         ['Good', 'Broken']);
+  });
+
+  testWidgets('the whole file is garbage: the way that is offered brings the accounts back',
+      (tester) async {
+    final files = FakeFiles();
+    final rig = await CodesRig.create(now: base);
+    await rig.addAccount(account(issuer: 'Mine', seed: 1));
+    final services = CodesServices(
+        vault: rig.vault,
+        lock: rig.lock,
+        clipboard: rig.clipboard,
+        serverClock: rig.serverClock,
+        clock: () => rig.now,
+        prefs: rig.prefs,
+        files: files,
+        codec: cheapCodec());
+    await services.backup.export(pass, pass);
+    files.next = files.shared.single.$1;
+    rig.storage.bytes = Uint8List.fromList(utf8.encode('damaged'));
+
+    tester.view.physicalSize = const Size(400, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: CodesScreen(services: services)));
+    await settle(tester);
+    expect(find.byType(CodeTile), findsNothing);
+    await tester.tap(key('damaged-restore'));
+    await tester.pumpAndSettle();
+    await tester.enterText(key('passphrase'), pass);
+    await tester.pump();
+    await tester.tap(key('restore-choose'));
+    await _slow(tester);
+    await tester.tap(key('restore-apply'));
+    await _slow(tester);
+    expect(key('restore-done'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(CodeTile), findsOneWidget);
+    final back = (await rig.vault.list()).single;
+    expect(back.issuer, 'Mine');
+    expect((await rig.vault.readSecret(back.id)).copySecret(),
+        account(seed: 1).copySecret());
+    await leave(tester);
+  });
+
+  testWidgets('accounts of a newer version of the app: update, and nothing that deletes',
+      (tester) async {
+    final rig = await CodesRig.create(now: base);
+    await rig.addAccount(account(seed: 1));
+    final file = (jsonDecode(utf8.decode(rig.storage.bytes!)) as Map)
+        .cast<String, Object?>();
+    final newer = rig.storage.bytes = Uint8List.fromList(
+        utf8.encode(jsonEncode({...file, 'format': 2})));
+    await pumpCodes(tester, rig);
+    expect(find.textContaining('Update the app'), findsOneWidget);
+    expect(key('damaged-restore'), findsNothing);
+    expect(key('damaged-go-on'), findsNothing);
+    expect(rig.storage.bytes, newer);
+    await leave(tester);
+  });
+
+  test('no secret of this phone is in memory while the file is picked', () async {
+    final rig = await damaged();
+    final vault = WatchingVault(rig);
+    final files = FakeFiles()..waiting = Completer();
+    final service = BackupService(
+        lock: rig.lock, vault: vault, files: files, codec: cheapCodec());
+    final done = service.open(pass, repairs: true);
+    await pumpEventQueue();
+    expect(files.picks, 1);
+    expect(vault.read, hasLength(1));
+    expect(vault.read.every((a) => a.isWiped), isTrue);
+    rig.lock.lock();
+    files.waiting!.complete(await cheapCodec()
+        .encrypt([account(issuer: 'Good', seed: 2), account(seed: 1)], pass));
+    final preview = (await done)!;
+    expect((preview.toAdd.length, preview.duplicates), (1, 1));
+    preview.wipe();
+  });
+
+  test('a restore that finds the biometrics changed closes the app', () async {
+    final rig = await damaged();
+    rig.keys.invalidated = true;
+    final files = FakeFiles();
+    await expectLater(serviceOf(rig, files).open(pass, repairs: true),
+        throwsA(isA<VaultBiometricsChanged>()));
+    expect(rig.lock.state, AppLockState.biometricsChanged);
+    expect(files.picks, 0);
   });
 
   testWidgets('damage that shows only after the preview stops the restore',

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../totp/core/otp_account.dart';
 import '../totp/core/otp_generator.dart';
+import '../totp/totp_texts.dart';
 import '../totp/vault/totp_vault.dart';
 import '../totp/vault/vault_key_store.dart';
 import 'codes_services.dart';
@@ -205,6 +206,8 @@ class CodesController extends ChangeNotifier {
       _fail(CodesTexts.of().text('authFailedTryAgain'));
     } on VaultNotOpening {
       _fail(CodesTexts.of().text('notOpening'));
+    } on VaultNewer {
+      _fail(TotpTexts.of().text('vaultNewer'));
     } on VaultRolledBack {
       _fail(CodesTexts.of().text('rolledBack'), damaged: true);
     } on VaultCorrupt {

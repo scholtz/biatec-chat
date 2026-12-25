@@ -58,13 +58,17 @@ class RecordingDeviceKeys implements DeviceKeyStore {
 
   RecordingDeviceKeys(this.order, {this.fail = false});
   final Order order;
-  final bool fail;
+  bool fail;
   final deleted = <String>[];
   int keysDeleted = 0;
 
+  /// A Windows computer that uses the app's PIN: called when the PIN goes with the keys.
+  void Function()? losesLock;
+
   @override
-  Future<void> deleteKeys() async {
+  Future<void> deleteKeys({bool keepLock = false}) async {
     order.calls.add('device-key');
+    if (!keepLock) losesLock?.call();
     if (fail) throw StateError('keystore unavailable');
     keysDeleted++;
   }
@@ -356,6 +360,7 @@ void main() {
       expect(rig.codes.auth.forgotten, 1);
     });
 
+    const lockStep = 'What the app lock keeps: the sign that tells when fingerprints or faces change, or the PIN of this app';
     final failures = <String, (void Function(Rig), void Function(Rig))>{
       'Copies of backup files': (
         (r) => r.codes.files.failDelete = true,
@@ -369,7 +374,15 @@ void main() {
         (r) => r.codes.storage.failDeletes = true,
         (r) => r.codes.storage.failDeletes = false
       ),
-      'The sign that tells when fingerprints or faces change': (
+      'The device key': (
+        (r) => r.deviceKeys.fail = true,
+        (r) => r.deviceKeys.fail = false
+      ),
+      'Settings, history and saved data': (
+        (r) => r.wipe.fail = true,
+        (r) => r.wipe.fail = false
+      ),
+      lockStep: (
         (r) => r.codes.auth.failForget = true,
         (r) => r.codes.auth.failForget = false
       ),
@@ -377,22 +390,59 @@ void main() {
     for (final MapEntry(key: name, value: (on, off)) in failures.entries) {
       test('told when it fails, and done by the next try: $name', () async {
         final rig = await Rig.create();
+        // As on a Windows computer that opens with the app's PIN: without it there is nothing to unlock with.
+        void loseLock() =>
+            rig.codes.auth.statusResult = BiometricStatus.noneEnrolled;
+        rig.deviceKeys.losesLock = loseLock;
+        rig.codes.auth.onForget = loseLock;
         await rig.codes.addAccount(account(seed: 1));
         await rig.stayConnected.load();
         on(rig);
-        expect((await rig.eraser.erase())!.failed, [name]);
+        final eraser = rig.eraser;
+        expect((await eraser.erase())!.failed, [name]);
         expect(await rig.enrollment.read(), isNotNull);
-        expect(rig.order.calls, isNot(contains('secure')));
+        expect(rig.codes.auth.forgotten, 0,
+            reason: 'what opens the app stays until the rest is gone');
+        expect(rig.order.calls.contains('secure'),
+            name == lockStep || name == 'Settings, history and saved data');
+        // Closed and opened again: the user gets back to the erase.
+        rig.codes.lock.lock();
+        await rig.codes.lock.unlock();
+        expect(rig.codes.lock.isUnlocked, isTrue);
         if (name != 'The two-factor accounts') {
           expect(await rig.codes.vault.list(), isEmpty,
               reason: 'accounts that were erased are not "damaged"');
         }
         off(rig);
-        expect((await rig.eraser.erase())!.complete, isTrue);
+        expect((await eraser.erase())!.complete, isTrue);
+        expect(rig.codes.auth.forgotten, 1);
         expect(await rig.enrollment.read(), isNull);
         expect(rig.codes.storage.bytes, isNull);
       });
     }
+
+    test('the lock goes after the storage that holds the enrollment, and before the app moves on', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.onForget = () => rig.order.calls.add('lock');
+      await rig.eraser.erase();
+      expect(rig.order.calls, ['device-key', 'secure', 'lock', 'enrollment']);
+    });
+
+    test('a lock that went although its step failed does not stop the next try', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.onForget = () {
+        rig.codes.auth.statusResult = BiometricStatus.noneEnrolled;
+        rig.codes.auth.outcome = BiometricOutcome.noneEnrolled;
+        throw StateError('the answer came too late');
+      };
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, [lockStep]);
+      rig.codes.auth.onForget = null;
+      expect((await eraser.erase())!.complete, isTrue);
+      expect(await rig.enrollment.read(), isNull);
+      expect(await eraser.erase(), isNull,
+          reason: 'what is enrolled next is protected by the biometric again');
+    });
 
     test('the app gives the erase every one of these', () {
       final shell = File('lib/shell/app_shell.dart').readAsStringSync();

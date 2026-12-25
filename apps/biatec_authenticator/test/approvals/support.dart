@@ -166,7 +166,7 @@ class SoftwareKeyStore implements DeviceKeyStore {
   final List<String> legacyDeleted = [];
 
   @override
-  Future<void> deleteKeys() async => keysDeleted++;
+  Future<void> deleteKeys({bool keepLock = false}) async => keysDeleted++;
 
   @override
   Future<void> deleteLegacyKey(String alias) async => legacyDeleted.add(alias);

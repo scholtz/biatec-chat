@@ -39,7 +39,7 @@ class _Keys extends SoftwareKeyStore {
   bool fail = false;
 
   @override
-  Future<void> deleteKeys() async {
+  Future<void> deleteKeys({bool keepLock = false}) async {
     if (fail) throw StateError('busy');
     deletes++;
   }

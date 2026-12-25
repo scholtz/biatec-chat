@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../lock/lock_controller.dart';
 import '../security/secure_storage.dart';
 import '../totp/backup/backup_files.dart';
+import '../totp/backup/backup_format.dart';
 import '../totp/backup/backup_service.dart';
 import '../totp/vault/totp_vault.dart';
 import '../totp/vault/vault_key_store.dart';
@@ -77,9 +78,11 @@ class CodesServices {
     DateTime Function()? clock,
     CodesPrefs? prefs,
     BackupFiles? files,
+    BackupCodec? codec,
   })  : files = files ?? const SystemBackupFiles(),
         serverClock = serverClock ?? ServerClock.instance,
         clock = clock ?? DateTime.now,
+        _codec = codec,
         prefs = prefs ?? const SecureCodesPrefs() {
     // Locking ends the platform's memory of the last biometric, so the next secret read asks again.
     lock.addLockListener(() => vault.keys.endSession());
@@ -138,8 +141,9 @@ class CodesServices {
   final DateTime Function() clock;
   final CodesPrefs prefs;
   final BackupFiles files;
+  final BackupCodec? _codec;
 
   /// Export and import of the encrypted backup; the one place a saved seed is read for a file.
-  late final BackupService backup =
-      BackupService(lock: lock, vault: vault, files: files, clock: clock);
+  late final BackupService backup = BackupService(
+      lock: lock, vault: vault, files: files, codec: _codec, clock: clock);
 }

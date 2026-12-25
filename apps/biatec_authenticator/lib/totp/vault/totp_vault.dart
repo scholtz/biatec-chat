@@ -127,7 +127,7 @@ class TotpVault {
     return state;
   }
 
-  /// Reads the file, and what is still whole of a damaged one: the accounts that the index lists and whose record is the one it names. Nothing is trusted that does not verify, so of a file whose index does not, or of an older one, that is nothing.
+  /// Reads the file, and what is still whole of a damaged one: the accounts that the index lists and whose record is the one it names. Nothing is trusted that does not verify, so of a file whose index does not, or of an older one, that is nothing. Throws [VaultNewer] for a file this version of the app cannot read.
   Future<_State> _inspect() async {
     final bytes = await storage.read();
     final seen = await versions.read();
@@ -142,10 +142,14 @@ class TotpVault {
     try {
       final file =
           (jsonDecode(utf8.decode(bytes)) as Map).cast<String, Object?>();
-      if (file['format'] != _format) throw const FormatException();
+      final format = file['format'];
+      if (format is int && format > _format) throw const VaultNewer();
+      if (format != _format) throw const FormatException();
       version = file['version'] as int;
       sealedIndex = base64.decode(file['index'] as String);
       records = (file['records'] as Map).cast<String, Object?>();
+    } on VaultNewer {
+      rethrow;
     } on Object {
       return nothing(const VaultCorrupt('The vault file is damaged.'));
     }

@@ -89,6 +89,14 @@ std::optional<std::string> OptionalString(const EncodableMap* args, const char* 
   return value == nullptr ? std::nullopt : std::optional<std::string>(*value);
 }
 
+bool BoolArg(const EncodableMap* args, const char* name) {
+  if (args == nullptr) return false;
+  const auto it = args->find(Text(name));
+  if (it == args->end()) return false;
+  const bool* value = std::get_if<bool>(&it->second);
+  return value != nullptr && *value;
+}
+
 std::optional<keystore::Use> UseOf(const EncodableMap* args) {
   const std::string* use = StringArg(args, "use");
   if (use == nullptr) return std::nullopt;
@@ -367,8 +375,13 @@ KeyChannels::KeyChannels(flutter::BinaryMessenger* messenger, HWND window)
                      return SignApproval(window, bytes, t, s, pin ? &*pin : nullptr);
                    });
         } else if (method == "deleteKeys") {
-          RunAsync(std::move(result), [] {
-            keystore::DeleteAll();
+          // `keepLock`: the user must still be able to open the app, to repeat an erase that failed (lib/privacy/phone_eraser.dart).
+          RunAsync(std::move(result), [keep_lock = BoolArg(args, "keepLock")] {
+            if (keep_lock) {
+              keystore::DeleteDeviceKeys();
+            } else {
+              keystore::DeleteAll();
+            }
             return EncodableValue();
           });
         } else if (method == "loadLegacy") {
@@ -396,6 +409,12 @@ KeyChannels::KeyChannels(flutter::BinaryMessenger* messenger, HWND window)
           RunAsync(std::move(result), [window, r = reason ? *reason : std::string(),
                                        pin = OptionalString(ArgsOf(call), "pin")] {
             return BiometricAuthenticate(window, r, pin ? &*pin : nullptr);
+          });
+        } else if (method == "forget") {
+          // The last part of "Erase everything": the app's PIN, where there is one. Windows Hello keeps nothing for the app.
+          RunAsync(std::move(result), [] {
+            keystore::DeleteLock();
+            return EncodableValue();
           });
         } else {
           result->NotImplemented();

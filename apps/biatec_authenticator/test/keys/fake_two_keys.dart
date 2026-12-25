@@ -124,7 +124,7 @@ class FakeTwoKeyStore implements DeviceKeyStore {
   }
 
   @override
-  Future<void> deleteKeys() async {
+  Future<void> deleteKeys({bool keepLock = false}) async {
     deleteCalls++;
     keys = null;
   }

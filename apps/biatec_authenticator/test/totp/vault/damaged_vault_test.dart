@@ -89,6 +89,22 @@ void main() {
       });
     }
 
+    test('a file of a newer version of the app is not damaged, and nothing of it is given up', () async {
+      final r = await Rig.withAccounts();
+      r.put({...r.file, 'format': 2, 'records': 'something else'});
+      final before = r.storage.bytes;
+      for (final use in <Future<Object?> Function()>[
+        r.vault.list,
+        r.vault.readable,
+        r.vault.startOver,
+        r.vault.secretsLost,
+        () => r.vault.add(account(seed: 8)),
+      ]) {
+        await expectLater(use(), throwsA(isA<VaultNewer>()));
+      }
+      expect(r.storage.bytes, before);
+    });
+
     test('never reopens an older version', () async {
       final r = await Rig.withAccounts();
       final before = r.storage.bytes;
