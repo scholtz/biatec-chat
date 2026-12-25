@@ -91,7 +91,7 @@ class _SettingsFrameState extends State<SettingsFrame> with TabReloadListener {
                   case SettingsPhase.unavailable:
                     return ErrorState(
                       key: const Key('unavailable'),
-                      message: loadProblem(c, t, devices: widget.showsDevices) ??
+                      message: loadProblem(c, devices: widget.showsDevices) ??
                           t.text('notAvailableBody'),
                       offline: c.offline,
                       onRetry: c.load,
@@ -113,12 +113,9 @@ class _SettingsFrameState extends State<SettingsFrame> with TabReloadListener {
   }
 }
 
-/// Why the data is not there or not new. The settings and the devices are loaded together, so a list of devices that did not load is told as that only where the devices are shown.
-String? loadProblem(SettingsController c, SecurityTexts t,
-        {bool devices = false}) =>
-    c.devicesNotLoaded && !devices
-        ? t.text(c.phase == SettingsPhase.ready ? 'mayBeOld' : 'notLoaded')
-        : c.error;
+/// Why the data is not there or not new, with what Biatec OIDC said. The settings and the devices are loaded together, so a list of devices that did not load is told as that only where the devices are shown.
+String? loadProblem(SettingsController c, {bool devices = false}) =>
+    devices ? c.error : c.settingsError;
 
 /// The progress bar, the problem and the notice of the last step, each with an icon and words. Shown above the content of every settings screen. In the phone's language, like the
 /// controller's messages under the titles.
@@ -134,7 +131,7 @@ List<Widget> settingsStatus(SettingsController c,
           child: StatusBanner(
               severity: StatusSeverity.danger,
               title: t.text('problem'),
-              message: loadProblem(c, t, devices: devices)!),
+              message: loadProblem(c, devices: devices)!),
         ),
       if (c.notice != null)
         Padding(
@@ -259,8 +256,10 @@ class _EurSheetState extends State<_EurSheet> {
                 header: true,
                 child: Text(widget.title, style: theme.textTheme.titleLarge)),
             const SizedBox(height: AppSpacing.m),
+            AmountUsed(_text.text),
             TextField(
               key: const Key('eur-field'),
+              scrollPadding: AmountUsed.inView(context),
               controller: _text,
               autofocus: true,
               keyboardType:
@@ -271,11 +270,10 @@ class _EurSheetState extends State<_EurSheet> {
                 labelText: t.text('amount'),
                 suffixText: t.text('eur'),
                 helperText: effect ?? widget.hint,
-                helperMaxLines: 3,
+                helperMaxLines: 8,
                 errorText: _problem,
               ),
             ),
-            AmountUsed(_text.text),
             const SizedBox(height: AppSpacing.l),
             FilledButton(
                 key: const Key('eur-save'),

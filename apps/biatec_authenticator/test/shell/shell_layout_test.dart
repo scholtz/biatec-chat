@@ -2,11 +2,14 @@
 import 'package:biatec_authenticator/approvals/approval_screen.dart';
 import 'package:biatec_authenticator/approvals/widgets/approval_actions.dart';
 import 'package:biatec_authenticator/main.dart';
+import 'package:biatec_authenticator/push/device_event.dart';
+import 'package:biatec_authenticator/push/device_event_controller.dart';
 import 'package:biatec_authenticator/shell/app_shell.dart' show tabLabelScale;
 import 'package:biatec_authenticator/shell/shell_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../push/support.dart' show FakeNotifier, FakeSource;
 import 'app_shell_test.dart' show ShellRig, inBar;
 
 const _notice = Key('request-arrived');
@@ -91,12 +94,27 @@ void main() {
 
     testWidgets('is not shown over an open approval card; the list still loads', (tester) async {
       final rig = ShellRig();
-      await rig.pump(tester);
+      final source = FakeSource();
+      final events = DeviceEventController(
+          enrollment: rig.approvals.enrollment,
+          client: rig.approvals.client,
+          notifier: FakeNotifier(),
+          watchLifecycle: false);
+      addTearDown(events.dispose);
+      // As main does.
+      events.requestArrived.listen((_) => showRequestArrived(messenger, rig.shell));
+      await rig.pump(tester, push: events);
+      await events.start(source);
       await openCard(tester, rig);
-      showRequestArrived(messenger, rig.shell);
+      expect(rig.shell.pendingCount.value, 1);
+      rig.pending = 2;
+      source.controller.add(const ConsentRequested('ciba_new'));
       await tester.pump();
       await tester.pump(_second);
+      await tester.pump(_second);
       expect(find.byKey(_notice), findsNothing);
+      expect(rig.shell.pendingCount.value, 2);
+      expect(inBar('2'), findsOneWidget, reason: 'the number on the tab tells of the new request');
 
       // On another tab it is shown, and the card is not touched.
       await tester.tap(inBar('History'));
@@ -107,6 +125,47 @@ void main() {
       expect(find.byKey(_notice), findsOneWidget);
       await rig.dispose(tester);
     });
+
+    for (final cover in ['a screen', 'a dialog', 'a sheet of the tab']) {
+      testWidgets('$cover over the card changes nothing: no notice of a request, and any other above the buttons',
+          (tester) async {
+        final rig = ShellRig();
+        await rig.pump(tester);
+        await openCard(tester, rig);
+        final card = tester.element(find.byType(ApprovalActionBar));
+        final root = Navigator.of(card, rootNavigator: true);
+        final buttons = tester.getRect(find.byType(ApprovalActionBar));
+        switch (cover) {
+          case 'a screen':
+            root.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('over'))));
+          case 'a dialog':
+            root.push(DialogRoute<void>(context: root.context, builder: (_) => const AlertDialog(content: Text('over'))));
+          case _:
+            showModalBottomSheet<void>(context: card, builder: (_) => const Text('over'));
+        }
+        await tester.pump(_second);
+        await tester.pump(_second);
+        expect(find.text('over'), findsOneWidget);
+        showRequestArrived(messenger, rig.shell);
+        await tester.pump();
+        await tester.pump(_second);
+        expect(find.byKey(_notice, skipOffstage: false), findsNothing);
+
+        // The word that linking is off, for a link opened now.
+        await tester.binding.handlePushRoute('biatec-authenticator://link?iss=a&id=b&s=c');
+        await tester.pump();
+        await tester.pump(_second);
+        cover == 'a sheet of the tab' ? Navigator.of(card).pop() : root.pop();
+        await tester.pump(_second);
+        await tester.pump(_second);
+        final notice = find.byKey(const Key('linking-off'));
+        expect(notice, findsOneWidget);
+        expect(tester.getRect(notice).bottom, lessThanOrEqualTo(buttons.top));
+        expect(find.byKey(const Key('approve')).hitTestable(), findsOneWidget);
+        expect(find.byKey(const Key('deny')).hitTestable(), findsOneWidget);
+        await rig.dispose(tester);
+      });
+    }
 
     testWidgets('any notice of a card lies above its buttons, and stays in its tab',
         (tester) async {
@@ -175,6 +234,29 @@ void main() {
           await rig.dispose(tester);
         });
       }
+    }
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('a long press shows the whole name in the size of the user ($scale)', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        tester.platformDispatcher.localesTestValue = [const Locale('sk')];
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        final rig = ShellRig(pending: 0);
+        await rig.pump(tester, size: const Size(360, 780));
+        final name = AppTab.devices.labelIn(const Locale('sk'));
+        double drawn(Finder f) => tester.widget<RichText>(find.descendant(of: f, matching: find.byType(RichText))).textScaler.scale(10);
+        expect(drawn(inBar(name)), lessThan(10 * scale), reason: 'the label is smaller here');
+        await tester.longPress(inBar(name));
+        await tester.pump(_second);
+        final all = find.text(name);
+        final shown = [for (var i = 0; i < all.evaluate().length; i++) all.at(i)]
+            .where((f) => tester.getRect(f).bottom < tester.getRect(find.byType(NavigationBar)).top)
+            .toList();
+        expect(shown, hasLength(1), reason: 'one tooltip, above the bar');
+        expect(drawn(shown.single), 10 * scale);
+        await tester.pump(const Duration(seconds: 5));
+        await rig.dispose(tester);
+      });
     }
 
     test('no larger than the user asked for, and no larger than fits', () {

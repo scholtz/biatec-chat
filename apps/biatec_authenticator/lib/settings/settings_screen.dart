@@ -157,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               title: c.offline
                   ? t.text('offlineTitle')
                   : f.text('notAvailable'),
-              message: loadProblem(c, f) ?? f.text('notAvailableBody'),
+              message: loadProblem(c) ?? f.text('notAvailableBody'),
               actionLabel: f.text('tryAgain'),
               onAction: c.load,
             ),

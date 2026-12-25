@@ -1,11 +1,14 @@
 // T-290 (issue #511): what the last step said stays on the screen it was done on, and an amount with a decimal comma is taken as what it is.
 import 'package:biatec_authenticator/clients/amounts.dart';
+import 'package:biatec_authenticator/clients/trust_widgets.dart';
 import 'package:biatec_authenticator/config.dart';
 import 'package:biatec_authenticator/main.dart';
 import 'package:biatec_authenticator/security/settings_controller.dart';
+import 'package:biatec_authenticator/security/settings_frame.dart';
 import 'package:biatec_authenticator/settings/threshold_screen.dart';
 import 'package:biatec_authenticator/shell/shell_controller.dart';
 import 'package:biatec_authenticator/theme.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -104,7 +107,7 @@ void main() {
       rig.shell.reloads[AppTab.settings]!.value++;
       await _settle(tester);
       expect(find.textContaining('Could not load devices').hitTestable(), findsNothing);
-      expect(find.textContaining('may be out of date').hitTestable(), findsOneWidget);
+      expect(find.textContaining('Could not load settings (503): unavailable').hitTestable(), findsOneWidget);
       await tester.tap(inBar('Devices'));
       await _settle(tester);
       expect(_shown(_error), findsNothing);
@@ -114,13 +117,13 @@ void main() {
       await rig.dispose(tester);
     });
 
-    testWidgets('a first load that fails at the devices: Settings speaks of the settings', (tester) async {
+    testWidgets('a first load that fails at the devices: Settings speaks of the settings, with the reason', (tester) async {
       final rig = ShellRig(pending: 0);
       rig.settings.oidc.failDevicesList = true;
       await rig.pump(tester);
       await tester.tap(inBar('Settings'));
       await _settle(tester);
-      expect(find.text('Your settings could not be loaded.').hitTestable(), findsOneWidget);
+      expect(find.text('Could not load settings (503): unavailable').hitTestable(), findsOneWidget);
       await tester.tap(inBar('Devices'));
       await _settle(tester);
       expect(find.textContaining('Could not load devices').hitTestable(), findsOneWidget);
@@ -179,6 +182,93 @@ void main() {
         await tester.pumpAndSettle();
         expect(rig.oidc.puts, isEmpty);
         expect(tester.widget<TextField>(field).decoration!.errorText, isNotNull);
+      });
+    }
+
+    /// Every word of the refusal is drawn: cut to fewer lines, the end is lost.
+    void expectWhole(WidgetTester tester, Finder field) {
+      final reason = tester.widget<TextField>(field).decoration!.errorText!;
+      expect(reason, contains('tisíce'));
+      final text = find.descendant(of: field, matching: find.text(reason));
+      final paragraph = tester.renderObject<RenderParagraph>(find.descendant(of: text, matching: find.byType(RichText)));
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(paragraph.size.height, greaterThan(paragraph.getFullHeightForCaret(const TextPosition(offset: 0)) * 1.5), reason: 'it needs more than one line here, so the check says something');
+      expect(tester.takeException(), isNull);
+    }
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('why it is refused can be read to the end: Slovak, 320 dp, text $scale', (tester) async {
+        tester.platformDispatcher
+          ..localesTestValue = [const Locale('sk')]
+          ..textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        tester.view
+          ..physicalSize = const Size(320, 640)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        Future<void> refuse(String field, String save) async {
+          await tester.enterText(find.byKey(Key(field)), '1 500,50');
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.byKey(Key(save)));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(Key(save)));
+          await tester.pumpAndSettle();
+          expectWhole(tester, find.byKey(Key(field)));
+        }
+
+        Widget app(Widget home) => MaterialApp(
+            theme: buildTheme(Brightness.light),
+            locale: const Locale('sk'),
+            supportedLocales: const [Locale('en'), Locale('sk')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: home);
+        await tester.pumpWidget(app(ThresholdScreen(services: TrustRig().services)));
+        await tester.pumpAndSettle();
+        await refuse('threshold-field', 'threshold-save');
+        await tester.pumpWidget(app(Builder(
+            key: UniqueKey(),
+            builder: (context) => Scaffold(
+                    body: Column(children: [
+                  TextButton(onPressed: () => askEur(context, title: 'Hranica', initial: '', hint: ''), child: const Text('eur')),
+                  TextButton(onPressed: () => askAmount(context, title: 'Hranica', initial: '', hint: '', current: '10'), child: const Text('amount')),
+                ])))));
+        for (final (open, save, cancel) in [('eur', 'eur-save', 'eur-cancel'), ('amount', 'amount-save', 'amount-cancel')]) {
+          await tester.tap(find.text(open));
+          await tester.pumpAndSettle();
+          await refuse('$open-field', save);
+          await tester.ensureVisible(find.byKey(Key(cancel)));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(Key(cancel)));
+          await tester.pumpAndSettle();
+        }
+      });
+    }
+
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('what will be used stays in view over the keyboard (text $scale)', (tester) async {
+        final (rig, _) = await open(tester);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        tester.view.physicalSize = const Size(400, 890);
+        await _settle(tester);
+        await _tap(tester, 'threshold');
+        final field = find.byKey(const Key('threshold-field'));
+        await tester.ensureVisible(field);
+        await tester.showKeyboard(field);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        await _settle(tester);
+        await tester.enterText(field, '250,');
+        await _settle(tester);
+        final before = tester.getTopLeft(field).dy;
+        await tester.enterText(field, '250,50');
+        await _settle(tester);
+        final used = find.byKey(const Key('amount-used'));
+        expect(used.hitTestable(), findsOneWidget);
+        expect(tester.getRect(used).bottom, lessThan(890 - 320));
+        expect(tester.getRect(used).top, greaterThan(tester.getRect(find.byType(AppBar).last).bottom));
+        // (In larger text the line needs two in the wide letters of the test font.)
+        if (scale == 1) expect(tester.getTopLeft(field).dy, before);
+        await rig.dispose(tester);
       });
     }
 

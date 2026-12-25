@@ -334,7 +334,6 @@ class _LabelSheetState extends State<_LabelSheet> {
                 helperText: s.t('labelHelp', {'max': '$labelMaxLength'}),
                 helperMaxLines: 3,
                 errorText: problem,
-                errorMaxLines: 3,
                 counterText: '${_text.text.runes.length}/$labelMaxLength',
               ),
             ),

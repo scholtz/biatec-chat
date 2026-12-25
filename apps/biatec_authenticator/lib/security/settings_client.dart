@@ -293,8 +293,11 @@ class ConsentRequiredException extends ApprovalException {
 /// A device call that Biatec OIDC refused ([refusal] says why, when it said so), or that was not sent because no proof could be made ([keyUnavailable]).
 class DeviceCallException extends ApprovalException {
   const DeviceCallException(super.message,
-      {super.status, this.refusal, this.keyUnavailable = false});
+      {super.status, this.refusal, this.detail, this.keyUnavailable = false});
   final DeviceRefusal? refusal;
+
+  /// What Biatec OIDC said, when the list of devices could not be loaded; [message] says it with "devices".
+  final String? detail;
   final bool keyUnavailable;
 }
 
@@ -371,12 +374,14 @@ class SettingsClient {
     final res = await _send(
         () async => _client.get(url, headers: await _auth('GET', url, token)));
     if (res.statusCode != 200) {
+      final detail = _detail(_lenient(res));
       throw DeviceCallException(
           SecurityTexts.of().text('loadDevicesFailed', {
             'status': '${res.statusCode}',
-            'detail': _detail(_lenient(res)),
+            'detail': detail,
           }),
           status: res.statusCode,
+          detail: detail,
           refusal: DeviceRefusal.of(res));
     }
     final json = _object(res);

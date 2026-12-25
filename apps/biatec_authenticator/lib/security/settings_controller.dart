@@ -208,9 +208,9 @@ class SettingsController extends ChangeNotifier {
   /// Why the last step did not go through.
   String? get error => _error;
 
-  /// The last load failed at the list of devices, not at the connection: [error] is about them.
-  bool _devicesNotLoaded = false;
-  bool get devicesNotLoaded => _devicesNotLoaded && _error != null;
+  /// The last load failed at the list of devices, not at the connection: [error] is about them, and this is the same reason (status and detail) for a screen that shows none.
+  String? _settingsError;
+  String? get settingsError => _error == null ? null : _settingsError ?? _error;
 
   String? _notice;
 
@@ -243,7 +243,7 @@ class SettingsController extends ChangeNotifier {
   }
 
   void _fail(Object e) {
-    _devicesNotLoaded = false;
+    _settingsError = null;
     if (e is ApprovalException) {
       _error = e.message;
       _offline = e.offline;
@@ -278,7 +278,7 @@ class SettingsController extends ChangeNotifier {
   Future<void> _load(bool quiet) async {
     final inPlace = quiet && _phase == SettingsPhase.ready;
     final changes = _changes;
-    var aboutDevices = false;
+    String? settingsError;
     if (!inPlace) {
       _phase = SettingsPhase.loading;
       _error = null;
@@ -292,7 +292,10 @@ class SettingsController extends ChangeNotifier {
       try {
         devices = await client.devices(token);
       } on ApprovalException catch (e) {
-        aboutDevices = e.status != null;
+        if (e is DeviceCallException && e.detail != null) {
+          settingsError = SecurityTexts.of().text('loadSettingsFailed',
+              {'status': '${e.status}', 'detail': e.detail!});
+        }
         rethrow;
       }
       final settings = await client.settings(token);
@@ -310,7 +313,7 @@ class SettingsController extends ChangeNotifier {
     } on Object catch (e) {
       if (inPlace && changes != _changes) return;
       _fail(e);
-      _devicesNotLoaded = aboutDevices;
+      _settingsError = settingsError;
       // What was shown stays, with the problem above it.
       if (!inPlace) _phase = SettingsPhase.unavailable;
     }

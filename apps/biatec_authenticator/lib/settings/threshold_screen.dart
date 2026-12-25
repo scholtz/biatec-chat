@@ -193,8 +193,10 @@ class _ThresholdFormState extends State<_ThresholdForm> {
           ),
         ]),
         const SizedBox(height: AppSpacing.m),
+        AmountUsed(_text.text),
         TextField(
           key: const Key('threshold-field'),
+          scrollPadding: AmountUsed.inView(context),
           controller: _text,
           focusNode: _focus,
           enabled: enabled,
@@ -208,11 +210,10 @@ class _ThresholdFormState extends State<_ThresholdForm> {
             labelText: s.t('amount'),
             suffixText: s.t('eur'),
             helperText: effect ?? s.t('thresholdHelp'),
-            helperMaxLines: 4,
+            helperMaxLines: 8,
             errorText: _problem,
           ),
         ),
-        AmountUsed(_text.text),
         if (cmp != null && cmp > 0) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(s.t('raiseNeedsApproval'),

@@ -276,6 +276,27 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  /// A destination of the bar. The name on a long press is around it and not its own: its own would take the size of the label, and is there to be read in the user's.
+  Widget _tabInBar(AppTab tab, String label, double labelScale) => Tooltip(
+        message: label,
+        // As the bar's own: above the bar, and the screen reader has the label.
+        verticalOffset: 42,
+        preferBelow: false,
+        excludeFromSemantics: true,
+        child: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(labelScale)),
+            child: NavigationDestination(
+              icon: _icon(tab, selected: false),
+              selectedIcon: _icon(tab, selected: true),
+              label: label,
+              tooltip: '',
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -383,28 +404,16 @@ class _AppShellState extends State<AppShell> {
             : body,
         bottomNavigationBar: wide || typing
             ? null
-            // From inside the Scaffold, which has taken the status bar's height off: with the context out here, the bar would add it to its own.
-            : Builder(
-                builder: (context) => MediaQuery(
-                      data: MediaQuery.of(context)
-                          .copyWith(textScaler: TextScaler.linear(labelScale)),
-                      child: NavigationBar(
-                        // Labels grow with the text, so the bar does too.
-                        height: math.max(72, 56 + 18 * labelScale),
-                        selectedIndex: index,
-                        onDestinationSelected: (i) =>
-                            c.select(AppTab.values[i]),
-                        destinations: [
-                          for (final tab in AppTab.values)
-                            NavigationDestination(
-                              icon: _icon(tab, selected: false),
-                              selectedIcon: _icon(tab, selected: true),
-                              label: tab.labelIn(locale),
-                              tooltip: tab.labelIn(locale),
-                            ),
-                        ],
-                      ),
-                    )),
+            : NavigationBar(
+                // Labels grow with the text, so the bar does too.
+                height: math.max(72, 56 + 18 * labelScale),
+                selectedIndex: index,
+                onDestinationSelected: (i) => c.select(AppTab.values[i]),
+                destinations: [
+                  for (final tab in AppTab.values)
+                    _tabInBar(tab, tab.labelIn(locale), labelScale),
+                ],
+              ),
       ),
     );
   }

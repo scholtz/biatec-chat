@@ -71,18 +71,17 @@ class ShellController extends ChangeNotifier {
       tab: GlobalKey<ScaffoldMessengerState>(debugLabel: 'notices-${tab.name}'),
   };
 
-  /// The messenger of the tab the user looks at, or null while there is no shell, or another screen (linking a service) covers it.
+  /// The messenger of the tab the user looks at, or null while there is no shell, or another screen (linking a service) covers it. With an approval card open it is always the tab's: the app's own messenger would lay the notice over Approve and Deny, which show under a dialog and when the other screen closes.
   ScaffoldMessengerState? get messenger {
     final state = messengers[_selected]!.currentState;
     if (state == null) return null;
+    if (showsCard) return state;
     return ModalRoute.of(state.context)?.isCurrent ?? true ? state : null;
   }
 
-  /// The user looks at an approval card.
-  bool get showsCard {
-    final top = _approvalsStack.routes.lastOrNull;
-    return _selected == AppTab.approvals && top != null && _isCard(top);
-  }
+  /// An approval card is open in the tab the user looks at, also when a sheet, a dialog or another screen lies over it.
+  bool get showsCard =>
+      _selected == AppTab.approvals && _approvalsStack.routes.any(_isCard);
 
   /// Set by the pending list each time it loads; drives the Approvals badge.
   final ValueNotifier<int> pendingCount = ValueNotifier(0);

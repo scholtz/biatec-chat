@@ -134,8 +134,10 @@ class _AmountSheetState extends State<_AmountSheet> {
                 header: true,
                 child: Text(widget.title, style: theme.textTheme.titleLarge)),
             const SizedBox(height: AppSpacing.m),
+            AmountUsed(_text.text),
             TextField(
               key: const Key('amount-field'),
+              scrollPadding: AmountUsed.inView(context),
               controller: _text,
               autofocus: true,
               keyboardType:
@@ -146,11 +148,10 @@ class _AmountSheetState extends State<_AmountSheet> {
                 labelText: s.t('amount'),
                 suffixText: s.t('eur'),
                 helperText: effect,
-                helperMaxLines: 3,
+                helperMaxLines: 8,
                 errorText: _problem,
               ),
             ),
-            AmountUsed(_text.text),
             const SizedBox(height: AppSpacing.l),
             FilledButton(
                 key: const Key('amount-save'),

@@ -138,7 +138,7 @@ Future<void> main() async {
 /// the card stays what the user decides about, and the number on the Approvals tab tells of the new request.
 void showRequestArrived(
     GlobalKey<ScaffoldMessengerState> messenger, ShellController shell) {
-  if (shell.showsCard && shell.messenger != null) return;
+  if (shell.showsCard) return;
   (shell.messenger ?? messenger.currentState)
     ?..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
@@ -241,7 +241,7 @@ class _AuthenticatorAppState extends State<AuthenticatorApp>
       links.intake.offer(text);
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _messengerKey.currentState
+        (_shell.messenger ?? _messengerKey.currentState)
           ?..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(
               key: const Key('linking-off'),
