@@ -80,6 +80,9 @@ class SoftwareKeyStore implements DeviceKeyStore {
   /// The next [signApproval] ends like a dismissed prompt (consumed by that call).
   bool cancelNextPrompt = false;
 
+  /// Runs while the prompt is open and already confirmed.
+  void Function()? whenConfirmed;
+
   DeviceKey _key(Map<String, Object?> k, String kid, {required bool bound}) =>
       DeviceKey(
           kid: kid,
@@ -154,6 +157,7 @@ class SoftwareKeyStore implements DeviceKeyStore {
       cancelNextPrompt = false;
       throw const KeyPromptCancelled();
     }
+    whenConfirmed?.call();
     signed.add(data);
     return _sign(jwk, data);
   }

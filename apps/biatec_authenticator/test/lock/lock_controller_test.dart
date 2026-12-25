@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
+import 'package:biatec_authenticator/keys/device_key_store.dart';
 import 'package:biatec_authenticator/lock/lock_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -153,6 +154,69 @@ void main() {
       r.auth.pending!.complete(BiometricOutcome.failed);
       await opening;
       expect(r.lock.state, AppLockState.biometricsChanged);
+    });
+
+    test('a success that shows the biometrics changed opens nothing', () async {
+      final r = make();
+      r.auth.changedShowsAfterPrompt = true;
+      var open = false;
+      r.lock.addListener(() => open = open || r.lock.isUnlocked);
+      await r.lock.unlock();
+      expect(r.lock.state, AppLockState.biometricsChanged);
+      expect(open, isFalse);
+    });
+
+    test('keys that give no clear answer keep it closed, and are tried again', () async {
+      final r = make();
+      r.auth.outcome = BiometricOutcome.unclear;
+      var gone = 0;
+      r.lock.beforeAccepting = () async => gone++;
+      await r.lock.unlock();
+      expect(r.lock.state, AppLockState.locked);
+      expect(r.lock.lastOutcome, BiometricOutcome.unclear);
+
+      r.auth.outcome = BiometricOutcome.success;
+      r.auth.statusResult = BiometricStatus.unclear;
+      final prompts = r.auth.prompts;
+      await r.lock.unlock();
+      expect(r.lock.state, AppLockState.locked);
+      expect(r.lock.lastOutcome, BiometricOutcome.unclear);
+      expect(r.auth.prompts, prompts, reason: 'nothing to ask for yet');
+
+      r.auth.statusResult = BiometricStatus.available;
+      await r.lock.unlock();
+      expect(r.lock.isUnlocked, isTrue);
+      expect(gone, 0, reason: 'nothing was given up meanwhile');
+    });
+
+    test('no clear answer while it is open locks it', () async {
+      final r = make();
+      await r.lock.unlock();
+      r.auth.statusResult = BiometricStatus.unclear;
+      expect(await r.lock.reauthenticate('x'), isFalse);
+      expect(r.lock.state, AppLockState.locked);
+
+      r.auth.statusResult = BiometricStatus.available;
+      await r.lock.unlock();
+      r.auth.statusResult = BiometricStatus.unclear;
+      r.lock.appPaused();
+      r.lock.appResumed();
+      await pumpEventQueue();
+      expect(r.lock.state, AppLockState.locked);
+    });
+
+    test('a prompt of its own is opened only while the app is open, after the check of coming back', () async {
+      final r = make();
+      var asked = 0;
+      Future<int> ask() async => ++asked;
+      await expectLater(r.lock.whileOpen(ask), throwsA(isA<KeyPromptCancelled>()));
+      await r.lock.unlock();
+      expect(await r.lock.whileOpen(ask), 1);
+      r.auth.changed = true;
+      r.lock.appResumed();
+      await expectLater(r.lock.whileOpen(ask), throwsA(isA<KeyPromptCancelled>()));
+      expect(r.lock.state, AppLockState.biometricsChanged);
+      expect(asked, 1);
     });
 
     test('biometrics changed and compromised cannot be unlocked', () async {

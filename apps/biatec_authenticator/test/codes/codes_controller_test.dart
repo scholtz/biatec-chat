@@ -218,9 +218,9 @@ void main() {
     test('each unlock moves the accounts of an Android 10 phone to a proper key (BCHAT-055)',
         () async {
       final (rig, c) = await open();
-      rig.lock.lock();
       rig.keys.platform.beOldAndroid();
       await rig.addAccount(account(seed: 1));
+      rig.lock.lock();
       rig.keys.platform.oldRelease = false;
       rig.keys.platform.secretCallsLeft = 0;
       await rig.lock.unlock();

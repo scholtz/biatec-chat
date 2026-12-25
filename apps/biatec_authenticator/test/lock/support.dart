@@ -19,6 +19,9 @@ class FakeAuthenticator implements BiometricAuthenticator {
   /// The phone's biometrics are not the ones the app was last opened with.
   bool changed = false;
 
+  /// The set changed, and only this biometric check brings it to light (a first unlock after an update).
+  bool changedShowsAfterPrompt = false;
+
   /// When set, [acceptChange] fails.
   bool failAccept = false;
 
@@ -53,6 +56,7 @@ class FakeAuthenticator implements BiometricAuthenticator {
   Future<BiometricOutcome> authenticate(String reason) async {
     prompts++;
     reasons.add(reason);
+    if (changedShowsAfterPrompt) changed = true;
     final p = pending;
     if (p != null) return p.future;
     return outcome;

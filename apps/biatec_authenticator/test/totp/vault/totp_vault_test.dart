@@ -542,6 +542,51 @@ void main() {
       await opens(r, infos);
     });
 
+    test('a file that did not reach the disk keeps the old key', () async {
+      final r = Rig();
+      final infos = await oldPhone(r);
+      r.storage.dropWrites = true;
+      await expectLater(r.vault.upgradeKeys(), throwsA(isA<VaultException>()));
+      expect(r.keys.platform.weakKey, isNotNull);
+      r.storage.dropWrites = false;
+      r.versions.version = 0;
+      await r.vault.upgradeKeys();
+      expect(r.keys.platform.weakKey, isNull);
+      await opens(r, infos);
+    });
+
+    test('the platform is told whether records depend on the new key', () async {
+      final r = Rig();
+      await oldPhone(r);
+      await r.vault.upgradeKeys();
+      expect(r.keys.platform.droppedSealedAgain, isTrue);
+      final empty = Rig()..keys.platform.beOldAndroid();
+      await empty.vault.upgradeKeys();
+      expect(empty.keys.platform.droppedSealedAgain, isFalse);
+    });
+
+    test('while the app is locked no secret call is made', () async {
+      final r = Rig();
+      final info = await r.vault.add(account(seed: 1));
+      final before = r.keys.prompts;
+      r.vault.mayPrompt = () => false;
+      await expectLater(
+          r.vault.readSecret(info.id), throwsA(isA<VaultAuthFailed>()));
+      await expectLater(
+          r.vault.add(account(seed: 2)), throwsA(isA<VaultAuthFailed>()));
+      expect(r.keys.prompts, before);
+      expect(await r.vault.list(), hasLength(1));
+    });
+
+    test('a key that does not open now is not a lost one', () async {
+      final r = Rig();
+      final info = await r.vault.add(account(seed: 1));
+      r.keys.platform.notOpening = true;
+      await expectLater(
+          r.vault.readSecret(info.id), throwsA(isA<VaultNotOpening>()));
+      expect(await r.vault.secretsLost(), isFalse);
+    });
+
     test('changed biometrics are said, not migrated', () async {
       final r = Rig();
       await oldPhone(r);
@@ -702,5 +747,5 @@ class _Hanging implements VaultKeyStore {
       inner.reseal(sealed, aad);
 
   @override
-  Future<void> dropWeakKey() => inner.dropWeakKey();
+  Future<void> dropWeakKey({required bool sealedAgain}) => inner.dropWeakKey(sealedAgain: sealedAgain);
 }

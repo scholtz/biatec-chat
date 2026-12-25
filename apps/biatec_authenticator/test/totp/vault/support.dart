@@ -78,6 +78,12 @@ class FakeVaultPlatform implements BinaryMessenger {
   /// The keystore does not know that the secrets are lost: only opening one tells.
   bool hidesLoss = false;
   bool denyAuth = false;
+
+  /// The key refuses right after a biometric and does not say why.
+  bool notOpening = false;
+
+  /// The argument of the last `dropWeakKey`.
+  bool? droppedSealedAgain;
   int prompts = 0;
   int sessionsEnded = 0;
   Future<void>? sealGate;
@@ -146,6 +152,8 @@ class FakeVaultPlatform implements BinaryMessenger {
       case 'hasWeakKey':
         return weakKey != null;
       case 'dropWeakKey':
+        droppedSealedAgain =
+            (call.arguments as Map<Object?, Object?>)['sealedAgain'] as bool;
         weakKey = null;
         return null;
     }
@@ -163,6 +171,7 @@ class FakeVaultPlatform implements BinaryMessenger {
       prompts++;
       if (invalidated) throw PlatformException(code: 'biometrics_changed');
       if (denyAuth) throw PlatformException(code: 'auth_failed');
+      if (notOpening) throw PlatformException(code: 'not_opening');
       final left = secretCallsLeft;
       if (left != null) {
         if (left == 0) throw PlatformException(code: 'keystore_error');
@@ -245,6 +254,9 @@ class MemoryVaultStorage implements VaultStorage {
   /// Makes every write fail.
   bool failWrites = false;
 
+  /// Says that it wrote, and did not.
+  bool dropWrites = false;
+
   @override
   Future<Uint8List?> read() async =>
       bytes == null ? null : Uint8List.fromList(bytes!);
@@ -252,6 +264,7 @@ class MemoryVaultStorage implements VaultStorage {
   @override
   Future<void> write(Uint8List value) async {
     if (failWrites) throw StateError('disk full');
+    if (dropWrites) return;
     bytes = Uint8List.fromList(value);
   }
 

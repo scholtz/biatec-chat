@@ -371,6 +371,28 @@ void main() {
         expect((calls.last.arguments as Map)['data'], [1]);
       });
 
+      test('signApproval: a lock before or during the PIN dialog ends it, and nothing is signed', () async {
+        var dialogs = 0, calls = 0;
+        pinPromptHandler = ({required create, required reason}) async {
+          dialogs++;
+          closePinDialog();
+          return '246810';
+        };
+        answer((call) {
+          calls++;
+          throw PlatformException(code: 'pin_required');
+        });
+        await expectLater(store.signApproval(Uint8List(1), promptTitle: 'a', promptSubtitle: 'b'), throwsA(isA<KeyPromptCancelled>()));
+        expect((dialogs, calls), (1, 1), reason: 'typed as the app locked: it does not count');
+        answer((call) {
+          calls++;
+          closePinDialog();
+          throw PlatformException(code: 'pin_required');
+        });
+        await expectLater(store.signApproval(Uint8List(1), promptTitle: 'a', promptSubtitle: 'b'), throwsA(isA<KeyPromptCancelled>()));
+        expect((dialogs, calls), (1, 2), reason: 'locked before the dialog: it is not shown over the lock');
+      });
+
       test('signApproval: a closed PIN dialog is a cancel, and a PIN the TPM refuses is a typed failure', () async {
         pinPromptHandler = ({required create, required reason}) async => null;
         answer((call) => throw PlatformException(code: 'pin_required'));
