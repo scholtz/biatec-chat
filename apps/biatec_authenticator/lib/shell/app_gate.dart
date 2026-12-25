@@ -16,6 +16,7 @@ import '../channel/stay_connected.dart';
 import '../push/device_event_controller.dart';
 import '../security/settings_frame.dart' show confirmSheet;
 import '../security/settings_controller.dart';
+import '../security/windows_secure_storage.dart' show ClosedStorage, DamagedStorage, SavedData, UnreadableStorage;
 import '../theme.dart';
 import '../ui/ui.dart';
 import 'app_lock_gate.dart';
@@ -37,6 +38,7 @@ class AppGate extends StatefulWidget {
     this.push,
     this.stayConnected,
     this.enrollment,
+    this.savedData = const SavedData(),
     this.startupTimeout = const Duration(seconds: 8),
   });
 
@@ -55,6 +57,9 @@ class AppGate extends StatefulWidget {
 
   /// Injected in tests; built from [approvals] and [config] otherwise.
   final EnrollmentController? enrollment;
+
+  /// Asked when the stored enrollment cannot be read: whether the stored data is damaged, or Windows does not decrypt it.
+  final SavedData savedData;
 
   /// How long to wait for the stored enrollment before offering a retry, so a keystore that never answers is not an endless spinner.
   final Duration startupTimeout;
@@ -108,6 +113,49 @@ class _AppGateState extends State<AppGate> {
     if (mounted && released != _released) setState(() => _released = released);
   }
 
+  /// Why the stored data is not known ([_Startup.unreadable]), when that is more than "not now". Nothing is deleted unless the user says so.
+  UnreadableStorage? _problem;
+
+  /// The user gave the data up, but it could not be deleted.
+  bool _dataStays = false;
+
+  /// Deletes the data after a confirmation, so that this device can be enrolled again. Nothing in it can be read, so there is nothing to protect with a biometric.
+  Future<void> _discardData() async {
+    final problem = _problem;
+    if (problem == null) return;
+    final t = CommonTexts.of(Localizations.maybeLocaleOf(context));
+    final (title, text) = switch (problem) {
+      DamagedStorage() => (
+          t.text('damagedConfirmTitle'),
+          t.text('damagedConfirmText')
+        ),
+      ClosedStorage() => (
+          t.text('closedConfirmTitle'),
+          t.text('closedConfirmText')
+        ),
+    };
+    final yes = await confirmSheet(
+      context,
+      title: title,
+      message: '$text\n\n${t.text('setUpAgainKeeps')}',
+      confirmLabel: t.text('setUpAgainConfirm'),
+      cancelLabel: t.text('notNow'),
+      confirmKey: const Key('confirm-discard-data'),
+      icon: Icons.delete_forever_outlined,
+    );
+    if (!yes || !mounted || _startup != _Startup.unreadable) return;
+    setState(() => _startup = _Startup.loading);
+    try {
+      await widget.savedData.discard(problem);
+      _dataStays = false;
+      // The lowest build Biatec OIDC accepts: what was learned since the start could not be saved until now.
+      await widget.lock.updates?.monitor.persist().catchError((Object _) {});
+    } on Object {
+      _dataStays = true;
+    }
+    if (mounted) _begin();
+  }
+
   Timer? _timeout;
   _Startup _startup = _Startup.loading;
 
@@ -157,6 +205,7 @@ class _AppGateState extends State<AppGate> {
   }
 
   void _retry() {
+    _dataStays = false;
     setState(() => _startup = _Startup.loading);
     _begin();
   }
@@ -214,7 +263,18 @@ class _AppGateState extends State<AppGate> {
     if (!mounted || attempt != _attempt || _startup == _Startup.ready) return;
     if (_enrollment.readFailed &&
         _enrollment.state.phase == EnrollmentPhase.notEnrolled) {
-      setState(() => _startup = _Startup.unreadable);
+      UnreadableStorage? problem;
+      try {
+        problem = await widget.savedData.problem();
+      } on Object {
+        // Not known: trying again is all there is.
+      }
+      // Meanwhile a resume may have read it.
+      if (!mounted || attempt != _attempt || _startup == _Startup.ready) return;
+      setState(() {
+        _problem = problem;
+        _startup = _Startup.unreadable;
+      });
       return;
     }
     setState(() => _startup = _Startup.ready);
@@ -298,10 +358,28 @@ class _AppGateState extends State<AppGate> {
           ),
         ));
       case _Startup.unreadable:
+        final t = CommonTexts.of(Localizations.maybeLocaleOf(context));
         return _noticed(Scaffold(
           body: ErrorState(
-            title: CommonTexts.of(Localizations.maybeLocaleOf(context)).text('unreadableTitle'),
-            message: CommonTexts.of(Localizations.maybeLocaleOf(context)).text('unreadableMessage'),
+            title: switch (_problem) {
+              null => t.text('unreadableTitle'),
+              DamagedStorage() => t.text('damagedTitle'),
+              ClosedStorage() => t.text('closedTitle'),
+            },
+            message: switch (_problem) {
+              null => t.text('unreadableMessage'),
+              _ when _dataStays => t.text('dataStays'),
+              DamagedStorage() => t.text('damagedMessage'),
+              ClosedStorage() => t.text('closedMessage'),
+            },
+            actions: [
+              if (_problem != null)
+                TextButton(
+                  key: const Key('discard-data'),
+                  onPressed: _discardData,
+                  child: Text(t.text('setUpAgain')),
+                ),
+            ],
             onRetry: _retry,
           ),
         ));

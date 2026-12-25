@@ -78,6 +78,8 @@ void main() {
     for (final list in paths) {
       expect(list, [
         'apps/biatec_authenticator/windows/**',
+        'apps/biatec_authenticator/lib/security/windows_secure_storage.dart',
+        'apps/biatec_authenticator/test/security/windows_secure_storage_test.dart',
         'apps/biatec_authenticator/pubspec.yaml',
         'apps/biatec_authenticator/pubspec.lock',
         '.github/workflows/authenticator-windows.yml',
@@ -104,6 +106,8 @@ void main() {
     expect(text, contains('runs-on: windows-latest'));
     expect(text, contains('flutter build windows --release'));
     expect(text, isNot(contains('continue-on-error')));
+    // Its tests of the real encryption and of a file held open are skipped anywhere else (T-292).
+    expect(text, contains('run: flutter test test/security/windows_secure_storage_test.dart\n'));
     // Run by name: a test that is built and not started proves nothing.
     for (final run in [
       r'key_error_test\.exe',

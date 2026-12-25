@@ -185,7 +185,8 @@ Record the result of each step (and the computer: Windows build, TPM manufacture
 On a Windows machine, in the workflow `authenticator-windows.yml` (`apps/biatec_authenticator/windows/test`), compiled with the
 settings of the app: `key_error_test.cpp` (the text of an error is the one that was thrown, without a status of Windows),
 `capture_guard_test.cpp` (the protection of a window, a screenshot of it, and the window of the built app) and
-`keystore_test.cpp` with the software store. The TPM form of the last one is still run by hand.
+`keystore_test.cpp` with the software store. The TPM form of the last one is still run by hand. The same workflow runs
+`test/security/windows_secure_storage_test.dart`: the file with the app's stored values, with the real encryption of Windows.
 
 `test/keys/device_key_store_test.dart` pins every channel method, argument, level and error code the Dart side uses
 against `key_channels.cpp` and `keystore.cpp` (and that the code makes P-256 keys in the TPM provider, never sets an

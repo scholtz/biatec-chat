@@ -16,6 +16,10 @@ dependencies:
   # Argon2id and AES-GCM for the backup file (maintained library, no homegrown cryptography); also the test key store.
   pointycastle: ^4.0.0
   flutter_secure_storage: ^9.2.2
+  # The storage file of a Windows build (lib/security/windows_secure_storage.dart): the interface of the plugin above, and the data protection of Windows.
+  flutter_secure_storage_platform_interface: ^1.1.2
+  ffi: ^2.1.0
+  win32: ^5.5.0
   share_plus: ^12.0.2
   file_selector: ^1.1.0
   # The device channel: a minimal SignalR client is written in lib/channel; web_socket_channel is the only transport library it needs.

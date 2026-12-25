@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +29,7 @@ import 'security/pinning/pinned_http.dart';
 import 'security/pinning/pins.dart';
 import 'security/secure_storage.dart';
 import 'security/settings_controller.dart';
+import 'security/windows_secure_storage.dart';
 import 'settings/theme_controller.dart';
 import 'shell/app_gate.dart';
 import 'shell/lock_cover.dart';
@@ -37,6 +40,8 @@ import 'l10n/common_texts.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Before anything is read: the plugin's own storage for Windows can lose what is stored.
+  if (Platform.isWindows) WindowsSecureStorage.register();
   // Items stored before the keychain accessibility was set are rewritten once so they stay on this device (BCHAT-009).
   await rewriteWithDeviceBoundAccessibility()
       .timeout(const Duration(seconds: 3), onTimeout: () => 0);

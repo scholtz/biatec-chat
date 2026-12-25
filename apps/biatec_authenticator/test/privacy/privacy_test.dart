@@ -16,6 +16,7 @@ import 'package:biatec_authenticator/privacy/privacy_texts.dart';
 import 'package:biatec_authenticator/privacy/storage_inventory.dart';
 import 'package:biatec_authenticator/security/biometric_policy.dart';
 import 'package:biatec_authenticator/security/pin_prompt.dart';
+import 'package:biatec_authenticator/security/windows_secure_storage.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:biatec_authenticator/totp/vault/vault_storage.dart';
 import 'package:biatec_authenticator/channel/stay_connected.dart';
@@ -42,17 +43,26 @@ class RecordingWipe implements SecureWipe {
   RecordingWipe(this.order, {this.fail = false});
   final Order order;
   bool fail;
+  void Function()? onWiped;
 
   @override
   Future<void> deleteAll() async {
     order.calls.add('secure');
     if (fail) throw StateError('keychain locked');
+    onWiped?.call();
   }
 }
 
 class RecordingEnrollment extends MemoryEnrollmentStore {
   RecordingEnrollment(this.order);
   final Order order;
+  Object? unreadable;
+
+  @override
+  Future<String?> readAlias() async {
+    if (unreadable case final e?) throw e;
+    return super.readAlias();
+  }
 
   @override
   Future<void> clear() async {
@@ -456,6 +466,40 @@ void main() {
       });
     }
 
+    // T-292: on Windows, where the storage is one file.
+    for (final why in <UnreadableStorage>[const DamagedStorage(), const ClosedStorage()]) {
+      test('a storage that became unreadable while the app runs ($why) is wiped too, and the rest keeps its order', () async {
+        final rig = await Rig.create();
+        rig.codes.auth.onForget = () => rig.order.calls.add('lock');
+        await rig.codes.addAccount(account(seed: 1));
+        rig.enrollment.unreadable = why;
+        rig.codes.versions.afterWrite = () => throw why;
+        rig.wipe.onWiped = () {
+          rig.enrollment.unreadable = null;
+          rig.codes.versions.afterWrite = null;
+        };
+        // A wipe that fails is still told, and what opens the app stays.
+        rig.wipe.fail = true;
+        final eraser = rig.eraser;
+        expect((await eraser.erase())!.failed, ['Settings, history and saved data']);
+        expect(rig.codes.auth.forgotten, 0);
+        expect(rig.codes.storage.bytes, isNull);
+        rig.wipe.fail = false;
+        rig.order.calls.clear();
+        expect((await eraser.erase())!.complete, isTrue);
+        expect(rig.order.calls, ['device-key', 'secure', 'lock', 'enrollment']);
+      });
+    }
+
+    test('a storage that only fails (held by another program) is not passed over: the steps are told, nothing is wiped', () async {
+      final rig = await Rig.create();
+      rig.enrollment.unreadable = StateError('busy');
+      rig.codes.versions.afterWrite = () => throw StateError('busy');
+      expect((await rig.eraser.erase())!.failed, ['The two-factor accounts', 'The device key']);
+      expect(rig.order.calls, ['device-key']);
+      expect(rig.codes.auth.forgotten, 0);
+    });
+
     test('the lock goes after the storage that holds the enrollment, and before the app moves on', () async {
       final rig = await Rig.create();
       rig.codes.auth.onForget = () => rig.order.calls.add('lock');
@@ -578,6 +622,50 @@ void main() {
         await pumpEventQueue();
         expect((await eraser.erase())!.complete, isTrue);
         expect(await rig.enrollment.read(), isNull);
+      });
+
+      // T-292.
+      test('where Windows Hello can be used, it is asked for, and a success ends "the PIN is gone"', () async {
+        final late = Completer<void>();
+        final (rig, _) = await start(pin: true, forgetting: late);
+        final eraser = rig.eraserWith(const Duration(milliseconds: 100));
+        expect((await eraser.erase())!.failed, [lockStep]);
+        late.complete();
+        await pumpEventQueue();
+        final auth = rig.codes.lock.authenticator;
+        expect(auth.pinForgotten, isTrue);
+
+        var status = 'available', hello = 'cancelled';
+        messenger.setMockMethodCallHandler(channel, (c) async => switch (c.method) {
+              'status' => status,
+              'authenticate' => hello,
+              'forget' => throw PlatformException(code: 'key_failed'),
+              _ => null,
+            });
+        expect(await eraser.erase(), isNull);
+        expect(auth.pinForgotten, isTrue);
+        hello = 'success';
+        expect((await eraser.erase())!.failed, [lockStep]);
+        expect(auth.pinForgotten, isFalse);
+        status = hello = 'unavailable';
+        expect(await eraser.erase(), isNull);
+        expect(await rig.enrollment.read(), isNotNull);
+      });
+
+      test('without a wipe that succeeded, a PIN that is gone opens nothing', () async {
+        final (rig, _) = await start(pin: true);
+        rig.wipe.fail = true;
+        final eraser = rig.eraser;
+        expect((await eraser.erase())!.failed, ['Settings, history and saved data']);
+        final auth = rig.codes.lock.authenticator;
+        await auth.forget();
+        expect(auth.pinForgotten, isTrue);
+        expect(await auth.status(), BiometricStatus.unavailable);
+        rig.wipe.fail = false;
+        rig.order.calls.clear();
+        expect(await eraser.erase(), isNull);
+        expect(rig.order.calls, isEmpty);
+        expect(await rig.enrollment.read(), isNotNull);
       });
 
       test('a phone that says "unavailable" is busy or locked out: it is never skipped', () async {

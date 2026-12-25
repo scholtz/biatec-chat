@@ -14,9 +14,11 @@ import 'package:biatec_authenticator/enrollment/enrollment_screen.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/lock/lock_controller.dart';
+import 'package:biatec_authenticator/security/windows_secure_storage.dart';
 import 'package:biatec_authenticator/shell/app_gate.dart';
 import 'package:biatec_authenticator/shell/shell_controller.dart';
 import 'package:biatec_authenticator/ui/ui.dart';
+import 'package:biatec_authenticator/update/update_guard.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,6 +42,41 @@ class _HangingStore extends MemoryEnrollmentStore {
     if (!_gate.isCompleted) await _gate.future;
     return super.read();
   }
+}
+
+/// A store that cannot be read, until [discard] deletes its file. [why] null: held by another program.
+class _Unread extends MemoryEnrollmentStore implements SavedData {
+  _Unread(this.why);
+
+  final UnreadableStorage? why;
+  bool unread = true, failDiscard = false;
+  int discards = 0;
+
+  @override
+  Future<EnrollmentRecord?> read() async =>
+      unread ? throw why ?? StateError('held open') : super.read();
+
+  @override
+  Future<UnreadableStorage?> problem() async =>
+      unread ? why ?? (throw StateError('held open')) : null;
+
+  @override
+  Future<void> discard(UnreadableStorage confirmed) async {
+    expect(confirmed, same(why));
+    discards++;
+    if (failDiscard) throw StateError('held open');
+    unread = false;
+  }
+}
+
+class _MinimumBuilds implements MinimumBuildStore {
+  final written = <int>[];
+
+  @override
+  Future<int> read() async => 0;
+
+  @override
+  Future<void> write(int value) async => written.add(value);
 }
 
 /// A controller whose refresh (the part that may use the network) is slow.
@@ -74,6 +111,113 @@ class _SlowEnrollment extends EnrollmentController {
 }
 
 void main() {
+  // T-292: before, such a file was deleted without a word and the app asked for a new enrollment.
+  group('saved data that is not read', () {
+    late _Unread data;
+    late _MinimumBuilds builds;
+
+    Future<void> pump(WidgetTester tester, [UnreadableStorage? why = const DamagedStorage()]) async {
+      data = _Unread(why);
+      builds = _MinimumBuilds();
+      final rig = ShellRig(enrolled: false);
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final monitor = MinimumBuildMonitor(store: builds)..observe('1');
+      builds.written.clear();
+      final lock = LockController(
+          authenticator: FakeAuthenticator(),
+          store: MemoryLockStore(),
+          updates: UpdateGuard(monitor: monitor));
+      addTearDown(lock.dispose);
+      final parts = await appParts();
+      await tester.pumpWidget(MaterialApp(
+          home: AppGate(
+        config: AppConfig.resolve(''),
+        lock: lock,
+        codes: parts.codes,
+        approvals: rig.approvalsWith(data),
+        settings: rig.settings.services,
+        shell: rig.shell,
+        savedData: data,
+      )));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('discard-data')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('24 hours'), findsOneWidget);
+      expect(find.textContaining('PIN of this app, if there are any, stay'), findsOneWidget);
+      expect(find.textContaining('Erase everything on this phone'), findsOneWidget);
+      expect(find.textContaining('may still be good'), data.why is ClosedStorage ? findsOneWidget : findsNothing);
+      await tester.tap(find.byKey(const Key('confirm-discard-data')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('because another program holds it: only trying again is offered', (tester) async {
+      await pump(tester, null);
+      expect(find.text('Could not read this device'), findsOneWidget);
+      expect(find.byKey(const Key('discard-data')), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('because Windows does not open it now: not called damaged, with what to try, and a way on that says what is lost', (tester) async {
+      await pump(tester, const ClosedStorage());
+      expect(find.text('Windows cannot open the saved data now'), findsOneWidget);
+      expect(find.textContaining('company network'), findsOneWidget);
+      expect(find.textContaining('damaged'), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+      expect(data.discards, 0);
+      await confirm(tester);
+      expect(data.discards, 1);
+      expect(find.byType(EnrollmentScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('because it is damaged: told, and kept while the user tries again or says "not now"', (tester) async {
+      await pump(tester);
+      expect(find.text('The saved data on this device is damaged'), findsOneWidget);
+      expect(find.textContaining('Nothing was deleted'), findsOneWidget);
+      expect(find.byType(EnrollmentScreen), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('discard-data')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.text('The saved data on this device is damaged'), findsOneWidget);
+      expect(data.discards, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('goes when the user says so: enrollment starts, and the lowest build is saved again', (tester) async {
+      await pump(tester);
+      await confirm(tester);
+      expect(data.discards, 1);
+      expect(builds.written, [1]);
+      expect(find.byType(EnrollmentScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('that cannot be deleted is told, and the enrollment does not start', (tester) async {
+      await pump(tester);
+      data.failDiscard = true;
+      await confirm(tester);
+      expect(find.textContaining('could not be deleted'), findsOneWidget);
+      expect(find.byType(EnrollmentScreen), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be deleted'), findsNothing);
+      expect(find.textContaining('Restart the device and try again. If that does not help'), findsOneWidget);
+      data.failDiscard = false;
+      await confirm(tester);
+      expect(find.byType(EnrollmentScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('AppGate', () {
     testWidgets(
         'a keystore that does not answer ends in a retry, not an endless spinner',
