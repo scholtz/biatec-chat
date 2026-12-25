@@ -72,6 +72,10 @@ void main() {
     final network = classifyEnrollmentError('Could not reach Biatec OIDC: x', locale: locale);
     expect(network.title, 'Biatec OIDC je nedostupný');
     expect(network.actionLabel, 'Skúsiť znova');
+    final fault = classifyEnrollmentError(
+        '${EnrollmentController.loginFailedPrefix} ${OnboardingTexts.en.text('loginServerFault', {'code': 503})}', locale: locale);
+    expect(fault.kind, EnrollmentProblemKind.signInFailed);
+    expect(fault.message, contains('Prihlasovací server má problém (503). Skúste to neskôr.'));
     final key = classifyEnrollmentError(OnboardingTexts.en.text('msgCannotProtect'), locale: locale);
     expect(key.kind, EnrollmentProblemKind.keyNotHardware);
     expect(key.title, 'Toto zariadenie nedokáže ochrániť kľúč');

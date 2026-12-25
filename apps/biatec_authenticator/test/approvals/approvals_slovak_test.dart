@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:biatec_authenticator/approvals/approval_screen.dart';
 import 'package:biatec_authenticator/approvals/approval_texts.dart';
 import 'package:biatec_authenticator/approvals/history_screen.dart';
@@ -6,6 +8,7 @@ import 'package:biatec_authenticator/approvals/pending_screen.dart';
 import 'package:biatec_authenticator/l10n/texts.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'approval_test.dart' show Harness, vectorRequest;
@@ -44,6 +47,21 @@ void main() {
     expect(find.text('Pending approvals'), findsNothing);
     await _end(tester);
   });
+
+  // The exception's own text is English and technical (#521).
+  for (final (error, text) in [
+    (TimeoutException('Future not completed', const Duration(seconds: 15)), 'Biatec OIDC neodpovedal včas.'),
+    (http.ClientException('network is unreachable'), 'Biatec OIDC nie je dostupný.'),
+  ]) {
+    testWidgets('a pending list that cannot be loaded says why in Slovak: $text', (tester) async {
+      final h = Harness(vectorRequest('stepup-transaction-approve'))..oidc.failWith = error;
+      await _pumpSlovak(tester, PendingScreen(services: h.services, pollEvery: const Duration(hours: 1)));
+      expect(find.text('Ste offline'), findsOneWidget);
+      expect(find.text(text), findsOneWidget);
+      expect(find.textContaining(RegExp('Exception|not completed|unreachable')), findsNothing);
+      await _end(tester);
+    });
+  }
 
   testWidgets(
       'the approval screen, its buttons and a message of the controller are Slovak',

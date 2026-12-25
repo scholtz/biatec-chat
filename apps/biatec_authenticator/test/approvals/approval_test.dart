@@ -51,11 +51,15 @@ class FakeOidc {
   String status = 'pending';
   bool offline = false;
 
+  /// Thrown by every call when set.
+  Object? failWith;
+
   /// Records the receipt but loses the answer, like a dropped connection.
   bool dropAnswers = false;
   final List<Map<String, Object?>> receipts = [];
 
   http.Client get client => MockClient((req) async {
+        if (failWith case final e?) throw e;
         if (offline) throw http.ClientException('network is unreachable');
         if (req.headers['Authorization'] != 'Device dev-token') {
           return http.Response('{"error":"invalid_token"}', 401);

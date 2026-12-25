@@ -173,7 +173,7 @@ The `400` for an amount over the ceiling carries the text the app shows: `{ "err
 
 1. Client sends `{"protocol":"json","version":1}` + `0x1e`; the server answers `{}` + `0x1e` (anything else: `{"error":"..."}` and close).
 2. Server events are invocations `{"type":1,"target":"<event>","arguments":[{...}]}`, payloads are ids only: `consent_request {auth_req_id}` (a request for the user opens), `consent_closed {auth_req_id}` (approved, denied, code attempts used up, or expired; expiry is noticed within a second of the mock clock passing it), `device_enrolled {kid}` (a device of the user is enrolled or activated), `settings_changed {}`. Events go to every connected device of that user. The client never sends invocations.
-3. Ping `{"type":6}`: the server answers a client ping with a ping and sends one every `MOCK_HUB_PING_SECONDS` (default 15).
+3. Ping `{"type":6}`: the server sends one every `MOCK_HUB_PING_SECONDS` (default 15; the app gives up on a server that is silent for 45 seconds) and does not answer the client's, like a SignalR server.
 4. Close `{"type":7,"allowReconnect":true}` after `MOCK_HUB_LIFETIME_SECONDS` (default 1800; options `hubLifetimeSeconds`, `hubPingSeconds`), or with `allowReconnect: false` when the device is cancelled or `POST /mock/hub/close` asks for it.
 
 The push outbox (`GET /mock/push-outbox`) records the same request-opened events as before.

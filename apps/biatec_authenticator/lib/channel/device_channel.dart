@@ -76,7 +76,7 @@ abstract class NetworkStatus {
 /// 1. A single-use ticket is fetched (`POST /devices/hub-ticket`, signed with the device token and the device proof) for every connection.
 /// 2. `wss://<oidc>/hubs/device?access_token=<ticket>` is opened with negotiation skipped. The ticket is in that URL, which is never logged and never put in an error.
 /// 3. The handshake `{"protocol":"json","version":1}` goes out and `{}` must come back; every later message is JSON ended by the record separator 0x1e, and a frame can hold several.
-/// 4. Invocations (type 1) become [DeviceEvent]s; pings (type 6) are answered and sent every [pingEvery]; a close (type 7) ends the connection, and the channel reconnects unless the server said `allowReconnect: false`. Unknown types and targets are ignored. The client never sends an invocation.
+/// 4. Invocations (type 1) become [DeviceEvent]s; a ping (type 6) goes out every [pingEvery] and one that comes in is never answered (the protocol asks for no answer, and two sides that answer each other never stop); like every message it shows that the server is there; a close (type 7) ends the connection, and the channel reconnects unless the server said `allowReconnect: false`. Unknown types and targets are ignored. The client never sends an invocation.
 /// 5. After a connection ends it reconnects after 1, 2, 5, 10, then 30 seconds (plus up to 20 percent jitter), starting again at 1 second after a connection that lived [stableAfter]. There are no attempts while the phone has no network or the device is not enrolled.
 ///
 /// Nothing can wake an app that is not running: this channel only exists while the process does (the app in front, or the Android service the user turned on).
@@ -135,7 +135,11 @@ class DeviceChannel implements DeviceEventSource {
   final HubConnector _connector;
   final Random _random;
   final DateTime Function() _now;
+
+  /// The app's own ping. A SignalR server ends a connection it has heard nothing on for its client time limit (30 seconds by default), so this stays well under that.
   final Duration pingEvery;
+
+  /// A connection on which nothing came in for this long is dead. A SignalR server pings every 15 seconds by default (at worst after twice that), so this stays above that.
   final Duration silenceLimit;
   final Duration handshakeTimeout;
   final Duration stableAfter;
@@ -346,12 +350,10 @@ class DeviceChannel implements DeviceEventSource {
           if (target is! String || args is! List) return;
           final event = parseDeviceEvent(target, args.cast<Object?>());
           if (event != null && !_events.isClosed) _events.add(event);
-        case 6:
-          sendFrame({'type': 6});
         case 7:
           // Reconnect unless the server said, in so many words, that it must not be done.
           finish(allowReconnect: decoded['allowReconnect'] != false);
-        // Unknown types (completions, stream items, acknowledgements) are ignored: this client only listens.
+        // Pings are not answered: this side sends its own on a timer. Unknown types (completions, stream items, acknowledgements) are ignored: this client only listens.
       }
     }
 

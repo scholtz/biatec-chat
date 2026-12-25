@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../keys/device_key_store.dart';
+import '../keys/key_texts.dart';
 import '../security/device_proof.dart';
 import '../security/pinning/pinned_http.dart';
 import 'approval_texts.dart';
@@ -140,8 +143,12 @@ class ApprovalClient {
     try {
       return await deviceCallHeaders(proof, method, url, deviceToken, extra);
     } on Object catch (e) {
+      // The key store's own refusals have texts for the user; the text of anything else is English and technical.
+      final why = e is KeyPromptFailed || e is ApprovalKeysMissing
+          ? '$e'
+          : KeyTexts.of().text('couldNotSign');
       throw ApprovalException(
-          ApprovalTexts.of().text('proofFailed', {'why': '$e'}));
+          ApprovalTexts.of().text('proofFailed', {'why': why}));
     }
   }
 
@@ -155,8 +162,10 @@ class ApprovalClient {
       // Not "offline": the server's certificate was refused, and the text says why.
       throw ApprovalException(e.localMessage);
     } on Object catch (e) {
+      // The exception's own text is English and technical, so it is not shown.
       throw ApprovalException(
-          ApprovalTexts.of().text('unreachable', {'why': '$e'}),
+          ApprovalTexts.of()
+              .text(e is TimeoutException ? 'noAnswerInTime' : 'unreachable'),
           offline: true);
     }
   }

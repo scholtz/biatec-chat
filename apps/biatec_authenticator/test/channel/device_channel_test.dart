@@ -201,20 +201,18 @@ void main() {
       await channel.dispose();
     });
 
-    test('a ping is answered with a ping', () async {
-      final answered = Completer<void>();
-      hub.afterHandshake = (ws, _) => ws.add(_frame({'type': 6}));
+    test('a ping is not answered', () async {
+      hub.afterHandshake = (ws, _) {
+        ws.add(_frame({'type': 6}));
+        ws.add(_invoke('consent_request', {'auth_req_id': 'a1'}));
+      };
       final channel = channelFor(hub);
+      final events = collect(channel, 1);
       await channel.start();
-      await hub.connected(1);
-      // Wait for the client's answer.
-      for (var i = 0; i < 100 && !answered.isCompleted; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        if (hub.clientSent.single.contains(_frame({'type': 6}))) {
-          answered.complete();
-        }
-      }
-      expect(answered.isCompleted, isTrue);
+      // The invocation came after the ping, so the ping was read. An answer would arrive well within the wait.
+      await events;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(hub.clientSent.single, hasLength(1), reason: 'the handshake only');
       await channel.dispose();
     });
 
@@ -523,6 +521,46 @@ void main() {
         fa.flushMicrotasks();
       });
     });
+
+    // Two sides that answer each other's pings never stop (#521). The hub here does what ASP.NET Core does: from the client's first ping on, it closes a
+    // connection on which it hears nothing for 30 seconds (ClientTimeoutInterval), and it pings every 15 seconds (KeepAliveInterval).
+    for (final answers in [false, true]) {
+      test('an idle connection lives on with a few pings, with a server that ${answers ? 'answers' : 'does not answer'} them', () {
+        fakeAsync((fa) {
+          final sockets = <FakeHubSocket>[];
+          var pings = 0;
+          final channel = DeviceChannel(
+            hubUri: Uri.parse('wss://oidc.example/hubs/device'),
+            ticket: () async => 't',
+            enrolled: () async => true,
+            random: _Fixed(0),
+            now: () => epoch.add(fa.elapsed),
+            connector: (uri) {
+              final s = FakeHubSocket();
+              Timer? limit;
+              Timer.periodic(const Duration(seconds: 15), (_) => s.serverSends(_frame({'type': 6})));
+              s.onSend = (text) {
+                if (text != _frame({'type': 6})) return;
+                pings++;
+                limit?.cancel();
+                limit = Timer(const Duration(seconds: 30), s.closeFromServer);
+                // After the time an answer takes on a fast network.
+                if (answers) Timer(const Duration(milliseconds: 20), () => s.serverSends(_frame({'type': 6})));
+              };
+              sockets.add(s);
+              return s;
+            },
+          );
+          channel.start();
+          fa.elapse(const Duration(minutes: 10, seconds: 1));
+          expect(sockets, hasLength(1), reason: 'the connection was kept');
+          expect(sockets.single.closedByClient, isFalse);
+          expect(pings, 40, reason: 'one every 15 seconds');
+          channel.stop();
+          fa.flushMicrotasks();
+        });
+      });
+    }
 
     test('a server that goes silent is given up on', () {
       fakeAsync((fa) {
@@ -892,8 +930,12 @@ class FakeHubSocket implements HubSocket {
   final sent = <String>[];
   bool closedByClient = false;
 
+  void Function(String text)? onSend;
+
   void closeFromServer() => _in.close();
-  void serverSends(String text) => _in.add(text);
+  void serverSends(String text) {
+    if (!_in.isClosed) _in.add(text);
+  }
 
   @override
   Future<void> get ready =>
@@ -903,6 +945,7 @@ class FakeHubSocket implements HubSocket {
   @override
   void send(String text) {
     sent.add(text);
+    onSend?.call(text);
     if (text.startsWith('{"protocol"')) _in.add('{}$_rs');
   }
 

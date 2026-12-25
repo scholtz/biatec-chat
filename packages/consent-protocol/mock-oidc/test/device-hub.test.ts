@@ -107,11 +107,8 @@ test("hub ticket: single use, 30 seconds, and an upgrade without a good ticket i
   assert.equal((await call(base, "POST", "/devices/hub-ticket", { Authorization: "Device " + d.device_token })).status, 401, "the device proof is needed where the mock asks for it");
 });
 
-test("hub: ping is answered, and consent_request / consent_closed arrive after the mock's state changes", async () => {
+test("hub: consent_request / consent_closed arrive after the mock's state changes", async () => {
   const c = await connect(longBase, (await ticket(longBase)).ticket);
-  c.ws.send(JSON.stringify({ type: 6 }) + RS);
-  assert.deepEqual(await c.next(), { type: 6 }, "a ping is answered with a ping");
-
   const id = await openRequest(longBase);
   assert.deepEqual(await c.next((x) => x.type === 1), { type: 1, target: "consent_request", arguments: [{ auth_req_id: id }] });
   const frame = c.frames.at(-1)!;
@@ -169,6 +166,23 @@ test("hub: the server pings on its own, and closes after its lifetime with allow
   assert.deepEqual(await c.next((x) => x.type === 6), { type: 6 });
   assert.deepEqual(await c.next((x) => x.type === 7, 4000), { type: 7, allowReconnect: true });
   await c.closed;
+});
+
+// Two sides that answer each other's pings never stop (#521). SignalR asks for no answer: each side sends its own on a timer.
+test("hub: a ping is not answered, and a client that answers the server's pings starts no loop", async () => {
+  const quiet = await connect(longBase, (await ticket(longBase)).ticket);
+  quiet.ws.send(JSON.stringify({ type: 6 }) + RS);
+  const c = await connect(base, (await ticket(base)).ticket);
+  c.ws.on("message", (d) => {
+    // At most 200, so a server that does answer fails the test instead of keeping the machine busy.
+    if (d.toString().includes('"type":6') && c.frames.length < 200) c.ws.send(JSON.stringify({ type: 6 }) + RS);
+  });
+  await c.closed; // after 1.5 seconds
+  const pings = c.frames.filter((f) => f.includes('"type":6')).length;
+  assert.ok(pings >= 1 && pings <= 4, `one ping every 0.4 seconds for 1.5 seconds, got ${pings}`);
+  assert.deepEqual(quiet.messages, [], "no answer to the client's ping");
+  assert.equal(quiet.ws.readyState, WebSocket.OPEN, "and it did not end the connection");
+  quiet.ws.close();
 });
 
 test("hub: closing a device's connections can say allowReconnect false", async () => {
