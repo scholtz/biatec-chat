@@ -112,11 +112,6 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       _problem = null;
     });
     try {
-      await widget.controller.settled;
-      // The list says what is damaged and asks before anything is given up; from here it would go without a word.
-      if (widget.controller.damaged) {
-        return _stop(_t.text('addWhileFailed'));
-      }
       await widget.controller.add(account);
       if (mounted) Navigator.of(context).pop(true);
     } on AddRefused catch (e) {

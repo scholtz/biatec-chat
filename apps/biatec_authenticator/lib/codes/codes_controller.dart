@@ -279,7 +279,7 @@ class CodesController extends ChangeNotifier {
     }
   }
 
-  /// Saves [account] (the vault seals it; a fingerprint may be asked). A copy of an account already in the list is refused, and so is any add while the list could not be opened (the list would then show only the new account). A damaged vault, which would refuse every account for good, is repaired first ([startOver]): the screens that add tell the user before. The caller wipes its own [account].
+  /// Saves [account] (the vault seals it; a fingerprint may be asked). A copy of an account already in the list is refused, and so is any add while the list could not be opened (the list would then show only the new account). That holds for a damaged vault too: only [startOver] gives anything up, after the user was told. The caller wipes its own [account].
   Future<CodeEntry> add(OtpAccount account) {
     final turn = _addQueue.then((_) => _addNow(account));
     _addQueue = turn.then<void>((_) {}, onError: (Object _) {});
@@ -289,7 +289,6 @@ class CodesController extends ChangeNotifier {
   Future<CodeEntry> _addNow(OtpAccount account) async {
     // Just unlocked: a copy is only noticed against the whole list.
     await _loading;
-    if (_phase == CodesPhase.failed && _damaged) await startOver();
     if (_phase == CodesPhase.failed) {
       throw AddRefused(CodesTexts.of().text('addWhileFailed'));
     }
