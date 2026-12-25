@@ -72,6 +72,7 @@ class OnboardingTexts extends Texts {
     'loginIdOtherIssuer',
     'loginEarlierSignIn',
     'loginIdOtherApp',
+    'loginIdTime',
     'loginNoAnswerWhat',
     'loginTooLarge',
     'loginRefusedWhat',
@@ -368,6 +369,8 @@ class OnboardingTexts extends Texts {
     'loginEarlierSignIn':
         'The provider used an earlier sign-in. Sign out in the browser and sign in again.',
     'loginIdOtherApp': 'The ID token is for another application.',
+    'loginIdTime':
+        'The ID token is not valid at this time. Check the date and time of this device and sign in again.',
     'loginNoAnswerWhat': 'The provider did not answer in time ({what}).',
     'loginTooLarge': 'The {what} of the provider is too large.',
     'loginRefusedWhat': 'The provider refused the {what} ({status}, {code}).',
@@ -612,6 +615,8 @@ class OnboardingTexts extends Texts {
     'loginEarlierSignIn':
         'Poskytovateľ prihlásenia použil skoršie prihlásenie. Odhláste sa v prehliadači a prihláste sa znova.',
     'loginIdOtherApp': 'ID token je pre inú aplikáciu.',
+    'loginIdTime':
+        'ID token teraz neplatí. Skontrolujte dátum a čas tohto zariadenia a prihláste sa znova.',
     'loginNoAnswerWhat': 'Poskytovateľ prihlásenia neodpovedal včas ({what}).',
     'loginTooLarge':
         'Odpoveď poskytovateľa prihlásenia ({what}) je príliš veľká.',

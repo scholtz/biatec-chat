@@ -11,8 +11,7 @@ import 'package:biatec_authenticator/enrollment/widgets/enrollment_problem.dart'
 import 'package:biatec_authenticator/integrity/attestation.dart';
 import 'package:biatec_authenticator/security/pinning/pinned_http.dart';
 import 'package:biatec_authenticator/security/pinning/pin_policy.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_appauth/flutter_appauth.dart';
+import 'package:biatec_authenticator/security/pinning/pinning_texts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -26,21 +25,6 @@ class _None implements AttestationProvider {
   Future<bool> supported() async => false;
   @override
   Future<AttestationToken?> token(String nonce) async => null;
-}
-
-class _Failing extends FlutterAppAuth {
-  _Failing(this.type, this.code);
-  final String type;
-  final String code;
-
-  @override
-  Future<AuthorizationTokenResponse> authorizeAndExchangeCode(
-          AuthorizationTokenRequest request) async =>
-      throw FlutterAppAuthPlatformException(
-          code: 'discovery_failed',
-          message: 'Error retrieving discovery document: Network error',
-          platformErrorDetails:
-              FlutterAppAuthPlatformErrorDetails(type: type, code: code));
 }
 
 const _request = AuthRequest(
@@ -93,9 +77,9 @@ void main() {
   });
 
   group('the sign-in', () {
-    Future<LoginFailed> failure(String type, String code) async {
+    Future<LoginFailed> failure(Object error) async {
       try {
-        await AppAuthClient(_Failing(type, code)).signIn(_request);
+        await AppAuthClient(http: () => MockClient((_) async => throw error)).signIn(_request);
       } on LoginFailed catch (e) {
         return e;
       }
@@ -105,26 +89,23 @@ void main() {
     EnrollmentProblem problem(LoginFailed e, [Locale? locale]) => classifyEnrollmentError(
         '${EnrollmentController.loginFailedPrefix} ${e.message}', locale: locale);
 
-    test('no connection, as Android and as iOS report it', () async {
-      for (final (type, code) in [('0', '3'), ('org.openid.appauth.general', '-5')]) {
-        final e = await failure(type, code);
-        expect(problem(e).kind, EnrollmentProblemKind.network, reason: type);
+    test('no connection is told as such, in the language of the screen', () async {
+      for (final error in [const SocketException('no route'), http.ClientException('closed')]) {
+        final e = await failure(error);
+        expect(problem(e).kind, EnrollmentProblemKind.network, reason: '$error');
         expect(problem(e).title, 'Cannot reach Biatec OIDC');
-        expect(problem(e, const Locale('sk')).message, isNot(contains('discovery')));
+        expect(problem(e, const Locale('sk')).title, isNot(contains('Cannot')));
       }
     });
 
-    test('every other failure keeps its reason', () async {
-      for (final (type, code) in [('0', '5'), ('2', '3'), ('org.openid.appauth.oauth_token', '-5')]) {
-        final e = await failure(type, code);
-        expect(e.message, contains('discovery document'), reason: type);
-        expect(problem(e).kind, EnrollmentProblemKind.signInFailed);
+    test('a refused certificate is not "no connection": each case keeps its words, in English and Slovak', () async {
+      for (final d in [PinDecision.untrusted, PinDecision.wrongHost, PinDecision.expired, PinDecision.notYetValid]) {
+        final e = await failure(PinningException(d, 'oidc.example'));
+        for (final locale in const [Locale('en'), Locale('sk')]) {
+          expect(problem(e, locale).kind, EnrollmentProblemKind.signInFailed);
+          expect(problem(e, locale).message, contains(PinningTexts.of(locale).refusal(d, 'oidc.example')));
+        }
       }
-    });
-
-    test('a platform error without details is told as before', () {
-      expect(isNetworkError(FlutterAppAuthPlatformErrorDetails()), isFalse);
-      expect(PlatformException(code: 'x'), isNot(isA<FlutterAppAuthPlatformException>()));
     });
   });
 }

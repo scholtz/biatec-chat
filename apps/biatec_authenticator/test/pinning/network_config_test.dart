@@ -64,6 +64,8 @@ void main() {
       expect(domains, {'10.0.2.2', 'localhost', '127.0.0.1'});
       expect(
           debug, contains('<base-config cleartextTrafficPermitted="false">'));
+      // Android adds what debug-overrides trusts to every host, also to the ones with their own anchors.
+      expect(debug, isNot(contains('debug-overrides')));
     });
   });
 

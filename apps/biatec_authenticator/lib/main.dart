@@ -43,7 +43,7 @@ Future<void> main() async {
   final AppConfig config;
   try {
     config = AppConfig.fromEnvironment();
-    // Every HTTPS connection to Biatec OIDC is checked against pinned public keys; with none for the host, the app does not start.
+    // Every HTTPS connection to Biatec OIDC is checked by the bundled authorities or the build's explicit pins; a host with neither does not start the app.
     PinnedHttp.configure(pinPolicyFor(config));
   } on ConfigException catch (e) {
     // Never start talking to an unsafe URL, and say why instead of showing a blank screen.

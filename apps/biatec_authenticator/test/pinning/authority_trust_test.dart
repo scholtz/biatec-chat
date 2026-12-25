@@ -222,6 +222,15 @@ void main() {
       await target.close(force: true);
     });
 
+    test('the client of a host opens no other scheme: not plain http to it, and not http elsewhere', () async {
+      PinnedHttp.configure(trusting(root, hosts: ['biatec.example']));
+      final client = PinnedHttp.webSocketClient('biatec.example');
+      // The host has the rule of this client, so only the scheme can refuse it; a connection would be a SocketException (no such name).
+      for (final url in ['http://biatec.example/', 'http://192.0.2.1/']) {
+        await expectLater(client.getUrl(Uri.parse(url)), throwsA(refused(PinDecision.noPinsForHost)), reason: url);
+      }
+    });
+
     test('through a proxy the certificate of the host is checked in the same way', () async {
       final seen = <String>[];
       final foreign = await pki.server('foreign-proxy', issuer: foreignIntermediate);

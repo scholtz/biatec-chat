@@ -6,10 +6,9 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
-import '../codes/server_clock.dart';
 import '../config.dart';
-import '../security/pinning/pinned_http.dart' show PinningException;
 import 'auth_client.dart';
+import 'oidc_code_flow.dart';
 import 'onboarding_texts.dart';
 
 /// The messages of a failed sign-in are made in English: the enrollment screen shows them in its language (`OnboardingTexts.message`).
@@ -39,7 +38,7 @@ class LoopbackAuthClient extends AuthClient {
   })  : _http = http,
         _openBrowser = openBrowser ?? openSystemBrowser,
         _random = random ?? Random.secure(),
-        _now = now ?? _serverNow;
+        _now = now ?? OidcCodeFlow.serverNow;
 
   final http.Client Function() _http;
   final BrowserOpener _openBrowser;
@@ -49,16 +48,8 @@ class LoopbackAuthClient extends AuthClient {
   /// clock that is wrong does not turn a login of just now into an old one.
   final DateTime Function() _now;
 
-  static DateTime _serverNow() => DateTime.now().add(ServerClock.instance.offset ?? Duration.zero);
-
   /// How long the browser has to come back. Past it the listener is closed and the sign-in fails.
   final Duration timeout;
-
-  /// How old the authentication behind an ID token may be when the token says (`auth_time`): the time a login in the browser can take.
-  static const maxLoginAgeSeconds = 600;
-
-  /// The longest discovery or token answer that is read.
-  static const maxBodyBytes = 256 * 1024;
 
   Completer<void>? _cancel;
 
@@ -82,7 +73,7 @@ class LoopbackAuthClient extends AuthClient {
       if (!AppConfig.isLoopbackRedirect(r.redirectUri)) {
         throw LoginFailed(_en.text('loginNoLoopback'));
       }
-      final endpoints = await _orCancelled(_endpoints(client, r), cancel.future);
+      final endpoints = await _orCancelled(OidcCodeFlow.endpoints(client, r), cancel.future);
       final verifier = _token(32);
       final state = _token(32);
       final nonce = _token(32);
@@ -113,25 +104,9 @@ class LoopbackAuthClient extends AuthClient {
         }
       }
       // A sign-in that was stopped gives no token, also when the answer had already arrived: closing the client (below) ends the call that is still open.
-      return await _orCancelled(_redeem(client, endpoints, r, code, verifier, nonce), cancel.future);
-    } on SocketException catch (e) {
-      throw LoginFailed(_en.text('loginUnreachable', {'detail': e.message}));
-    } on http.ClientException catch (e) {
-      throw LoginFailed(_en.text('loginUnreachable', {'detail': e.message}));
-    } on TimeoutException {
-      throw LoginFailed(_en.text('loginTimeout'));
-    } on PinningException catch (e) {
-      throw LoginFailed(e.message);
-    } on TlsException catch (e) {
-      throw LoginFailed(_en.text('loginTls', {'detail': e.message}));
-    } on LoginCancelled {
-      rethrow;
-    } on LoginFailed {
-      rethrow;
+      return await _orCancelled(OidcCodeFlow.redeem(client, endpoints, r, code: code, verifier: verifier, nonce: nonce, now: _now(), requireTimes: false), cancel.future);
     } on Object catch (e) {
-      // Nothing else leaves a sign-in: the caller knows these two outcomes only, and an error it does not know would end without a word on the screen. The
-      // type is said, never the text (it could carry part of an answer).
-      throw LoginFailed(_en.text('loginIncomplete', {'detail': e.runtimeType}));
+      throw loginError(e);
     } finally {
       client?.close();
       _cancel = null;
@@ -150,70 +125,6 @@ class LoopbackAuthClient extends AuthClient {
       if (!done.isCompleted) done.completeError(const LoginCancelled());
     });
     return done.future;
-  }
-
-  // ---- endpoints ----
-
-  Future<_Endpoints> _endpoints(http.Client client, AuthRequest r) async {
-    final discovery = r.discoveryUrl;
-    if (discovery == null) {
-      // The mock is addressed by its endpoints (see AuthRequest.forConfig); plain http is for it only.
-      final a = r.authorizationEndpoint, t = r.tokenEndpoint;
-      if (a == null || t == null) throw LoginFailed(_en.text('loginNoEndpoints'));
-      final authorization = Uri.parse(a), token = Uri.parse(t);
-      if (!r.allowInsecure && (authorization.scheme != 'https' || token.scheme != 'https')) {
-        throw LoginFailed(_en.text('loginEndpointsHttps'));
-      }
-      return _Endpoints(authorization, token, null);
-    }
-    const suffix = '/.well-known/openid-configuration';
-    final uri = Uri.parse(discovery);
-    if (uri.scheme != 'https' || !discovery.endsWith(suffix)) {
-      throw LoginFailed(_en.text('loginDiscoveryHttps'));
-    }
-    final issuer = discovery.substring(0, discovery.length - suffix.length);
-    final json = await _json(client, http.Request('GET', uri), _en.text('loginWhatDiscovery'));
-    // OpenID Connect Discovery 4.3: the issuer in the document is exactly the one it was asked from. A document that names another issuer is not this provider's.
-    if (!_sameIssuer(json['issuer'], issuer)) {
-      throw LoginFailed(_en.text('loginOtherIssuer'));
-    }
-    final authorization = _endpoint(json['authorization_endpoint'], uri, 'authorization_endpoint');
-    final token = _endpoint(json['token_endpoint'], uri, 'token_endpoint');
-    final methods = json['code_challenge_methods_supported'];
-    if (methods is List && !methods.contains('S256')) {
-      throw LoginFailed(_en.text('loginNoPkce'));
-    }
-    return _Endpoints(authorization, token, issuer);
-  }
-
-  /// An endpoint of the discovery document: https, on the origin the document came from (the host the app is pinned to), no credentials and no fragment.
-  static Uri _endpoint(Object? value, Uri discovery, String name) {
-    final uri = value is String ? Uri.tryParse(value) : null;
-    if (uri == null ||
-        uri.scheme != 'https' ||
-        uri.host.toLowerCase() != discovery.host.toLowerCase() ||
-        uri.port != discovery.port ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasFragment) {
-      throw LoginFailed(_en.text('loginBadEndpoint', {'name': name, 'host': discovery.host}));
-    }
-    return uri;
-  }
-
-  /// Whether [value] names the issuer [expected]: the same scheme, host (letter case does not matter in a host), port and path, a trailing slash aside.
-  static bool _sameIssuer(Object? value, String expected) {
-    if (value is! String) return false;
-    final a = Uri.tryParse(value), b = Uri.tryParse(expected);
-    String path(Uri u) => u.path.replaceAll(RegExp(r'/+$'), '');
-    return a != null &&
-        b != null &&
-        a.scheme == b.scheme &&
-        a.host.toLowerCase() == b.host.toLowerCase() &&
-        a.port == b.port &&
-        path(a) == path(b) &&
-        !a.hasQuery &&
-        !a.hasFragment &&
-        a.userInfo.isEmpty;
   }
 
   // ---- the listener ----
@@ -279,7 +190,7 @@ class LoopbackAuthClient extends AuthClient {
         final mine = q.method == 'GET' &&
             q.connectionInfo?.remoteAddress.isLoopback == true &&
             path == expected &&
-            _same(p['state'] ?? '', state);
+            OidcCodeFlow.same(p['state'] ?? '', state);
         if (!mine || taken || done.isCompleted) {
           // Not the answer to this sign-in (a favicon, another page or program probing the port): said so, and the wait goes on however many there are. The wait
           // ends with the answer, the time limit or the user.
@@ -301,7 +212,7 @@ class LoopbackAuthClient extends AuthClient {
           fail(error == 'access_denied'
               ? const LoginCancelled()
               // The error code is the provider's (RFC 6749, 4.1.2.1), shown as a plain code; its free text is not shown.
-              : LoginFailed(_en.text('loginProviderRefused', {'code': _code(error)})));
+              : LoginFailed(_en.text('loginProviderRefused', {'code': OidcCodeFlow.errorCode(error)})));
         } else if (!done.isCompleted) {
           done.complete(code);
         }
@@ -327,18 +238,6 @@ class LoopbackAuthClient extends AuthClient {
     });
   }
 
-  static String _code(String? error) =>
-      error != null && RegExp(r'^[a-z_]{1,40}$').hasMatch(error) ? error : 'no code';
-
-  static bool _same(String a, String b) {
-    if (a.length != b.length) return false;
-    var diff = 0;
-    for (var i = 0; i < a.length; i++) {
-      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
-    }
-    return diff == 0;
-  }
-
   /// A fixed page: nothing of the request is put into it, and it may load and run nothing.
   static Future<void> _page(HttpRequest q, int status, String text) async {
     final res = q.response
@@ -360,95 +259,6 @@ class LoopbackAuthClient extends AuthClient {
   static String get _failedPage => OnboardingTexts.of().text('pageFailed');
   static String get _strayPage => OnboardingTexts.of().text('pageStray');
 
-  // ---- the token ----
-
-  Future<String> _redeem(http.Client client, _Endpoints e, AuthRequest r, String code, String verifier, String nonce) async {
-    final request = http.Request('POST', e.token)
-      ..bodyFields = {
-        'grant_type': 'authorization_code',
-        'code': code,
-        'redirect_uri': r.redirectUri,
-        'client_id': r.clientId,
-        'code_verifier': verifier,
-      };
-    final json = await _json(client, request, _en.text('loginWhatToken'));
-    final token = json['access_token'];
-    if (token is! String || token.isEmpty) {
-      throw LoginFailed(_en.text('loginNoAccessToken'));
-    }
-    final type = json['token_type'];
-    if (type is String && type.toLowerCase() != 'bearer') {
-      throw LoginFailed(_en.text('loginBadTokenType'));
-    }
-    final idToken = json['id_token'];
-    if (idToken is String && idToken.isNotEmpty) {
-      _checkIdToken(idToken, issuer: e.issuer, clientId: r.clientId, nonce: nonce, now: _now());
-    } else if (e.issuer != null) {
-      // A real provider answers an `openid` login with an ID token; without one the answer cannot be tied to this sign-in's nonce.
-      throw LoginFailed(_en.text('loginNoIdToken'));
-    }
-    return token;
-  }
-
-  /// The ID token came straight from the token endpoint over the pinned connection, so its signature adds nothing (OpenID Connect Core 3.1.3.7, rule 6); what ties it to
-  /// THIS sign-in is checked: the nonce, the issuer and the audience.
-  static void _checkIdToken(String jwt,
-      {required String? issuer, required String clientId, required String nonce, required DateTime now}) {
-    final Map<String, Object?> claims;
-    try {
-      final parts = jwt.split('.');
-      if (parts.length != 3) throw const FormatException();
-      claims = (jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1])))) as Map).cast<String, Object?>();
-    } on Object {
-      throw LoginFailed(_en.text('loginIdUnreadable'));
-    }
-    final n = claims['nonce'];
-    if (n is! String || !_same(n, nonce)) {
-      throw LoginFailed(_en.text('loginIdNotMine'));
-    }
-    // An issuer that is named must be the one asked. One that is not named is let through: today's Biatec OIDC issues ID tokens without `iss` when its issuer is
-    // not set in its configuration (required changes, section 26), and the token came from the pinned token endpoint of that issuer, bound to this sign-in by the nonce.
-    if (issuer != null && claims['iss'] != null && !_sameIssuer(claims['iss'], issuer)) {
-      throw LoginFailed(_en.text('loginIdOtherIssuer'));
-    }
-    // A server that says when the user authenticated must say "just now": the login asks for one (`max_age=0`). One that does not say cannot be checked here.
-    final authTime = claims['auth_time'];
-    if (authTime is num &&
-        now.millisecondsSinceEpoch / 1000 - authTime > maxLoginAgeSeconds) {
-      throw LoginFailed(_en.text('loginEarlierSignIn'));
-    }
-    final aud = claims['aud'];
-    final forMe = aud is String ? aud == clientId : aud is List && aud.contains(clientId);
-    if (!forMe) throw LoginFailed(_en.text('loginIdOtherApp'));
-  }
-
-  /// Sends [request] without following a redirect (the code and the verifier go to the token endpoint and nowhere else) and reads a JSON object of a bounded size.
-  static Future<Map<String, Object?>> _json(http.Client client, http.Request request, String what) async {
-    request
-      ..followRedirects = false
-      ..headers['Accept'] = 'application/json';
-    final response = await client.send(request).timeout(const Duration(seconds: 20),
-        onTimeout: () => throw LoginFailed(_en.text('loginNoAnswerWhat', {'what': what})));
-    final bytes = <int>[];
-    await for (final chunk in response.stream.timeout(const Duration(seconds: 20))) {
-      bytes.addAll(chunk);
-      if (bytes.length > maxBodyBytes) throw LoginFailed(_en.text('loginTooLarge', {'what': what}));
-    }
-    Object? body;
-    try {
-      body = jsonDecode(utf8.decode(bytes));
-    } on Object {
-      body = null;
-    }
-    if (response.statusCode != 200) {
-      final error = body is Map ? body['error'] : null;
-      throw LoginFailed(_en.text('loginRefusedWhat',
-          {'what': what, 'status': response.statusCode, 'code': _code(error is String ? error : null)}));
-    }
-    if (body is! Map) throw LoginFailed(_en.text('loginNotJson', {'what': what}));
-    return body.cast<String, Object?>();
-  }
-
   // ---- random values ----
 
   /// [bytes] random bytes, base64url without padding: 32 bytes give the 43 characters RFC 7636 asks of a verifier.
@@ -457,15 +267,6 @@ class LoopbackAuthClient extends AuthClient {
 
   static String _challenge(String verifier) =>
       base64Url.encode(sha256.convert(ascii.encode(verifier)).bytes).replaceAll('=', '');
-}
-
-class _Endpoints {
-  const _Endpoints(this.authorization, this.token, this.issuer);
-  final Uri authorization;
-  final Uri token;
-
-  /// Null for the mock (no discovery): its answers are not checked against an issuer.
-  final String? issuer;
 }
 
 /// Opens [url] in the default browser of a desktop system. The program is named by its full path and the address is one argument, never a shell command line.

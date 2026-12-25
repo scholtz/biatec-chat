@@ -147,7 +147,9 @@ host that is not Biatec OIDC's and has no pin) stops the app at start with a scr
 
 The app does not trust the system's certificate authorities for the provider, and the authorities it carries count only
 for `oidc.biatec.io` and `stage.oidc.biatec.io`. It accepts another provider's server only when the public key of its
-certificate is one of the build's pins, whoever issued the certificate. A build for one of Biatec OIDC's hosts passes no
+certificate is one of the build's pins, whoever issued the certificate. This holds for every
+call of the app, on a phone also for the discovery document and the exchange of the code. The login page opens in the
+browser, which uses its own list of authorities: the certificate must be one that browsers accept. A build for one of Biatec OIDC's hosts passes no
 pins: with them it would refuse the next certificate with a new key. How to compute a pin, why a backup key is needed
 and how to rotate: [AUTHENTICATOR-PINNING.md](AUTHENTICATOR-PINNING.md). A release build on a phone needs at least
 two pins.
@@ -182,7 +184,7 @@ Limits to know:
 3. Build, start the app, tap **Get started**, then **Sign in**. The browser opens; after the login the page says
    "The sign-in was received". On a phone the app then shows the next step; on a desktop build it reports the missing key
    store (section 6).
-4. Automated checks of the app side: `flutter test test/enrollment/loopback_auth_client_test.dart test/enrollment/desktop_login_test.dart`.
+4. Automated checks of the app side: `flutter test test/enrollment/loopback_auth_client_test.dart test/enrollment/desktop_login_test.dart test/enrollment/phone_login_test.dart`.
 
 Messages the app shows and what they mean:
 

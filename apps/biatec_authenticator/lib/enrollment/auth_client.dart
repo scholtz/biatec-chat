@@ -3,10 +3,12 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_appauth/flutter_appauth.dart';
+import 'package:http/http.dart' as http;
 
 import '../config.dart';
 import '../security/pinning/pinned_http.dart';
 import 'loopback_auth_client.dart';
+import 'oidc_code_flow.dart';
 import 'onboarding_texts.dart';
 
 /// The login the authenticator asks for (T-242, D10). Everything the server enforces is in here, so a test can check it exactly: the scope, `prompt=login` and `max_age=0`.
@@ -89,7 +91,7 @@ class LoginFailed implements Exception {
 /// ([LoopbackAuthClient]); a phone uses the platform's browser session ([AppAuthClient]).
 AuthClient authClientFor(AppConfig config) => AppConfig.isLoopbackRedirect(config.redirectUri)
     ? LoopbackAuthClient(http: () => PinnedHttp.clientFor(config.oidcBaseUrl))
-    : AppAuthClient();
+    : AppAuthClient(http: () => PinnedHttp.clientFor(config.oidcBaseUrl));
 
 /// Signs the user in with the system browser and returns the access token. The token is for the caller to use once and drop: nothing here keeps it, and no refresh token is asked for or looked at.
 abstract class AuthClient {
@@ -103,17 +105,20 @@ abstract class AuthClient {
   bool get canCancel => false;
 }
 
-/// AppAuth's own "network error" (Android: type 0, code 3; iOS: code -5 of its general domain, which the plugin gives as the type): the provider was not reached, before the browser opened or after it returned.
-bool isNetworkError(FlutterAppAuthPlatformErrorDetails e) =>
-    (e.type == '0' && e.code == '3') ||
-    (e.type == 'org.openid.appauth.general' && e.code == '-5');
-
-/// `flutter_appauth`: authorization code with PKCE in Custom Tabs on Android and `ASWebAuthenticationSession` on iOS, never an embedded web view. The iOS session is ephemeral, so no browser cookies are shared or kept.
+/// The phone's sign-in: `flutter_appauth` for the browser part (PKCE, `state`, Custom Tabs on Android and `ASWebAuthenticationSession` on iOS, never an embedded web view;
+/// the iOS session is ephemeral, so no browser cookies are shared or kept).
+///
+/// AppAuth gets the endpoints and gives back the code; it makes no call to the provider. Its own calls would go through the platform's network stack, which does not know
+/// the build's explicit pins and reports a refused certificate as "no network". So the discovery document and the exchange of the code go through [OidcCodeFlow].
 class AppAuthClient extends AuthClient {
-  AppAuthClient([FlutterAppAuth? appAuth])
-      : _appAuth = appAuth ?? const FlutterAppAuth();
+  AppAuthClient({required http.Client Function() http, FlutterAppAuth? appAuth, DateTime Function()? now})
+      : _http = http,
+        _appAuth = appAuth ?? const FlutterAppAuth(),
+        _now = now ?? OidcCodeFlow.serverNow;
 
+  final http.Client Function() _http;
   final FlutterAppAuth _appAuth;
+  final DateTime Function() _now;
 
   @override
   Future<String> signIn(AuthRequest r) async {
@@ -122,44 +127,40 @@ class AppAuthClient extends AuthClient {
       // In English, like every LoginFailed: the enrollment screen shows it in its language (OnboardingTexts.message).
       throw LoginFailed(OnboardingTexts.en.text('loginIos'));
     }
+    http.Client? client;
     try {
-      final response = await _appAuth.authorizeAndExchangeCode(
-        AuthorizationTokenRequest(
+      client = _http();
+      final endpoints = await OidcCodeFlow.endpoints(client, r);
+      final answer = await _appAuth.authorize(
+        AuthorizationRequest(
           r.clientId,
           r.redirectUri,
           scopes: r.scope.split(' '),
           promptValues: [r.prompt],
           additionalParameters: {'max_age': '${r.maxAge}'},
-          discoveryUrl: r.discoveryUrl,
-          serviceConfiguration: r.authorizationEndpoint == null ||
-                  r.tokenEndpoint == null
-              ? null
-              : AuthorizationServiceConfiguration(
-                  authorizationEndpoint: r.authorizationEndpoint!,
-                  tokenEndpoint: r.tokenEndpoint!),
+          serviceConfiguration: AuthorizationServiceConfiguration(
+              authorizationEndpoint: '${endpoints.authorization}',
+              tokenEndpoint: '${endpoints.token}'),
           allowInsecureConnections: r.allowInsecure,
           externalUserAgent: ExternalUserAgent.ephemeralAsWebAuthenticationSession,
         ),
       );
-      final token = response.accessToken;
-      if (token == null || token.isEmpty) {
-        throw LoginFailed(OnboardingTexts.en.text('loginNoAccessTokenOidc'));
+      // AppAuth has compared `state`; the verifier and the nonce are the ones it made for this sign-in.
+      final code = answer.authorizationCode, verifier = answer.codeVerifier, nonce = answer.nonce;
+      if (code == null || code.isEmpty || verifier == null || verifier.isEmpty || nonce == null || nonce.isEmpty) {
+        throw LoginFailed(OnboardingTexts.en.text('loginIncomplete', {'detail': 'no code'}));
       }
-      return token;
+      return await OidcCodeFlow.redeem(client, endpoints, r,
+          code: code, verifier: verifier, nonce: nonce, now: _now(), requireTimes: true);
     } on FlutterAppAuthUserCancelledException {
       throw const LoginCancelled();
-    } on LoginFailed {
-      rethrow;
-    } on FlutterAppAuthPlatformException catch (e) {
-      throw LoginFailed(isNetworkError(e.platformErrorDetails)
-          ? OnboardingTexts.en
-              .text('loginUnreachable', {'detail': e.code})
-          : e.message ?? e.code);
     } on PlatformException catch (e) {
-      // The platform's message can carry the server's text; never a token (the exchange failed).
+      // The platform's message can carry the server's text; never a token (there is none yet).
       throw LoginFailed(e.message ?? e.code);
     } on Object catch (e) {
-      throw LoginFailed('$e');
+      throw loginError(e);
+    } finally {
+      client?.close();
     }
   }
 }
