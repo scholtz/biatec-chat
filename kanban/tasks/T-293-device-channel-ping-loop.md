@@ -1,7 +1,7 @@
 ---
 id: T-293
 title: "Authenticator: device channel and mock server answer each other's pings endlessly"
-status: review
+status: done
 priority: P2
 epic: "Consent & authenticator"
 blocked_by: []
@@ -50,8 +50,11 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-25 15:39 · approve · PR #524 merged into main @ 278f5e8 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-25 08:30 · coordinator · (new) → backlog · found during T-290
 - 2026-12-25 12:20 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-25 13:43 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-25 15:39 · user · review → done · PR #524 merged into main @ 278f5e8 (synced by kanban-sync)
