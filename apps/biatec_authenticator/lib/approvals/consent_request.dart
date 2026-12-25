@@ -280,9 +280,12 @@ class ConsentClient {
   /// The client proved control of [domain]. A 1.0 client is never proven.
   final bool domainProven;
 
-  /// The proven ASCII host, only when [domainProven].
+  /// What was sent as the host of a client that is said to be proven. Not checked: a screen takes [provenDomain].
   final String? domain;
   final String? fingerprint;
+
+  /// The proven ASCII host, or null for a client that is shown as unproven: the one value the name of the client and its icon come from.
+  String? get provenDomain => provenDomainOf(domainProven, domain);
 
   /// This user already linked the client on their phone.
   final bool linked;

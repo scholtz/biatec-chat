@@ -533,7 +533,7 @@ String promptSummary(AuthorizationDetail d) => switch (d) {
 
 /// The client as rule 3 allows it to be named: its proven domain, or "Unproven application" and the fingerprint.
 String clientLabel(ConsentClient c, [Locale? locale]) {
-  final host = provenDomainOf(c.domainProven, c.domain);
+  final host = c.provenDomain;
   final unproven = TrustStrings.of(locale).t('unprovenApplication');
   return host ?? '$unproven ${formatFingerprint(c.fingerprint)}'.trim();
 }

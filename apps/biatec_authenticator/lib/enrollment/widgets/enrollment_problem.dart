@@ -61,6 +61,10 @@ class EnrollmentProblem {
 /// The client's own prefix for a request that did not reach Biatec OIDC. Matched at the start, so a server's detail text that happens to say "could not reach" is not taken for it.
 const _unreachablePrefix = 'Could not reach Biatec OIDC';
 
+/// The same of the sign-in.
+final _loginUnreachablePrefix =
+    OnboardingTexts.en.text('loginUnreachable').split('{').first;
+
 /// Whether [error] is the client's "could not reach Biatec OIDC" message.
 bool isUnreachableError(String error) => error.startsWith(_unreachablePrefix);
 
@@ -90,6 +94,10 @@ EnrollmentProblem classifyEnrollmentError(String error, {Locale? locale}) {
     // The reason is a LoginFailed message of the login client (English), shown in the language of the screen.
     final why =
         error.substring(EnrollmentController.loginFailedPrefix.length).trim();
+    if (why.startsWith(_loginUnreachablePrefix)) {
+      return EnrollmentProblem(EnrollmentProblemKind.network,
+          t.text('networkTitle'), t.text('network'), strings.signInButton);
+    }
     return EnrollmentProblem(EnrollmentProblemKind.signInFailed,
         strings.loginFailedTitle, strings.loginFailed(t.message(why)), strings.signInButton);
   }

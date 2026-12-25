@@ -4,6 +4,8 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import '../approvals/approval_client.dart';
+import '../approvals/unix_time.dart';
+import '../clients/client_rules.dart';
 import 'device_proof.dart';
 import 'security_texts.dart';
 import 'pinning/pinned_http.dart';
@@ -73,9 +75,7 @@ class DeviceInfo {
         kid: json['kid'] as String,
         current: json['current'] as bool? ?? false,
         active: json['active'] as bool,
-        activeAt: DateTime.fromMillisecondsSinceEpoch(
-            (json['active_at'] as num).toInt() * 1000,
-            isUtc: true),
+        activeAt: unixTimeOf(json['active_at'] as num),
         name: json['name'] as String?,
         pairing: PairingData.tryParse(json['pairing']),
       );
@@ -120,9 +120,7 @@ final RegExp canonicalOrigin = RegExp(
 final RegExp _fingerprintShape = RegExp(r'^[0-9a-f]{16}$');
 
 DateTime? _epochOrIso(Object? v) {
-  if (v is num) {
-    return DateTime.fromMillisecondsSinceEpoch(v.toInt() * 1000, isUtc: true);
-  }
+  if (v is num) return unixTimeOf(v);
   if (v is String) return DateTime.tryParse(v)?.toUtc();
   return null;
 }
@@ -183,7 +181,9 @@ class ClientSetting {
   factory ClientSetting.fromJson(Map<String, Object?> json) {
     final id = json['client_id'] as String;
     final proven = json['domain_proven'] as bool? ?? false;
-    final domain = json['domain'];
+    final rawDomain = json['domain'];
+    // Only a well-formed host counts as proven, so a service with another one is listed as unproven, with its fingerprint.
+    final domain = provenDomainOf(proven, rawDomain is String ? rawDomain : null);
     final label = json['label'];
     final fingerprint = json['fingerprint'];
     final pauses = <PausedOrigin>[];
@@ -213,10 +213,13 @@ class ClientSetting {
       fingerprint: fingerprint is String && _fingerprintShape.hasMatch(fingerprint)
           ? fingerprint
           : fingerprintOfClientId(id),
-      domainProven: proven && domain is String && domain.isNotEmpty,
-      // A domain is taken only from a service that proved it.
-      domain: proven && domain is String && domain.isNotEmpty ? domain : null,
-      linkedAt: _epochOrIso(json['linked_at']),
+      domainProven: domain != null,
+      domain: domain,
+      // "Not known" says more than a year that is out of range.
+      linkedAt: switch (json['linked_at']) {
+        final num n when !isUnixTime(n) => null,
+        final v => _epochOrIso(v),
+      },
       // An older server sends no `linked`: it listed linked clients only.
       linked: json['linked'] is bool ? json['linked'] as bool : true,
       alwaysAsk: json['always_ask'] as bool? ?? false,
