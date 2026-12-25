@@ -1,17 +1,17 @@
 ---
 id: T-293
 title: "Authenticator: device channel and mock server answer each other's pings endlessly"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Consent & authenticator"
 blocked_by: []
-area: ["apps/biatec_authenticator/lib/channel/**", "apps/biatec_authenticator/test/channel/**", "packages/consent-protocol/mock-oidc/**"]
+area: ["apps/biatec_authenticator/lib/channel/**", "apps/biatec_authenticator/test/channel/**", "packages/consent-protocol/mock-oidc/**", "apps/biatec_authenticator/lib/enrollment/**", "apps/biatec_authenticator/test/enrollment/**"]
 parallel: no
-conflicts_with: [T-284, T-290, T-292]
+conflicts_with: [T-284, T-290]
 issue: "#521"
-branch: ""
-owner: ""
-taken_by: ""
+branch: "task/T-293"
+owner: "worker-T-293"
+taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#authenticator-app-flutter"
 created: 2026-12-25
 updated: 2026-12-25
@@ -30,6 +30,9 @@ An idle connection of the device channel costs next to nothing.
 ## Scope
 
 - In: the points of issue #521.
+- In, left over from the review of #522 (`lib/enrollment/oidc_code_flow.dart`, `auth_client.dart`): tests for each endpoint rule (port, https, user info), the
+  path in the issuer comparison, the size limit, and that the HTTP client is closed after a sign-in; a server fault during sign-in has its own text that
+  says to try again later.
 - Out: other behaviour of the device channel.
 
 ## Acceptance criteria
@@ -50,3 +53,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-25 08:30 · coordinator · (new) → backlog · found during T-290
+- 2026-12-25 12:20 · coordinator · backlog → in-progress · dispatched to worker
