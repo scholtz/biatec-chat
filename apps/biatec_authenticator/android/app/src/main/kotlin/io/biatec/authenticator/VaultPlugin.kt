@@ -135,10 +135,13 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
             block()
         } catch (e: KeyPermanentlyInvalidatedException) {
             result.error("biometrics_changed", "The vault key was invalidated")
-        } catch (e: UserNotAuthenticatedException) {
-            result.error("not_opening", "The key does not open after a strong biometric")
+        } catch (e: java.security.InvalidKeyException) {
+            // The key is there and the keystore refuses it now: the phone counts as locked for it (Android 12 and later), or the biometric just given does not open it.
+            result.error("not_opening", "The keystore does not open the key now")
         } catch (e: NotOpeningException) {
-            result.error("not_opening", "The key does not open after a strong biometric")
+            result.error("not_opening", "The keystore does not open the key now")
+        } catch (e: KeystoreUnavailable) {
+            result.error("not_opening", "The keystore gave no answer")
         } catch (e: NoBiometricsException) {
             result.error("auth_failed", "No strong biometric is enrolled")
         } catch (e: Throwable) {

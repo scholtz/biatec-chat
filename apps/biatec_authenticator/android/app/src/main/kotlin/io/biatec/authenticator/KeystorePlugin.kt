@@ -204,7 +204,7 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
         } catch (e: KeyPermanentlyInvalidatedException) {
             stateCache = Pair("approval_key_invalidated", SystemClock.elapsedRealtime())
             return result.error("approval_key_invalidated", "The approval key was invalidated")
-        } catch (e: UserNotAuthenticatedException) {
+        } catch (e: java.security.InvalidKeyException) {
             // The key needs an unlocked phone, and one that was unlocked with a weaker biometric does not count (Android 12 and later).
             return result.error("phone_locked", "The keystore treats the phone as locked")
         }

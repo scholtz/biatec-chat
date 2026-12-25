@@ -128,7 +128,7 @@ class VaultKeyInstrumentedTest {
     fun theOldKeyStaysUntilTheNewOneIsOnTheDisk() {
         makeOldKey()
         session.opening()
-        assertEquals("keystore_error", call("dropWeakKey", mapOf("sealedAgain" to true)).errorCode)
+        assertEquals("not_opening", call("dropWeakKey", mapOf("sealedAgain" to true)).errorCode)
         assertEquals(true, call("hasWeakKey").value)
         session.opened(firstOpening())
         assertNull(call("dropWeakKey", mapOf("sealedAgain" to true)).errorCode)
@@ -207,8 +207,8 @@ class VaultKeyInstrumentedTest {
         binding.accept()
         withoutKeystore { how ->
             assertEquals(how, EnrolledSet.UNCLEAR, binding.check())
-            assertEquals(how, "keystore_error", call("secretLost").errorCode)
-            assertEquals(how, "keystore_error", call("dropWeakKey", mapOf("sealedAgain" to true)).errorCode)
+            assertEquals(how, "not_opening", call("secretLost").errorCode)
+            assertEquals(how, "not_opening", call("dropWeakKey", mapOf("sealedAgain" to true)).errorCode)
         }
         lockMarkers.edit().clear().commit()
         withoutKeystore { how ->
