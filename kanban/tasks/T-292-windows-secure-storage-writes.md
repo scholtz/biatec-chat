@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: [T-280]
 area: ["apps/biatec_authenticator/lib/security/**", "apps/biatec_authenticator/pubspec.yaml", "apps/biatec_authenticator/pubspec.lock"]
 parallel: no
-conflicts_with: [T-281, T-282, T-284]
+conflicts_with: [T-281, T-282, T-284, T-293]
 issue: "#517"
 branch: ""
 owner: ""

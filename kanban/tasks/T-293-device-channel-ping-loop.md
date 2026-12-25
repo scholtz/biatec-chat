@@ -12,7 +12,7 @@ issue: "#521"
 branch: ""
 owner: ""
 taken_by: ""
-source: "PRODUCT-DESCRIPTION.md#authenticator-app"
+source: "PRODUCT-DESCRIPTION.md#authenticator-app-flutter"
 created: 2026-12-25
 updated: 2026-12-25
 ---

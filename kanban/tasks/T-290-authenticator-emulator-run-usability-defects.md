@@ -7,7 +7,7 @@ epic: "Security"
 blocked_by: [T-251]
 area: ["apps/biatec_authenticator/lib/**"]
 parallel: no
-conflicts_with: [T-280, T-281, T-282]
+conflicts_with: [T-280, T-281, T-282, T-293]
 issue: "#511"
 branch: "task/T-290"
 owner: "worker-T-290"
