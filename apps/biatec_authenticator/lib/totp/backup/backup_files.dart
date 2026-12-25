@@ -109,6 +109,19 @@ class BackupCopyLeft implements Exception {
   const BackupCopyLeft();
 }
 
+/// The bytes of [chosen], or none when it is larger than any backup: the codec refuses those like any other bad file.
+///
+/// Read from the copy the picker made, not from what it holds in memory: on Android that is cut off at the size the other app reported, and a backup that was cut off looks like a wrong passphrase.
+Future<Uint8List> readPicked(XFile chosen) async {
+  final max = const BackupPolicy().maxFileBytes;
+  final copy = File(chosen.path);
+  if (chosen.path.isNotEmpty && await copy.exists()) {
+    return await copy.length() > max ? Uint8List(0) : await copy.readAsBytes();
+  }
+  if (await chosen.length() > max) return Uint8List(0);
+  return Uint8List.fromList(await chosen.readAsBytes());
+}
+
 class SystemBackupFiles implements BackupFiles {
   const SystemBackupFiles();
 
@@ -173,11 +186,7 @@ class SystemBackupFiles implements BackupFiles {
     ]);
     if (chosen == null) return null;
     try {
-      // A file larger than any backup is not read into memory: empty bytes are refused by the codec like any other bad file.
-      if (await chosen.length() > const BackupPolicy().maxFileBytes) {
-        return Uint8List(0);
-      }
-      return Uint8List.fromList(await chosen.readAsBytes());
+      return await readPicked(chosen);
     } finally {
       await (await _copies()).forgetPicked(chosen.path);
     }
