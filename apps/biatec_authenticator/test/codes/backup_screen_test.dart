@@ -323,7 +323,8 @@ void main() {
       await settle(tester);
       expect(tester.testTextInput.isVisible, isFalse);
       final banner = tester.getRect(find.byKey(const Key('restore-problem')));
-      expect(banner.top, inInclusiveRange(0, 120));
+      expect(banner.top, greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom));
+      expect(banner.top, lessThan(120));
       expect(find.text('Nothing was added').hitTestable(), findsOneWidget);
     });
 
