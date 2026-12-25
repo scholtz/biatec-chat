@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
+import '../../ui/keyboard.dart';
 import '../approval_texts.dart';
 
 /// Approve and Deny in a bar that stays at the bottom of the screen, within reach of a thumb, whatever the text size. Side by side when there is room (Deny on the left, Approve on the right), stacked with Approve on top at large text or on a narrow screen, so neither label is cut.
@@ -37,7 +38,7 @@ class ApprovalActionBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final t = ApprovalTexts.ofContext(context);
     // While the keyboard is up the bar gives up its progress line and some padding, so the card and the field keep room.
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final typing = KeyboardState.isUp(context);
     final stacked = MediaQuery.textScalerOf(context).scale(1) >= 1.5 ||
         MediaQuery.sizeOf(context).width < 360;
     final approve = FilledButton.icon(

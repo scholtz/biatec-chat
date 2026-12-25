@@ -65,6 +65,25 @@ class ShellController extends ChangeNotifier {
       tab: GlobalKey<NavigatorState>(debugLabel: 'tab-${tab.name}'),
   };
 
+  /// One messenger per tab, so a notice of a tab stays in that tab and lies above the buttons of the screen it is shown on, not over them.
+  final Map<AppTab, GlobalKey<ScaffoldMessengerState>> messengers = {
+    for (final tab in AppTab.values)
+      tab: GlobalKey<ScaffoldMessengerState>(debugLabel: 'notices-${tab.name}'),
+  };
+
+  /// The messenger of the tab the user looks at, or null while there is no shell, or another screen (linking a service) covers it.
+  ScaffoldMessengerState? get messenger {
+    final state = messengers[_selected]!.currentState;
+    if (state == null) return null;
+    return ModalRoute.of(state.context)?.isCurrent ?? true ? state : null;
+  }
+
+  /// The user looks at an approval card.
+  bool get showsCard {
+    final top = _approvalsStack.routes.lastOrNull;
+    return _selected == AppTab.approvals && top != null && _isCard(top);
+  }
+
   /// Set by the pending list each time it loads; drives the Approvals badge.
   final ValueNotifier<int> pendingCount = ValueNotifier(0);
 

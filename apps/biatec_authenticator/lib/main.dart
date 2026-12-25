@@ -134,13 +134,19 @@ Future<void> main() async {
 }
 
 /// In-app notice for a request that arrived over the channel while the app is open. It names no detail:
-/// the list is fetched from Biatec OIDC when opened.
+/// the list is fetched from Biatec OIDC when opened. It goes away by itself, and is not shown over an approval card:
+/// the card stays what the user decides about, and the number on the Approvals tab tells of the new request.
 void showRequestArrived(
     GlobalKey<ScaffoldMessengerState> messenger, ShellController shell) {
-  messenger.currentState
+  if (shell.showsCard && shell.messenger != null) return;
+  (shell.messenger ?? messenger.currentState)
     ?..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
+      key: const Key('request-arrived'),
       content: Text(CommonTexts.of().text('newRequest')),
+      // A notice with a button would stay until it is closed.
+      persist: false,
+      duration: const Duration(seconds: 6),
       action: SnackBarAction(
           label: CommonTexts.of().text('open'),
           // Back to the list if a card is open, else show the list.

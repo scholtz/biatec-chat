@@ -34,6 +34,31 @@ const double kRailMinHeight = 480;
 double railHeightNeeded(double textScale) =>
     math.max(kRailMinHeight, 5 * (48 + 20 * textScale) + 40);
 
+/// The text size for the labels of the bottom bar: the user's, up to what fits. A label breaks inside a word when its [slot] is too narrow, so no label is larger than the longest one of [labels] can be on one line.
+/// The full name in the user's own size is the tooltip (a long press).
+double tabLabelScale(
+    {required Iterable<String> labels,
+    required TextStyle style,
+    required TextScaler user,
+    required double slot}) {
+  final size = style.fontSize ?? 12;
+  // The bar itself draws no label larger than this.
+  final wanted = math.min(user.scale(size) / size, 1.3);
+  var longest = 0.0;
+  for (final label in labels) {
+    final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: TextDirection.ltr,
+        maxLines: 1)
+      ..layout();
+    longest = math.max(longest, painter.width);
+    painter.dispose();
+  }
+  if (longest == 0) return wanted;
+  // A hair less than the slot: widths do not scale exactly with the size.
+  return math.min(wanted, (slot - 2) / longest).clamp(0.6, 1.3);
+}
+
 /// The signed-in app: five destinations in a bottom navigation bar (a rail on wide screens). Each destination keeps its own stack and scroll position while another is showing.
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -270,6 +295,7 @@ class _AppShellState extends State<AppShell> {
                     child: _TabNavigator(
                       key: ValueKey(tab),
                       navigatorKey: c.navigators[tab]!,
+                      messengerKey: c.messengers[tab]!,
                       push: widget.push,
                       stack:
                           tab == AppTab.approvals ? c.approvalsObserver : null,
@@ -288,18 +314,35 @@ class _AppShellState extends State<AppShell> {
       if (widget.banner != null) widget.banner!,
     ];
     // The same widgets with and without a header, so a banner that comes or goes does not rebuild the tabs.
-    final body = Column(children: [
-      if (header.isEmpty)
-        const SizedBox.shrink()
-      else
-        SafeArea(bottom: false, child: Column(children: header)),
-      Expanded(
-          child: MediaQuery.removePadding(
-              context: context,
-              removeTop: header.isNotEmpty,
-              // A container of its own: the navigator of a tab hides from a screen reader what is painted before it, which is the header.
-              child: Semantics(container: true, child: tabs))),
-    ]);
+    // From inside the Scaffold, which has taken the keyboard's height off the body: with the context out here, each screen in a tab would take it off again.
+    final body = Builder(
+      builder: (context) => KeyboardState(
+        up: typing,
+        child: Column(children: [
+          if (header.isEmpty)
+            const SizedBox.shrink()
+          else
+            SafeArea(bottom: false, child: Column(children: header)),
+          Expanded(
+              child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: header.isNotEmpty,
+                  // A container of its own: the navigator of a tab hides from a screen reader what is painted before it, which is the header.
+                  child: Semantics(container: true, child: tabs))),
+        ]),
+      ),
+    );
+    final locale = Localizations.maybeLocaleOf(context);
+    final labelStyle = NavigationBarTheme.of(context)
+        .labelTextStyle
+        ?.resolve({WidgetState.selected});
+    final padding = MediaQuery.paddingOf(context);
+    final labelScale = tabLabelScale(
+        labels: [for (final tab in AppTab.values) tab.labelIn(locale)],
+        style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+            .merge(labelStyle ?? Theme.of(context).textTheme.labelMedium),
+        user: MediaQuery.textScalerOf(context),
+        slot: (size.width - padding.horizontal) / AppTab.values.length);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -330,20 +373,24 @@ class _AppShellState extends State<AppShell> {
             : body,
         bottomNavigationBar: wide || typing
             ? null
-            : NavigationBar(
-                // Labels grow with the text, so the bar does too.
-                height: math.max(72, 56 + 18 * textScale),
-                selectedIndex: index,
-                onDestinationSelected: (i) => c.select(AppTab.values[i]),
-                destinations: [
-                  for (final tab in AppTab.values)
-                    NavigationDestination(
-                      icon: _icon(tab, selected: false),
-                      selectedIcon: _icon(tab, selected: true),
-                      label: tab.labelIn(Localizations.maybeLocaleOf(context)),
-                      tooltip: tab.labelIn(Localizations.maybeLocaleOf(context)),
-                    ),
-                ],
+            : MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(labelScale)),
+                child: NavigationBar(
+                  // Labels grow with the text, so the bar does too.
+                  height: math.max(72, 56 + 18 * labelScale),
+                  selectedIndex: index,
+                  onDestinationSelected: (i) => c.select(AppTab.values[i]),
+                  destinations: [
+                    for (final tab in AppTab.values)
+                      NavigationDestination(
+                        icon: _icon(tab, selected: false),
+                        selectedIcon: _icon(tab, selected: true),
+                        label: tab.labelIn(locale),
+                        tooltip: tab.labelIn(locale),
+                      ),
+                  ],
+                ),
               ),
       ),
     );
@@ -355,6 +402,7 @@ class _TabNavigator extends StatefulWidget {
   const _TabNavigator({
     super.key,
     required this.navigatorKey,
+    required this.messengerKey,
     required this.root,
     required this.tab,
     required this.reload,
@@ -363,6 +411,9 @@ class _TabNavigator extends StatefulWidget {
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
+
+  /// Notices of this tab are shown inside it.
+  final GlobalKey<ScaffoldMessengerState> messengerKey;
   final Widget root;
 
   /// Changes when the tab is shown after a while away; the first screen reloads its data then (see [TabReload]).
@@ -387,12 +438,15 @@ class _TabNavigatorState extends State<_TabNavigator> {
   Widget build(BuildContext context) {
     return TabReload(
       reload: widget.reload,
-      child: Navigator(
-        key: widget.navigatorKey,
-        observers: _observers,
-        onGenerateRoute: (settings) => MaterialPageRoute<void>(
-          settings: RouteSettings(name: '/${widget.tab.name}'),
-          builder: (_) => widget.root,
+      child: ScaffoldMessenger(
+        key: widget.messengerKey,
+        child: Navigator(
+          key: widget.navigatorKey,
+          observers: _observers,
+          onGenerateRoute: (settings) => MaterialPageRoute<void>(
+            settings: RouteSettings(name: '/${widget.tab.name}'),
+            builder: (_) => widget.root,
+          ),
         ),
       ),
     );
