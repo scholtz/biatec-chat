@@ -141,6 +141,7 @@ class Rig {
         lock: codes.lock,
         vaultKeys: codes.keys,
         vaultStorage: codes.storage,
+        vaultVersions: codes.versions,
         deviceKeys: deviceKeys,
         enrollment: enrollment,
         secure: wipe,
@@ -382,6 +383,10 @@ void main() {
         expect((await rig.eraser.erase())!.failed, [name]);
         expect(await rig.enrollment.read(), isNotNull);
         expect(rig.order.calls, isNot(contains('secure')));
+        if (name != 'The two-factor accounts') {
+          expect(await rig.codes.vault.list(), isEmpty,
+              reason: 'accounts that were erased are not "damaged"');
+        }
         off(rig);
         expect((await rig.eraser.erase())!.complete, isTrue);
         expect(await rig.enrollment.read(), isNull);
@@ -407,6 +412,7 @@ void main() {
         lock: rig.codes.lock,
         vaultKeys: rig.codes.keys,
         vaultStorage: rig.codes.storage,
+        vaultVersions: rig.codes.versions,
         deviceKeys: rig.deviceKeys,
         enrollment: rig.enrollment,
         secure: rig.wipe,
@@ -436,6 +442,7 @@ void main() {
         lock: rig.codes.lock,
         vaultKeys: rig.codes.keys,
         vaultStorage: rig.codes.storage,
+        vaultVersions: rig.codes.versions,
         deviceKeys: rig.deviceKeys,
         enrollment: rig.enrollment,
         secure: _Hangs(),

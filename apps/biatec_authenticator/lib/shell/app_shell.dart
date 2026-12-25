@@ -185,6 +185,7 @@ class _AppShellState extends State<AppShell> {
     lock: widget.codes.lock,
     vaultKeys: widget.codes.vault.keys,
     vaultStorage: widget.codes.vault.storage,
+    vaultVersions: widget.codes.vault.versions,
     deviceKeys: widget.approvals.keys,
     enrollment: widget.approvals.enrollment,
     secure: const DeviceBoundSecureWipe(),

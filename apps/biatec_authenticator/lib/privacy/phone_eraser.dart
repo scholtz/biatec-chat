@@ -42,6 +42,7 @@ class PhoneEraser {
     required this.lock,
     required this.vaultKeys,
     required this.vaultStorage,
+    required this.vaultVersions,
     required this.deviceKeys,
     required this.enrollment,
     required this.secure,
@@ -55,6 +56,7 @@ class PhoneEraser {
   final LockController lock;
   final VaultKeyStore vaultKeys;
   final VaultStorage vaultStorage;
+  final VaultVersionStore vaultVersions;
   final DeviceKeyStore deviceKeys;
   final EnrollmentStore enrollment;
   final SecureWipe secure;
@@ -105,7 +107,14 @@ class PhoneEraser {
       await step(t.text('stepNotifications'), clearNotifications!);
     }
     await step(t.text('stepBackups'), backupFiles.deleteCopies);
-    await step(t.text('stepAccounts'), vaultStorage.delete);
+    await step(t.text('stepAccounts'), () async {
+      // The counter as well: it lies in the storage that is wiped last, and without the file it would call the accounts missing, so damaged, while a later step still has to be repeated.
+      try {
+        await vaultVersions.write(0);
+      } finally {
+        await vaultStorage.delete();
+      }
+    });
     await step(t.text('stepVaultKeys'), () async {
       await vaultKeys.deleteKeys();
       await vaultKeys.endSession();
