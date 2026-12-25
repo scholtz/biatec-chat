@@ -205,6 +205,7 @@ class _AppGateState extends State<AppGate> {
   }
 
   void _retry() {
+    _dataStays = false;
     setState(() => _startup = _Startup.loading);
     _begin();
   }

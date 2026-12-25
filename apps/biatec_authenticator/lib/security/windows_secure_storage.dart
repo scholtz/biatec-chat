@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:win32/win32.dart'
@@ -49,31 +50,49 @@ class DpapiCipher implements StorageCipher {
   static const _noDialog = 1; // CRYPTPROTECT_UI_FORBIDDEN
 
   @override
-  Uint8List seal(Uint8List plain) => _call(
-      plain,
-      (from, to) =>
-          CryptProtectData(from, nullptr, nullptr, nullptr, nullptr, 0, to),
-      (_) => const FileSystemException('The data could not be encrypted'));
+  Uint8List seal(Uint8List plain) =>
+      _call(
+          plain,
+          (from, to) => CryptProtectData(
+              from, nullptr, nullptr, nullptr, nullptr, 0, to)).$1 ??
+      (throw const FileSystemException('The data could not be encrypted'));
 
   @override
-  Uint8List open(Uint8List sealed) => _call(
+  Uint8List open(Uint8List sealed) => settle(() => _call(
       sealed,
-      (from, to) =>
-          CryptUnprotectData(
-              from, nullptr, nullptr, nullptr, nullptr, _noDialog, to),
-      (error) => switch (error) {
-            // The second one for a file cut off in its first bytes: of what the app gives the call, only the bytes can be wrong.
-            ERROR_INVALID_DATA ||
-            ERROR_INVALID_PARAMETER =>
-              const DamagedStorage(),
-            _ => const ClosedStorage(),
-          });
+      (from, to) => CryptUnprotectData(
+          from, nullptr, nullptr, nullptr, nullptr, _noDialog, to)));
 
-  static Uint8List _call(
+  /// Calls [attempt] until its answer is certain: the content, or the error of Windows. The Dart runtime can change the error between the call and the question for
+  /// it; it is then mostly 0. So 0 is asked again, and only an error seen twice means damage. Anything else, or no certain answer after a few quick calls, does not.
+  @visibleForTesting
+  static Uint8List settle((Uint8List?, int) Function() attempt) {
+    final time = Stopwatch()..start();
+    var damaged = 0;
+    for (var n = 0; n < 6 && time.elapsed < _patience; n++) {
+      final (plain, error) = attempt();
+      if (plain != null) return plain;
+      switch (error) {
+        case 0:
+          break;
+        // The second one for a file cut off in its first bytes: of what the app gives the call, only the bytes can be wrong.
+        case ERROR_INVALID_DATA || ERROR_INVALID_PARAMETER:
+          if (++damaged == 2) throw const DamagedStorage();
+        default:
+          throw const ClosedStorage();
+      }
+    }
+    throw const ClosedStorage();
+  }
+
+  /// No further call is made after this, far within [WindowsSecureStorage.limit]: the app stands still during a call.
+  static const _patience = Duration(seconds: 1);
+
+  /// One call, with memory of its own: the result, or null and the error.
+  static (Uint8List?, int) _call(
           Uint8List bytes,
           int Function(Pointer<CRYPT_INTEGER_BLOB>, Pointer<CRYPT_INTEGER_BLOB>)
-              call,
-          Exception Function(int error) failure) =>
+              call) =>
       using((alloc) {
         final data = alloc<Uint8>(bytes.length + 1);
         data.asTypedList(bytes.length).setAll(0, bytes);
@@ -83,9 +102,12 @@ class DpapiCipher implements StorageCipher {
         final to = alloc<CRYPT_INTEGER_BLOB>();
         // Finds the function: the first use would otherwise change the error that the second one reads.
         GetLastError();
-        if (call(from, to) == 0) throw failure(GetLastError());
+        if (call(from, to) == 0) return (null, GetLastError());
         try {
-          return Uint8List.fromList(to.ref.pbData.asTypedList(to.ref.cbData));
+          return (
+            Uint8List.fromList(to.ref.pbData.asTypedList(to.ref.cbData)),
+            0
+          );
         } finally {
           LocalFree(to.ref.pbData);
         }

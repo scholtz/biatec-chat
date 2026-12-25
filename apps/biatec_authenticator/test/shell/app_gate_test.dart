@@ -207,6 +207,10 @@ void main() {
       await confirm(tester);
       expect(find.textContaining('could not be deleted'), findsOneWidget);
       expect(find.byType(EnrollmentScreen), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be deleted'), findsNothing);
+      expect(find.textContaining('Restart the device and try again. If that does not help'), findsOneWidget);
       data.failDiscard = false;
       await confirm(tester);
       expect(find.byType(EnrollmentScreen), findsOneWidget);

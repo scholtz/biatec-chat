@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:biatec_authenticator/privacy/phone_eraser.dart';
 import 'package:biatec_authenticator/security/windows_secure_storage.dart';
@@ -265,10 +266,51 @@ void main() {
     expect(await read(start(), 'a'), '1');
   });
 
-  test('a damaged file that asks for a dialog of Windows opens none', () {
-    final bytes = _cipher.seal(utf8.encode('{}'))..[40] ^= 1;
-    expect(() => _cipher.open(bytes), throwsA(isA<UnreadableStorage>()));
-  }, skip: Platform.isWindows ? false : 'needs Windows', timeout: const Timeout(Duration(seconds: 20)));
+  test('a damaged file that asks for a dialog of Windows opens none', () async {
+    final bytes = _cipher.seal(utf8.encode('{}'))..[40] ^= 0x41;
+    // In an isolate of its own: the call waits for the dialog, and the test must not.
+    await expectLater(Isolate.run(() => const DpapiCipher().open(bytes)).timeout(const Duration(seconds: 15)),
+        throwsA(isA<UnreadableStorage>()));
+  }, skip: Platform.isWindows ? false : 'needs Windows');
+
+  group('the error of Windows can get lost:', () {
+    final plain = Uint8List.fromList([1]);
+    for (final (name, answers, result, calls) in <(String, List<int>, Object, int)>[
+      ('asked again until it is seen twice', [0, 13, 13], damaged, 3),
+      ('lost in between', [13, 0, 87], damaged, 3),
+      ('two that do not agree', [13, 0x8009000B], closed, 2),
+      ('another one', [0x8009000B], closed, 1),
+      ('never seen', [0], closed, 6),
+      ('seen once only', [13, 0], closed, 6),
+      ('and then it opens', [13, 0, -1], plain, 3),
+    ]) {
+      test('$name $answers', () {
+        var n = 0;
+        Object got;
+        try {
+          got = DpapiCipher.settle(() {
+            final error = answers[n < answers.length ? n : answers.length - 1];
+            n++;
+            return error == -1 ? (plain, 0) : (null, error);
+          });
+        } on UnreadableStorage catch (e) {
+          got = e;
+        }
+        expect(got, same(result));
+        expect(n, calls);
+      });
+    }
+
+    test('a slow call is not repeated', () {
+      var n = 0;
+      expect(() => DpapiCipher.settle(() {
+            n++;
+            sleep(const Duration(milliseconds: 1100));
+            return (null, 13);
+          }), throwsA(same(closed)));
+      expect(n, 1);
+    });
+  });
 
   test('a phone has no answer', () async {
     FlutterSecureStorage.setMockInitialValues({'a': '1'});
