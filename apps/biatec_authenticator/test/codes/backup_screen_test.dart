@@ -308,7 +308,7 @@ void main() {
       addTearDown(p.controller.dispose);
       await pumpScreen(tester,
           ImportBackupScreen(service: p.service, controller: p.controller), text: 2);
-      tester.view.physicalSize = const Size(360, 420);
+      tester.view.physicalSize = const Size(360, 330);
       await tester.pump();
       await tester.showKeyboard(find.byKey(const Key('passphrase')));
       await tester.enterText(
@@ -317,6 +317,8 @@ void main() {
       expect(tester.testTextInput.isVisible, isTrue);
       await tester.scrollUntilVisible(find.byKey(const Key('restore-choose')), 60,
           scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+      final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+      expect(tester.state<ScrollableState>(list).position.pixels, isPositive);
       await tester.tap(find.byKey(const Key('restore-choose')));
       await settle(tester);
       expect(tester.testTextInput.isVisible, isFalse);

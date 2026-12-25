@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:biatec_authenticator/approvals/approval_client.dart';
+import 'package:biatec_authenticator/approvals/approval_services.dart';
+import 'package:biatec_authenticator/approvals/history_store.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_state.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_screen.dart';
@@ -22,6 +25,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../channel/stay_connected_test.dart' show FakeStayConnected;
 import '../codes/support.dart';
 import '../push/support.dart' show FakeNotifier;
+import '../security/fake_proof.dart';
+import '../settings/support.dart' show FakeGate;
 import '../shell/app_shell_test.dart' show ShellRig;
 import '../totp/vault/support.dart' show account;
 
@@ -141,7 +146,15 @@ class Rig {
       platform: stay, enrollment: ObservableEnrollmentStore(enrollment));
   final notifier = FakeNotifier();
 
+  /// What must outlive an erase; fails while [failRestore].
+  bool failRestore = false;
+  int restored = 0;
+
   PhoneEraser get eraser => PhoneEraser(
+        afterWipe: () async {
+          if (failRestore) throw StateError('the storage is busy');
+          restored++;
+        },
         lock: codes.lock,
         vaultKeys: codes.keys,
         vaultStorage: codes.storage,
@@ -444,6 +457,92 @@ void main() {
           reason: 'what is enrolled next is protected by the biometric again');
     });
 
+    test('a repeated erase asks for the biometric again while the phone can ask', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.failForget = true;
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, [lockStep]);
+      final asked = rig.codes.auth.prompts;
+      expect(asked, isPositive);
+      rig.codes.auth.failForget = false;
+      rig.codes.auth.outcome = BiometricOutcome.cancelled;
+      expect(await eraser.erase(), isNull);
+      expect(rig.codes.auth.prompts, asked + 1);
+      expect(rig.codes.auth.forgotten, 0);
+      expect(await rig.enrollment.read(), isNotNull);
+      rig.codes.auth.outcome = BiometricOutcome.success;
+      expect((await eraser.erase())!.complete, isTrue);
+      expect(rig.codes.auth.prompts, asked + 2);
+    });
+
+    for (final gone in [BiometricStatus.noneEnrolled, BiometricStatus.noHardware]) {
+      test('without anything to ask with ($gone), the biometric is skipped only after the storage was wiped', () async {
+        final rig = await Rig.create();
+        void lose() {
+          rig.codes.auth.statusResult = gone;
+          rig.codes.auth.outcome = BiometricOutcome.noneEnrolled;
+        }
+
+        // Before that, everything it protects may still be there.
+        rig.wipe.fail = true;
+        final eraser = rig.eraser;
+        expect((await eraser.erase())!.failed, ['Settings, history and saved data']);
+        lose();
+        expect(await eraser.erase(), isNull);
+        expect(await rig.enrollment.read(), isNotNull);
+
+        rig.codes.auth
+          ..statusResult = BiometricStatus.available
+          ..outcome = BiometricOutcome.success
+          ..failForget = true;
+        rig.wipe.fail = false;
+        expect((await eraser.erase())!.failed, [lockStep]);
+        lose();
+        rig.codes.auth.failForget = false;
+        expect((await eraser.erase())!.complete, isTrue);
+        expect(await rig.enrollment.read(), isNull);
+      });
+    }
+
+    test('what must outlive an erase is back also when a later step fails', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.failForget = true;
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, [lockStep]);
+      expect(rig.restored, 1);
+      // Not written back when the storage was not wiped: it is still there.
+      final other = await Rig.create();
+      other.wipe.fail = true;
+      await other.eraser.erase();
+      expect(other.restored, 0);
+    });
+
+    test('when it cannot be put back, that is told and what opens the app stays', () async {
+      final rig = await Rig.create();
+      rig.failRestore = true;
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, hasLength(1));
+      expect(rig.codes.auth.forgotten, 0);
+      expect(await rig.enrollment.read(), isNotNull);
+      rig.failRestore = false;
+      expect((await eraser.erase())!.complete, isTrue);
+      expect(rig.restored, 1);
+    });
+
+    test('the device keys of the app keep the lock when they are told to', () async {
+      final keys = _KeepLock();
+      final services = ApprovalServices(
+          client: ApprovalClient(baseUrl: 'http://oidc.test', proof: const FakeDeviceProof()),
+          keys: keys,
+          enrollment: ObservableEnrollmentStore(MemoryEnrollmentStore()),
+          gate: FakeGate(),
+          history: MemoryHistoryStore());
+      expect(services.keys, isNot(same(keys)), reason: 'the app reaches them through the gate');
+      await services.keys.deleteKeys(keepLock: true);
+      await services.keys.deleteKeys();
+      expect(keys.kept, [true, false]);
+    });
+
     test('the app gives the erase every one of these', () {
       final shell = File('lib/shell/app_shell.dart').readAsStringSync();
       for (final part in [
@@ -592,6 +691,14 @@ void main() {
       await rig.dispose(tester);
     });
   });
+}
+
+class _KeepLock extends RecordingDeviceKeys {
+  _KeepLock() : super(Order());
+  final kept = <bool>[];
+
+  @override
+  Future<void> deleteKeys({bool keepLock = false}) async => kept.add(keepLock);
 }
 
 class _Hangs implements SecureWipe {
