@@ -6,6 +6,9 @@ enum BiometricStatus {
   /// A strong biometric is enrolled, but a fingerprint or face was added or removed since the app was last opened with one. Whoever is asked now may not be the owner.
   changed,
 
+  /// A strong biometric is enrolled, and the platform gives no clear answer to whether the set changed. It says nothing about the keys: the app stays closed and keeps everything.
+  unclear,
+
   /// The phone has the hardware but no fingerprint or face is enrolled.
   noneEnrolled,
 
@@ -19,6 +22,9 @@ enum BiometricStatus {
 /// What a biometric prompt came to. Only [success] opens anything.
 enum BiometricOutcome {
   success,
+
+  /// The check matched, but the platform cannot say whether this fingerprint or face belongs to the set the app's keys were made for. The app stays closed and keeps everything.
+  unclear,
 
   /// The user closed the prompt.
   cancelled,

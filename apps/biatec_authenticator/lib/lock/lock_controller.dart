@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../approvals/biometric_gate.dart';
 import '../integrity/integrity.dart';
 import '../integrity/integrity_checker.dart';
+import '../keys/device_key_store.dart' show KeyPromptCancelled;
 import '../update/update_guard.dart';
 import '../security/secure_storage.dart';
 import 'biometric_authenticator.dart';
@@ -223,11 +224,13 @@ class LockController extends ChangeNotifier {
       return;
     }
     if (status != BiometricStatus.available) {
-      _lastOutcome = BiometricOutcome.unavailable;
+      _lastOutcome = status == BiometricStatus.unclear
+          ? BiometricOutcome.unclear
+          : BiometricOutcome.unavailable;
       _set(AppLockState.locked);
       return;
     }
-    final outcome = await _ask(LockTexts.of().text('reasonUnlock'));
+    var outcome = await _ask(LockTexts.of().text('reasonUnlock'));
     if (_disposed) return;
     if (attempt != _attempt) {
       // Locked while the prompt was open. A success that still arrives opens nothing, also not what the platform keeps open after one.
@@ -236,11 +239,23 @@ class LockController extends ChangeNotifier {
     }
     // The state may have moved while the prompt was open (the screen locked, biometrics changed): that wins over a late success.
     if (_state != AppLockState.unlocking) return;
-    if (outcome == BiometricOutcome.failed) {
-      // The first unlock after an update may show only now that the biometrics changed: say that, not "did not match".
+    if (outcome == BiometricOutcome.success ||
+        outcome == BiometricOutcome.failed) {
+      // The first unlock after an update may show only now that the biometrics changed: say that, and open nothing.
       final after = await authenticator.status();
-      if (_disposed || attempt != _attempt) return;
+      if (_disposed) return;
+      if (attempt != _attempt) {
+        if (outcome == BiometricOutcome.success && !isUnlocked) _clearMemory();
+        return;
+      }
       if (after == BiometricStatus.changed) return markBiometricsChanged();
+      if (outcome == BiometricOutcome.success &&
+          after != BiometricStatus.available) {
+        outcome = after == BiometricStatus.unclear
+            ? BiometricOutcome.unclear
+            : BiometricOutcome.unavailable;
+        _clearMemory();
+      }
     }
     _lastOutcome = outcome;
     switch (outcome) {
@@ -253,6 +268,7 @@ class LockController extends ChangeNotifier {
       case BiometricOutcome.failed:
       case BiometricOutcome.lockout:
       case BiometricOutcome.unavailable:
+      case BiometricOutcome.unclear:
         _set(AppLockState.locked);
     }
   }
@@ -293,6 +309,7 @@ class LockController extends ChangeNotifier {
   }
 
   bool _verifying = false;
+  Future<void>? _verification;
 
   /// True while the check after coming back runs: the app covers the secure area, so nothing is readable before the answer.
   bool get verifying => _verifying;
@@ -313,7 +330,9 @@ class LockController extends ChangeNotifier {
       switch (status) {
         case BiometricStatus.changed:
           markBiometricsChanged();
-        case BiometricStatus.noneEnrolled || BiometricStatus.noHardware:
+        case BiometricStatus.noneEnrolled ||
+              BiometricStatus.noHardware ||
+              BiometricStatus.unclear:
           lock();
         case BiometricStatus.available || BiometricStatus.unavailable:
           break;
@@ -402,6 +421,23 @@ class LockController extends ChangeNotifier {
   /// Gives up, before the app opens to the biometrics enrolled now, what only the old ones may reach: the device keys and the history (`DeviceRelease`). When it throws, nothing opens.
   Future<void> Function()? beforeAccepting;
 
+  /// [beforeAccepting] ran for the change the app is closed for.
+  bool _released = false;
+
+  /// To be called BEFORE anything that belonged to the old biometrics is given up: on an install that was updated the vault's key may be the only one that shows the change, and once it is gone the phone says "available". Runs [beforeAccepting] if the enrolled set changed. Throws when that cannot be told or done: then nothing may be given up.
+  Future<void> prepareToAccept() async {
+    if (_state != AppLockState.biometricsChanged || _released) return;
+    switch (await authenticator.status()) {
+      case BiometricStatus.available:
+        return;
+      case BiometricStatus.changed:
+        await beforeAccepting?.call();
+        _released = true;
+      case _:
+        throw StateError('Whether the biometrics changed is not known.'); // l10n-ignore: never shown
+    }
+  }
+
   Future<void>? _enrolling;
 
   /// This phone was just enrolled, which took a sign-in: the biometrics enrolled now are this user's. If they changed since the app last opened (the phone was signed out meanwhile), [forget] first erases what belonged to whoever was enrolled before. An [unlock] that is asked for meanwhile waits for it.
@@ -422,10 +458,11 @@ class LockController extends ChangeNotifier {
   /// When the phone says that the enrolled set itself changed (and not only that the vault's key stopped working), this is the one place where the new set becomes the known one, and only after [beforeAccepting]. Restoring a backup proves nothing about who is there: anybody can bring a file of their own.
   Future<void> acceptBiometrics() async {
     if (_state != AppLockState.biometricsChanged) return;
-    if (await authenticator.status() == BiometricStatus.changed) {
-      await beforeAccepting?.call();
+    await prepareToAccept();
+    if (_released) {
       if (_disposed || _state != AppLockState.biometricsChanged) return;
       await authenticator.acceptChange();
+      _released = false;
     }
     if (_disposed || _state != AppLockState.biometricsChanged) return;
     _lastOutcome = null;
@@ -456,11 +493,16 @@ class LockController extends ChangeNotifier {
     _reauthenticating++;
     final BiometricOutcome outcome;
     try {
-      if (await authenticator.status() == BiometricStatus.changed) {
+      final status = await authenticator.status();
+      if (attempt != _attempt) return false;
+      if (status == BiometricStatus.changed) {
         markBiometricsChanged();
         return false;
       }
-      if (attempt != _attempt) return false;
+      if (status == BiometricStatus.unclear) {
+        lock();
+        return false;
+      }
       outcome = await _ask(reason);
     } finally {
       _reauthenticating--;
@@ -473,6 +515,21 @@ class LockController extends ChangeNotifier {
     }
     _lastActivity = _now();
     return true;
+  }
+
+  /// Whether the vault may ask for the biometric now: the app is open, or on its way on after the biometrics changed (a restore seals the accounts again).
+  bool get mayReadSecrets =>
+      isUnlocked || _state == AppLockState.biometricsChanged;
+
+  /// Runs [ask], which opens a prompt of its own. Whoever calls may have waited for the network first: the lock is looked at in the same step as the prompt is asked for, after a check that runs since the app came back. Throws [KeyPromptCancelled] when the app is not open.
+  Future<T> whileOpen<T>(Future<T> Function() ask) async {
+    while (_verifying) {
+      await _verification;
+    }
+    if (!_disposed && _state == AppLockState.unlocked && _updateAllows()) {
+      return ask();
+    }
+    throw const KeyPromptCancelled();
   }
 
   // ---- when it locks ----
@@ -492,7 +549,7 @@ class LockController extends ChangeNotifier {
   void appResumed() {
     _updateAllows();
     // Coming back is when a tool attached in the meantime shows. The secure area stays covered until the answer is in.
-    _verifyAfterResume();
+    _verification = _verifyAfterResume();
     final at = _backgroundAt;
     _backgroundAt = null;
     if (at == null ||
@@ -563,6 +620,9 @@ class LockBiometricGate implements BiometricGate {
       return false;
     }
   }
+
+  @override
+  Future<T> whileOpen<T>(Future<T> Function() ask) => lock.whileOpen(ask);
 }
 
 /// Makes the [LockController] available to the Settings screen (the lock delay row).

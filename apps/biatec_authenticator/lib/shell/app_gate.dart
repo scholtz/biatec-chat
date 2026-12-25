@@ -122,7 +122,7 @@ class _AppGateState extends State<AppGate> {
 
   EnrollmentController _build() => EnrollmentController.forConfig(
         widget.config,
-        keys: widget.approvals.keys,
+        keys: widget.approvals.enrollmentKeys,
         store: widget.approvals.enrollment,
         proof: widget.approvals.proof,
         twoKeys: widget.approvals.twoKeys,

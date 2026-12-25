@@ -47,6 +47,7 @@ class _CodesScreenState extends State<CodesScreen> {
   late final CodesController _controller = CodesController(widget.services);
   late final CodeTicker _ticker = CodeTicker(clock: widget.services.clock);
   final Map<String, DateTime> _revealed = {};
+  late final VoidCallback _removeHook;
   final _search = TextEditingController();
   bool _searching = false;
   String? _lastAnnounced;
@@ -59,6 +60,8 @@ class _CodesScreenState extends State<CodesScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_sync);
+    // Codes that were uncovered by a tap are covered again after a lock.
+    _removeHook = widget.services.lock.addLockListener(_revealed.clear);
     widget.active?.addListener(_sync);
     widget.foreground?.addListener(_sync);
     _ticker.addListener(_onTick);
@@ -67,6 +70,7 @@ class _CodesScreenState extends State<CodesScreen> {
 
   @override
   void dispose() {
+    _removeHook();
     widget.active?.removeListener(_sync);
     widget.foreground?.removeListener(_sync);
     _controller.removeListener(_sync);
@@ -84,8 +88,6 @@ class _CodesScreenState extends State<CodesScreen> {
       _controller.entries.isNotEmpty;
 
   void _sync() {
-    // Codes that were uncovered by a tap are covered again after a lock.
-    if (!widget.services.lock.isUnlocked) _revealed.clear();
     if (_shouldTick) {
       _ticker.start();
     } else {

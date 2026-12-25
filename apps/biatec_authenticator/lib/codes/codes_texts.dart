@@ -87,6 +87,8 @@ class CodesTexts extends Texts {
         'Your fingerprints or face changed, so the codes cannot be opened.',
     'authFailedTryAgain':
         'The fingerprint or face check did not pass. Try again.',
+    'notOpening':
+        'Your phone does not open the codes right now. Nothing was deleted. Lock the phone, unlock it with its PIN or your fingerprint, then try again. If that does not help, restart the phone.',
     'rolledBack':
         'The saved accounts are older than what this phone has seen, so they are not opened. Restore them from your backup file.',
     'corrupt':
@@ -270,6 +272,8 @@ class CodesTexts extends Texts {
         'Vaše odtlačky prstov alebo tvár sa zmenili, preto sa kódy nedajú otvoriť.',
     'authFailedTryAgain':
         'Overenie odtlačkom prsta alebo tvárou neprešlo. Skúste to znova.',
+    'notOpening':
+        'Telefón teraz neotvorí kódy. Nič sa nevymazalo. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova. Ak to nepomôže, reštartujte telefón.',
     'rolledBack':
         'Uložené účty sú staršie než tie, ktoré už tento telefón zaznamenal, preto sa neotvoria. Obnovte ich zo záložného súboru.',
     'corrupt':

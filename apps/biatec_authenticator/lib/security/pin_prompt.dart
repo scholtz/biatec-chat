@@ -20,12 +20,14 @@ typedef PinPromptHandler = Future<String?> Function({required bool create, requi
 /// What shows the PIN dialog. The app sets it (main.dart). Null where there is no screen to show it on (a test, a background isolate): a call that needs the PIN is then refused, never guessed.
 PinPromptHandler? pinPromptHandler;
 
-/// The PIN from the user, or null when there is nobody to ask, the dialog was closed, or it failed.
-Future<String?> askPin({required bool create, String reason = ''}) async {
+/// The PIN from the user, or null when there is nobody to ask, the dialog was closed, or it failed. For the existing PIN, [closed] is [pinDialogsClosed] from when the action started: if the app locked since, nobody is asked (the dialog would lie over the lock screen), and a PIN typed just before does not count.
+Future<String?> askPin({required bool create, String reason = '', int? closed}) async {
   final handler = pinPromptHandler;
-  if (handler == null) return null;
+  bool locked() => closed != null && closed != pinDialogsClosed;
+  if (handler == null || locked()) return null;
   try {
-    return await handler(create: create, reason: reason);
+    final pin = await handler(create: create, reason: reason);
+    return locked() ? null : pin;
   } on Object {
     return null;
   }
@@ -36,8 +38,16 @@ const pinEnterTimeout = Duration(seconds: 90);
 
 bool _open = false;
 
+/// How often the app locked and closed the PIN dialog (see [askPin]).
+int get pinDialogsClosed => _closed;
+int _closed = 0;
+
 /// Closes the open dialog for the existing PIN, if there is one: the app locked under it.
-void closePinDialog() => _close?.call();
+void closePinDialog() {
+  _closed++;
+  _close?.call();
+}
+
 VoidCallback? _close;
 
 /// Shows the PIN dialog over everything [navigator] shows. One at a time: a second request while one is open is answered null.
@@ -55,7 +65,7 @@ Future<String?> showPinDialog(NavigatorState navigator, {required bool create, r
     _close = () {
       if (route.isActive) navigator.removeRoute(route);
     };
-    timeout = Timer(pinEnterTimeout, closePinDialog);
+    timeout = Timer(pinEnterTimeout, () => _close?.call());
   }
   try {
     return await navigator.push(route);

@@ -127,6 +127,7 @@ class BackupService {
     if (preview.toAdd.isEmpty) {
       throw BackupRefused(TotpTexts.of().text('nothingToRestore'));
     }
+    await lock.prepareToAccept();
     await vault.resetAll();
     var n = 0;
     for (final a in preview.toAdd) {
@@ -144,7 +145,9 @@ class BackupService {
     if (!await lock.verifyForRestore(TotpTexts.of().text('continueReason'))) {
       return false;
     }
-    if (await vault.secretsLost()) await vault.resetAll();
+    final lost = await vault.secretsLost();
+    await lock.prepareToAccept();
+    if (lost) await vault.resetAll();
     await lock.acceptBiometrics();
     return true;
   }

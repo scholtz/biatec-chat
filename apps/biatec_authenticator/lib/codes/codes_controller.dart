@@ -158,6 +158,8 @@ class CodesController extends ChangeNotifier {
       _fail(CodesTexts.of().text('biometricsChanged'));
     } on VaultAuthFailed {
       _fail(CodesTexts.of().text('authFailedTryAgain'));
+    } on VaultNotOpening {
+      _fail(CodesTexts.of().text('notOpening'));
     } on VaultRolledBack {
       _fail(CodesTexts.of().text('rolledBack'));
     } on VaultCorrupt {

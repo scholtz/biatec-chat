@@ -83,10 +83,16 @@ class TotpVault {
     return done;
   }
 
-  Future<Uint8List> _prompted(Future<Uint8List> op) => op.timeout(
-        promptTimeout,
-        onTimeout: () => throw const VaultAuthFailed(),
-      );
+  /// Asked right before each call that may open a prompt: false (the app is locked) and nothing is asked. The app sets it (`CodesServices`).
+  bool Function() mayPrompt = () => true;
+
+  Future<Uint8List> _prompted(Future<Uint8List> Function() op) async {
+    if (!mayPrompt()) throw const VaultAuthFailed();
+    return op().timeout(
+      promptTimeout,
+      onTimeout: () => throw const VaultAuthFailed(),
+    );
+  }
 
   Uint8List _indexAad(int version) =>
       Uint8List.fromList(utf8.encode('biatec.vault.index.v1|$version'));
@@ -212,7 +218,7 @@ class TotpVault {
         if (await keys.secretLost()) return true;
         try {
           for (final e in (await _load()).entries) {
-            final secret = await _prompted(keys.open(
+            final secret = await _prompted(() => keys.open(
                 VaultKeyPurpose.secret, e.record, _recordAad(e.info.id)));
             secret.fillRange(0, secret.length, 0);
           }
@@ -234,12 +240,19 @@ class TotpVault {
         var changed = false;
         for (final e in state.entries) {
           final record =
-              await _prompted(keys.reseal(e.record, _recordAad(e.info.id)));
+              await _prompted(() => keys.reseal(e.record, _recordAad(e.info.id)));
           changed = changed || _digest(record) != _digest(e.record);
           next.add(_Entry(e.info, record));
         }
         if (changed) await _save(state, next);
-        await keys.dropWeakKey();
+        // What is on the disk is what counts: the old key is the last way to anything that did not get there.
+        final saved = {
+          for (final e in (await _load()).entries) e.info.id: _digest(e.record)
+        };
+        if (next.any((e) => saved[e.info.id] != _digest(e.record))) {
+          throw const VaultCorrupt('The accounts were not saved.');
+        }
+        await keys.dropWeakKey(sealedAgain: next.isNotEmpty);
       });
 
   /// The accounts in their order, without secrets. Needs no biometric.
@@ -254,7 +267,7 @@ class TotpVault {
         final Uint8List record;
         try {
           record = await _prompted(
-              keys.seal(VaultKeyPurpose.secret, secret, _recordAad(id)));
+              () => keys.seal(VaultKeyPurpose.secret, secret, _recordAad(id)));
         } finally {
           secret.fillRange(0, secret.length, 0);
         }
@@ -277,7 +290,7 @@ class TotpVault {
         final state = await _load();
         final entry = _find(state, id);
         final secret = await _prompted(
-            keys.open(VaultKeyPurpose.secret, entry.record, _recordAad(id)));
+            () => keys.open(VaultKeyPurpose.secret, entry.record, _recordAad(id)));
         try {
           final i = entry.info;
           return OtpAccount(

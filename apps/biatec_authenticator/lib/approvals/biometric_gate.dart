@@ -2,4 +2,7 @@
 abstract class BiometricGate {
   /// True only when the user passed the check. Never throws.
   Future<bool> confirm(String reason);
+
+  /// Runs [ask], which opens a prompt of its own (the signature with the approval key), if the app is open at that moment. While it is locked nothing is asked: throws `KeyPromptCancelled`.
+  Future<T> whileOpen<T>(Future<T> Function() ask);
 }

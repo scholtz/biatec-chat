@@ -12,6 +12,8 @@ class LockTexts extends Texts {
     'failed': 'That did not match. Try again.',
     'lockout': 'Too many tries. Your phone makes you wait before it checks again. Wait a moment, then try again.',
     'unavailable': 'Your phone cannot check your fingerprint or face right now. Try again in a moment.',
+    'unclear':
+        'Your phone does not open the keys of this app right now. Nothing was deleted. Lock the phone, unlock it with its PIN or your fingerprint, then try again. If that does not help, restart the phone.',
     'locked': 'Locked. Use your fingerprint or face to open it.',
     'lockedDesktop': 'Locked. Confirm that it is you to open it.',
     'integrityTitle': 'This phone failed a safety check',
@@ -71,6 +73,8 @@ class LockTexts extends Texts {
     'lockout':
         'Priveľa pokusov. Telefón istý čas nedovolí ďalšie overenie. Počkajte chvíľu a skúste to znova.',
     'unavailable': 'Telefón teraz nedokáže overiť váš odtlačok prsta ani tvár. Skúste to o chvíľu znova.',
+    'unclear':
+        'Telefón teraz neotvorí kľúče tejto aplikácie. Nič sa nevymazalo. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova. Ak to nepomôže, reštartujte telefón.',
     'locked': 'Zamknuté. Aplikáciu otvoríte odtlačkom prsta alebo tvárou.',
     'lockedDesktop': 'Zamknuté. Na otvorenie potvrďte, že ste to vy.',
     'integrityTitle': 'Tento telefón neprešiel bezpečnostnou kontrolou',

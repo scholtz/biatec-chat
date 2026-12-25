@@ -18,6 +18,7 @@ class LockScreen extends StatelessWidget {
         BiometricOutcome.failed => t.text('failed'),
         BiometricOutcome.lockout => t.text('lockout'),
         BiometricOutcome.unavailable => t.text('unavailable'),
+        BiometricOutcome.unclear => t.text('unclear'),
         _ => null,
       };
 

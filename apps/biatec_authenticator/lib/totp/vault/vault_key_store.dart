@@ -32,6 +32,11 @@ class VaultAuthFailed extends VaultException {
   const VaultAuthFailed() : super('The biometric check did not succeed.');
 }
 
+/// The biometric succeeded and the platform still does not open the key, without saying why (a phone that was last unlocked with a weaker face check, say). Nothing is lost: it may open after the phone was locked and unlocked with its PIN.
+class VaultNotOpening extends VaultException {
+  const VaultNotOpening() : super('The keystore does not open the key now.');
+}
+
 /// The vault file or one of its records is not what the vault wrote: changed, cut short, swapped, or an older version. Nothing from it is used.
 class VaultCorrupt extends VaultException {
   const VaultCorrupt(super.message);
@@ -68,8 +73,8 @@ abstract class VaultKeyStore {
   /// [sealed], a secret of the weak key, sealed with the proper one; a value that already is comes back as it was. Asks for the biometric unless one was just given.
   Future<Uint8List> reseal(Uint8List sealed, Uint8List aad);
 
-  /// Deletes the weak key. Whatever is still sealed with it is lost.
-  Future<void> dropWeakKey();
+  /// Deletes the weak key. Whatever is still sealed with it is lost. With [sealedAgain] there are secrets that now open only with the proper key: the platform refuses unless that one is safely stored.
+  Future<void> dropWeakKey({required bool sealedAgain});
 
   /// Removes both keys, for a reset. The vault file can no longer be opened afterwards.
   Future<void> deleteKeys();
@@ -77,7 +82,7 @@ abstract class VaultKeyStore {
 
 /// Talks to the native vault key code over a platform channel.
 ///
-/// The native side (`VaultPlugin.kt`, `VaultPlugin.swift`) implements `seal`, `open`, `secretLost`, `endSession` and `deleteKeys` (Android also `hasWeakKey`, `reseal` and `dropWeakKey`), each `seal` and `open` taking `purpose` (`metadata` or `secret`), `data`, `aad`, and the words of the prompt that opens the secret key, `title` and `cancel`, in the language of the app. It answers errors with the codes `biometrics_changed`, `auth_failed` and `bad_data`.
+/// The native side (`VaultPlugin.kt`, `VaultPlugin.swift`) implements `seal`, `open`, `secretLost`, `endSession` and `deleteKeys` (Android also `hasWeakKey`, `reseal` and `dropWeakKey`), each `seal` and `open` taking `purpose` (`metadata` or `secret`), `data`, `aad`, and the words of the prompt that opens the secret key, `title` and `cancel`, in the language of the app. It answers errors with the codes `biometrics_changed`, `auth_failed`, `not_opening` and `bad_data`.
 class PlatformVaultKeyStore implements VaultKeyStore {
   const PlatformVaultKeyStore(
       [this._channel = const MethodChannel('io.biatec.authenticator/vault')]);
@@ -107,6 +112,8 @@ class PlatformVaultKeyStore implements VaultKeyStore {
           throw const VaultBiometricsChanged();
         case 'auth_failed':
           throw const VaultAuthFailed();
+        case 'not_opening':
+          throw const VaultNotOpening();
         case 'bad_data':
           throw const VaultCorrupt('A sealed value did not verify.');
         default:
@@ -147,9 +154,10 @@ class PlatformVaultKeyStore implements VaultKeyStore {
       _call('reseal', VaultKeyPurpose.secret, sealed, aad);
 
   @override
-  Future<void> dropWeakKey() async {
+  Future<void> dropWeakKey({required bool sealedAgain}) async {
     try {
-      await _channel.invokeMethod<void>('dropWeakKey');
+      await _channel
+          .invokeMethod<void>('dropWeakKey', {'sealedAgain': sealedAgain});
     } on PlatformException {
       throw const VaultException('The keystore could not do that.');
     }

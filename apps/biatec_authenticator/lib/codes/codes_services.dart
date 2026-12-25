@@ -84,6 +84,7 @@ class CodesServices {
     // Locking ends the platform's memory of the last biometric, so the next secret read asks again.
     lock.addLockListener(() => vault.keys.endSession());
     lock.addListener(_onLock);
+    vault.mayPrompt = () => lock.mayReadSecrets;
   }
 
   bool _wasOpen = false;
