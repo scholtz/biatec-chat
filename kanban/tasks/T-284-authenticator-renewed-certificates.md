@@ -1,7 +1,7 @@
 ---
 id: T-284
 title: "Authenticator: keep working when the server certificate is renewed with a new key (RISK-028)"
-status: in-progress
+status: review
 priority: P1
 epic: "Consent & authenticator"
 blocked_by: []
@@ -59,3 +59,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:34 · coordinator · (new) → backlog · from the user's decision on certificate renewal; taken by scholtz
 - 2026-12-25 10:10 · coordinator · backlog → in-progress · dispatched to worker
+- 2026-12-25 10:46 · coordinator · in-progress → review · PR open, in code review
