@@ -187,6 +187,10 @@ internal object PerUseKey {
 
     private fun info(key: SecretKey) = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java) as KeyInfo
 
+    /** Null when this Android version does not say (before 12). */
+    fun inStrongBox(key: SecretKey): Boolean? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info(key).securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX else null
+
     private fun isBound(key: SecretKey): Boolean = info(key).let {
         it.isUserAuthenticationRequired && it.isInvalidatedByBiometricEnrollment && it.userAuthenticationValidityDurationSeconds <= 0
     }
@@ -362,18 +366,16 @@ internal class VaultSession private constructor(context: Context) {
 
     /**
      * Right after a strong biometric: whether the secret key is certainly ended by a change of the enrolled set, although it does not say so. A key just made in the same way for the set
-     * enrolled now is the measure. When that one does not open either, the reason is the phone, not the key; when it does and the old one still does not, the old one belongs to another set.
+     * enrolled now, in the same hardware, is the measure. When that one does not open either, the reason is the phone, not the key; when it does and the old one still does not, the old one belongs to another set.
      */
     @Synchronized
     fun isEnded(): Boolean {
         if (applies() || opens(VaultPlugin.SECRET_ALIAS) != false) return false
+        val key = PerUseKey.find(VaultPlugin.SECRET_ALIAS) as? SecretKey ?: return false
+        // Where it cannot be told which hardware holds the key, nothing is concluded.
+        val inStrongBox = PerUseKey.inStrongBox(key) ?: if (strongBox) return false else false
         return try {
-            try {
-                VaultPlugin.generate(MEASURE_ALIAS, true, strongBox)
-            } catch (e: Exception) {
-                if (!strongBox) throw e
-                VaultPlugin.generate(MEASURE_ALIAS, true, false)
-            }
+            VaultPlugin.generate(MEASURE_ALIAS, true, inStrongBox)
             // The measure opens before and after, so the phone was not locked and the window did not run out in between.
             opens(MEASURE_ALIAS) == true && opens(VaultPlugin.SECRET_ALIAS) == false && opens(MEASURE_ALIAS) == true
         } finally {
