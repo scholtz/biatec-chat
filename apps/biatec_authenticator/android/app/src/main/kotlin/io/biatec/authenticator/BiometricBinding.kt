@@ -157,7 +157,8 @@ internal object PerUseKey {
         false
     }
 
-    fun delete(alias: String) = store.run { if (containsAlias(alias)) deleteEntry(alias) }
+    /** No such key is not an error. Not asked for first: the keystore also says "not there" of a key it cannot read, and that one has to go too. */
+    fun delete(alias: String) = store.deleteEntry(alias)
 
     /** Makes the AES key [alias], which needs a strong biometric for EVERY use and dies when the enrolled set changes, on every Android version. What the keystore made of it is read back: a key that is not bound to the biometrics is deleted, never used. */
     fun make(alias: String): SecretKey {
@@ -383,6 +384,23 @@ internal class VaultSession private constructor(context: Context) {
         }
     }
 
+    /**
+     * Right after a strong biometric: whether the secret key opened for it. A change of the enrolled set ends that key, so this proves that the set is the one it was made for.
+     * The old weak key proves nothing, and neither does a key that was made for this very prompt ([opening]).
+     */
+    @Synchronized
+    fun proves(opening: Opening?): Boolean = try {
+        if (applies()) {
+            end()
+            if (opening != null && !opening.firstTime) opened(opening)
+            dataKey != null
+        } else {
+            opens(VaultPlugin.SECRET_ALIAS) == true
+        }
+    } catch (e: Exception) {
+        false
+    }
+
     /** The secret key stopped working because the biometrics changed, as far as the keystore says so by itself (from Android 12 it often does not, see [justPassed]). */
     @Synchronized
     fun isLost(): Boolean = when {
@@ -531,45 +549,47 @@ internal class BiometricBinding(context: Context) {
     }
 
     /**
-     * A strong biometric just succeeded. False when the keys do not say whether it belongs to the set they were made for: the app stays closed then, and nothing is noted.
+     * A strong biometric just succeeded, for [opening] if the prompt had one. False when the keys do not say whether it belongs to the set they were made for: the app stays closed then, and nothing is noted.
      * True also when the set is known to have changed, or this unlock shows it: [check] says that from then on, and whoever asked looks (`LockController.unlock`).
      */
     @Synchronized
-    fun arm(): Boolean {
-        if (armed) return true
+    fun arm(opening: VaultSession.Opening? = null): Boolean {
         when (check()) {
-            EnrolledSet.CHANGED -> return true
-            EnrolledSet.UNCLEAR -> return false
+            // Without the app's own key the sign is a key that goes when the user goes on from here: the note has to outlast it, until [accept].
+            EnrolledSet.CHANGED -> return armed || noteChange()
+            // The app's own key, or the approval key, gives no answer. The vault's key can still prove that nothing changed; then the app's own key is made again.
+            EnrolledSet.UNCLEAR -> if (!vault.proves(opening) || (armed && !markers.edit().remove(ARMED).commit())) return false
             EnrolledSet.SAME -> try {
-                if (!vault.opensNow()) {
-                    if (!vault.isEnded()) return false
-                    // From now on [check] says that the set changed, and the app goes on from there.
-                    markers.edit().putBoolean(GONE, true).commit()
-                    return true
-                }
+                if (armed) return true
+                // When it is ended, [check] says from now on that the set changed, and the app goes on from there.
+                if (!vault.opensNow()) return vault.isEnded() && noteChange()
             } catch (e: Exception) {
                 return false
             }
         }
-        make()
+        // When it fails it is tried again at the next unlock; until then the other keys are asked.
+        if (make()) markers.edit().putBoolean(ARMED, true).commit()
         return true
     }
+
+    /** False when it did not get to the disk. */
+    private fun noteChange() = markers.edit().putBoolean(GONE, true).commit()
 
     /** The data that belonged to the old set was given up or replaced: the biometrics enrolled now are the ones that count. */
     @Synchronized
     fun accept() {
-        markers.edit().clear().commit()
-        make()
-        if (check() == EnrolledSet.CHANGED) throw KeystoreUnavailable()
+        // The old weak key would open its codes to the new set: it is given up first, by the user (VaultPlugin "deleteKeys"), not here.
+        if (vault.hasWeakKey() && check() != EnrolledSet.SAME) throw KeystoreUnavailable()
+        val made = make()
+        // The note of the change goes last, and in the same write.
+        if (!markers.edit().clear().putBoolean(ARMED, made).commit() || check() == EnrolledSet.CHANGED) throw KeystoreUnavailable()
     }
 
-    private fun make() {
-        try {
-            PerUseKey.delete(ALIAS)
-            PerUseKey.make(ALIAS)
-            markers.edit().putBoolean(ARMED, true).commit()
-        } catch (e: Exception) {
-            // Tried again at the next unlock; until then the other keys are asked.
-        }
+    /** Makes the app's own key, in place of the one that is there. */
+    private fun make(): Boolean = try {
+        PerUseKey.make(ALIAS)
+        true
+    } catch (e: Exception) {
+        false
     }
 }

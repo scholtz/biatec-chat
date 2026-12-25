@@ -354,8 +354,9 @@ class KeystorePlugin(private val context: android.content.Context) : FlutterPlug
 
     private fun deleteKeys() {
         stateCache = null
-        if (ks.containsAlias(APPROVAL_ALIAS)) ks.deleteEntry(APPROVAL_ALIAS)
-        if (ks.containsAlias(PRESENCE_ALIAS)) ks.deleteEntry(PRESENCE_ALIAS)
+        // Not asked for first, see PerUseKey.delete.
+        ks.deleteEntry(APPROVAL_ALIAS)
+        ks.deleteEntry(PRESENCE_ALIAS)
         markers.edit().clear().apply()
     }
 

@@ -27,7 +27,15 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.Key
 import java.security.KeyStore
+import java.security.KeyStoreSpi
+import java.security.UnrecoverableKeyException
+import java.security.cert.Certificate
+import java.util.Collections
+import java.util.Date
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -112,6 +120,107 @@ class VaultKeyInstrumentedTest {
             PerUseKey.open = open
             try { check(how) } finally { PerUseKey.open = keystore }
         }
+    }
+
+    /** A keystore that answers for every key but [broken], as when the entry of that one is damaged. */
+    private fun withoutAnswerFor(broken: String, block: () -> Unit) {
+        val real = keystore()
+        val spi = object : KeyStoreSpi() {
+            override fun engineGetKey(alias: String, password: CharArray?): Key? = if (alias == broken) throw UnrecoverableKeyException("damaged") else real.getKey(alias, password)
+            override fun engineContainsAlias(alias: String) = real.containsAlias(alias)
+            override fun engineDeleteEntry(alias: String) = real.deleteEntry(alias)
+            override fun engineGetCertificateChain(alias: String): Array<Certificate>? = real.getCertificateChain(alias)
+            override fun engineGetCertificate(alias: String): Certificate? = real.getCertificate(alias)
+            override fun engineGetCreationDate(alias: String): Date? = real.getCreationDate(alias)
+            override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<Certificate>?) = throw UnsupportedOperationException()
+            override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<Certificate>?) = throw UnsupportedOperationException()
+            override fun engineSetCertificateEntry(alias: String, cert: Certificate) = throw UnsupportedOperationException()
+            override fun engineAliases() = Collections.enumeration(real.aliases().toList())
+            override fun engineSize() = real.size()
+            override fun engineIsKeyEntry(alias: String) = real.isKeyEntry(alias)
+            override fun engineIsCertificateEntry(alias: String) = false
+            override fun engineGetCertificateAlias(cert: Certificate): String? = null
+            override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
+            override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
+        }
+        PerUseKey.open = { object : KeyStore(spi, null, "test") {}.apply { load(null) } }
+        try { block() } finally { PerUseKey.open = keystore }
+    }
+
+    @Test
+    fun theNoteOfAChangeStaysUntilTheOldKeysAreGone() {
+        // The first start after the update: the old weak key, and an approval key that the new finger ended.
+        makeOldKey()
+        session.markers.edit().putBoolean("secret", true).commit()
+        context.getSharedPreferences("biatec_device_key_markers", Context.MODE_PRIVATE).edit().putBoolean("approval_created", true).commit()
+        assertEquals(EnrolledSet.CHANGED, BiometricBinding(context).check())
+        assertTrue("a question notes nothing", lockMarkers.all.isEmpty())
+        // The biometric of whoever goes on, then the device keys go; the app may be closed after each step.
+        assertTrue(BiometricBinding(context).arm())
+        val released = Capture()
+        KeystorePlugin(context).onMethodCall(MethodCall("deleteKeys", null), released)
+        assertTrue(released.latch.await(30, TimeUnit.SECONDS))
+        assertNull(released.errorCode)
+        assertEquals(EnrolledSet.CHANGED, BiometricBinding(context).check())
+        assertEquals(true, call("secretLost").value)
+        // The new set does not become the known one while the old key would open the codes to it.
+        try {
+            BiometricBinding(context).accept()
+            fail("accepted with the old key still there")
+        } catch (e: KeystoreUnavailable) {
+            // As expected.
+        }
+        assertEquals(EnrolledSet.CHANGED, BiometricBinding(context).check())
+        assertEquals(true, call("hasWeakKey").value)
+        call("deleteKeys")
+        assertEquals("the codes are gone, the new set is not accepted yet", EnrolledSet.CHANGED, BiometricBinding(context).check())
+        BiometricBinding(context).accept()
+        assertEquals(EnrolledSet.SAME, BiometricBinding(context).check())
+        assertEquals(mapOf(BiometricBinding.ARMED to true), lockMarkers.all)
+    }
+
+    @Test
+    fun aVaultKeyThatOpensSettlesABrokenKeyOfTheApp() {
+        val binding = BiometricBinding(context)
+        binding.accept()
+        session.opening()
+        session.opened(firstOpening())
+        val opening = laterOpening()
+        lock()
+        withoutAnswerFor(BiometricBinding.ALIAS) {
+            assertEquals(EnrolledSet.UNCLEAR, binding.check())
+            assertFalse("no proof: nothing was opened", binding.arm())
+            assertFalse("a prompt from before the lock proves nothing", binding.arm(opening))
+            assertFalse("a key made for this prompt proves nothing", binding.arm(firstOpening()))
+            val other = VaultSession.Opening(PerUseKey.newCipher().apply {
+                init(Cipher.DECRYPT_MODE, SecretKeySpec(ByteArray(32), "AES"), GCMParameterSpec(128, wrappedFile.readBytes().copyOfRange(0, 12)))
+            }, false)
+            assertFalse("a key that does not open the vault proves nothing", binding.arm(other))
+            assertEquals("nothing was changed or noted", mapOf(BiometricBinding.ARMED to true), lockMarkers.all)
+            assertFalse(session.holdsKey)
+            // Gone, so that a working one can only be a new one.
+            PerUseKey.delete(BiometricBinding.ALIAS)
+            assertTrue(binding.arm(laterOpening()))
+            assertTrue(session.holdsKey)
+        }
+        assertTrue(binding.armed)
+        assertEquals(EnrolledSet.SAME, binding.check())
+    }
+
+    @Test
+    fun theOldWeakKeyDoesNotSettleABrokenKeyOfTheApp() {
+        val binding = BiometricBinding(context)
+        makeOldKey()
+        session.markers.edit().putBoolean("secret", true).commit()
+        binding.accept()
+        withoutAnswerFor(BiometricBinding.ALIAS) {
+            assertFalse(binding.arm())
+            session.passed()
+            assertFalse(binding.arm(firstOpening()))
+            assertEquals(mapOf(BiometricBinding.ARMED to true), lockMarkers.all)
+            assertEquals(true, call("hasWeakKey").value)
+        }
+        assertEquals(EnrolledSet.SAME, binding.check())
     }
 
     @Test

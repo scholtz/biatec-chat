@@ -133,8 +133,9 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = off({
                 vault.passed()
-                val clear = binding.arm()
+                val clear = binding.arm(opening)
                 // Android 9 and 10: this one prompt opens the vault as well, so its codes need no second one. A failure leaves that to the vault, which then asks by itself.
+                // Does nothing when [arm] opened it already.
                 if (clear) try { opening?.let { vault.opened(it) } } catch (e: Exception) { /* the vault asks */ }
                 clear
             }, { answer(if (it) "success" else "unclear") }, { answer("failed") })
