@@ -1,7 +1,7 @@
 ---
 id: T-284
 title: "Authenticator: keep working when the server certificate is renewed with a new key (RISK-028)"
-status: backlog
+status: in-progress
 priority: P1
 epic: "Consent & authenticator"
 blocked_by: []
@@ -9,12 +9,12 @@ area: ["apps/biatec_authenticator/lib/security/pinning/**", "apps/biatec_authent
 parallel: no
 conflicts_with: [T-249, T-251, T-281, T-282, T-292, T-293]
 issue: "#483"
-branch: ""
-owner: ""
+branch: "task/T-284"
+owner: "worker-T-284"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#authenticator-app-flutter"
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # T-284 · Authenticator: keep working when the server certificate is renewed with a new key (RISK-028)
@@ -58,3 +58,4 @@ Filled in by the agent when it moves the task to `review`.
 ## Activity log
 
 - 2026-12-23 15:34 · coordinator · (new) → backlog · from the user's decision on certificate renewal; taken by scholtz
+- 2026-12-25 10:10 · coordinator · backlog → in-progress · dispatched to worker

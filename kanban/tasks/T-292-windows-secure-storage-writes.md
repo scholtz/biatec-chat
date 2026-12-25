@@ -31,6 +31,8 @@ No write, and no interruption of one, loses a value the app stored.
 ## Scope
 
 - In: the points of issue #517.
+- In, left over from the review of #520 (`phone_eraser.dart`, `biometric_policy.dart`): a repeated erase goes on because the app PIN was deleted only when
+  the device cannot ask otherwise; tests that it never does so without a successful wipe, and that a successful Windows Hello check ends that state.
 - Out: the vault file of the two-factor codes and the Windows key store.
 
 ## Acceptance criteria
