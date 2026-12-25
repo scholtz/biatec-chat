@@ -120,7 +120,8 @@ class SecureHistoryStore implements HistoryStore {
   /// Whether a rewrite that a read started has not ended yet: one is enough.
   bool _rewriting = false;
 
-  /// Not in the queue: a read never waits for a write that hangs, also not for the rewrite it starts itself.
+  /// Not in the queue: a read never waits for a write that hangs, also not for the rewrite it starts itself. (On Windows it waits for the write that has begun,
+  /// for a few seconds at most: `WindowsSecureStorage`.)
   @override
   Future<List<HistoryEntry>> read() async {
     // Set aside until the phone is enrolled again by the same person (`DeviceRelease`).

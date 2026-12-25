@@ -580,6 +580,50 @@ void main() {
         expect(await rig.enrollment.read(), isNull);
       });
 
+      // T-292.
+      test('where Windows Hello can be used, it is asked for, and a success ends "the PIN is gone"', () async {
+        final late = Completer<void>();
+        final (rig, _) = await start(pin: true, forgetting: late);
+        final eraser = rig.eraserWith(const Duration(milliseconds: 100));
+        expect((await eraser.erase())!.failed, [lockStep]);
+        late.complete();
+        await pumpEventQueue();
+        final auth = rig.codes.lock.authenticator;
+        expect(auth.pinForgotten, isTrue);
+
+        var status = 'available', hello = 'cancelled';
+        messenger.setMockMethodCallHandler(channel, (c) async => switch (c.method) {
+              'status' => status,
+              'authenticate' => hello,
+              'forget' => throw PlatformException(code: 'key_failed'),
+              _ => null,
+            });
+        expect(await eraser.erase(), isNull);
+        expect(auth.pinForgotten, isTrue);
+        hello = 'success';
+        expect((await eraser.erase())!.failed, [lockStep]);
+        expect(auth.pinForgotten, isFalse);
+        status = hello = 'unavailable';
+        expect(await eraser.erase(), isNull);
+        expect(await rig.enrollment.read(), isNotNull);
+      });
+
+      test('without a wipe that succeeded, a PIN that is gone opens nothing', () async {
+        final (rig, _) = await start(pin: true);
+        rig.wipe.fail = true;
+        final eraser = rig.eraser;
+        expect((await eraser.erase())!.failed, ['Settings, history and saved data']);
+        final auth = rig.codes.lock.authenticator;
+        await auth.forget();
+        expect(auth.pinForgotten, isTrue);
+        expect(await auth.status(), BiometricStatus.unavailable);
+        rig.wipe.fail = false;
+        rig.order.calls.clear();
+        expect(await eraser.erase(), isNull);
+        expect(rig.order.calls, isEmpty);
+        expect(await rig.enrollment.read(), isNotNull);
+      });
+
       test('a phone that says "unavailable" is busy or locked out: it is never skipped', () async {
         final late = Completer<void>();
         final (rig, calls) = await start(pin: false, forgetting: late);

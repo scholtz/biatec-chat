@@ -1,0 +1,385 @@
+// T-292: no change of the stored data, and no interruption of one, loses a value on Windows. The rules are tested on every system; on Windows with its real
+// encryption, and the file of the plugin (also in the workflow authenticator-windows.yml).
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:biatec_authenticator/privacy/phone_eraser.dart';
+import 'package:biatec_authenticator/security/windows_secure_storage.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:flutter_secure_storage_windows/flutter_secure_storage_windows.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Notices any change, as DPAPI does.
+class _TestCipher implements StorageCipher {
+  const _TestCipher();
+
+  @override
+  Uint8List seal(Uint8List plain) =>
+      Uint8List.fromList([...sha256.convert(plain).bytes, ...plain]);
+
+  @override
+  Uint8List open(Uint8List sealed) {
+    if (sealed.length < 32) throw const FormatException();
+    final plain = sealed.sublist(32);
+    if ('${sha256.convert(plain)}' != '${Digest(sealed.sublist(0, 32))}') {
+      throw const FormatException();
+    }
+    return plain;
+  }
+}
+
+final StorageCipher _cipher =
+    Platform.isWindows ? const DpapiCipher() : const _TestCipher();
+
+const _busy = FileSystemException('used by another program');
+
+/// The disk under the storage: what is not told otherwise is real.
+base class _Disk extends IOOverrides {
+  /// The next write puts half of its bytes on the disk and then waits for this.
+  Completer<void>? stopsHalfWay;
+  final halfWay = Completer<void>();
+
+  /// How many reads, renames and deletes are refused.
+  int refuseReads = 0, refuseRenames = 0, refuseDeletes = 0;
+
+  @override
+  File createFile(String path) => _File(this, super.createFile(path));
+}
+
+class _File implements File {
+  _File(this._disk, this._real);
+
+  final _Disk _disk;
+  final File _real;
+
+  @override
+  String get path => _real.path;
+  @override
+  Directory get parent => _real.parent;
+  @override
+  bool existsSync() => _real.existsSync();
+  @override
+  Future<bool> exists() => _real.exists();
+  @override
+  Future<File> create({bool recursive = false, bool exclusive = false}) async {
+    await _real.create(recursive: recursive, exclusive: exclusive);
+    return this;
+  }
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    if (_disk.refuseReads-- > 0) throw _busy;
+    return _real.readAsBytes();
+  }
+
+  @override
+  Future<File> writeAsBytes(List<int> bytes,
+      {FileMode mode = FileMode.write, bool flush = false}) async {
+    final stop = _disk.stopsHalfWay;
+    _disk.stopsHalfWay = null;
+    if (stop != null) {
+      await _real.writeAsBytes(bytes.sublist(0, bytes.length ~/ 2), flush: true);
+      _disk.halfWay.complete();
+      await stop.future;
+    }
+    await _real.writeAsBytes(bytes, mode: mode, flush: flush);
+    return this;
+  }
+
+  @override
+  File renameSync(String newPath) {
+    if (_disk.refuseRenames-- > 0) throw _busy;
+    return _real.renameSync(newPath);
+  }
+
+  @override
+  void deleteSync({bool recursive = false}) {
+    if (_disk.refuseDeletes-- > 0) throw _busy;
+    _real.deleteSync(recursive: recursive);
+  }
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async {
+    deleteSync(recursive: recursive);
+    return this;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory folder;
+  late File file;
+  late _Disk disk;
+  late FlutterSecureStoragePlatform before;
+
+  /// A storage as after a start of the app.
+  WindowsSecureStorage start([Duration limit = const Duration(seconds: 10)]) =>
+      WindowsSecureStorage(
+          folder: () async => folder, cipher: _cipher, limit: limit);
+
+  setUp(() async {
+    folder = await Directory.systemTemp.createTemp('storage');
+    file = File('${folder.path}${Platform.pathSeparator}${WindowsSecureStorage.fileName}');
+    disk = _Disk();
+    IOOverrides.global = disk;
+    before = FlutterSecureStoragePlatform.instance;
+  });
+  tearDown(() async {
+    IOOverrides.global = null;
+    FlutterSecureStoragePlatform.instance = before;
+    await folder.delete(recursive: true);
+  });
+
+  Future<String?> read(FlutterSecureStoragePlatform s, String key) =>
+      s.read(key: key, options: const {});
+  Future<void> write(FlutterSecureStoragePlatform s, String key, String value) =>
+      s.write(key: key, value: value, options: const {});
+  List<String> names() =>
+      [for (final e in folder.listSync()) e.uri.pathSegments.last];
+
+  /// A file as a storage of this app writes it.
+  Uint8List sealed(Object? json) =>
+      _cipher.seal(utf8.encode(jsonEncode(json)));
+
+  test('changes at the same time, through different objects, are all kept', () async {
+    FlutterSecureStoragePlatform.instance = start();
+    // Not const: two objects.
+    final storages = [
+      FlutterSecureStorage(iOptions: IOSOptions(accountName: 'a'.toUpperCase())),
+      FlutterSecureStorage(iOptions: IOSOptions(accountName: 'b'.toUpperCase())),
+    ];
+    await storages[0].write(key: 'gone', value: 'x');
+    final writes = [
+      for (var i = 0; i < 20; i++)
+        storages[i % 2].write(key: 'k$i', value: '$i'),
+      storages[1].delete(key: 'gone'),
+    ];
+    expect(await storages[1].read(key: 'k19'), '19',
+        reason: 'a read sees what was asked for before it');
+    await Future.wait(writes);
+    expect(await storages[0].readAll(), {for (var i = 0; i < 20; i++) 'k$i': '$i'});
+  });
+
+  test('the computer stops half way through a write: the old values are there, and what the write left is deleted', () async {
+    final s = start();
+    await write(s, 'enrollment', 'RECORD');
+    disk.stopsHalfWay = Completer(); // never goes on
+    unawaited(write(s, 'theme', 'dark').then((_) {}, onError: (Object _) {}));
+    await disk.halfWay.future;
+
+    final next = start();
+    expect(await read(next, 'enrollment'), 'RECORD');
+    expect(await read(next, 'theme'), isNull);
+    expect(names(), [WindowsSecureStorage.fileName]);
+  });
+
+  test('a leftover copy brings nothing back, with and without the file', () async {
+    final leftover = File('${file.path}.7.tmp')._realFile;
+    leftover.writeAsBytesSync(sealed({'enrollment': 'OLD', 'minimumBuild': '1'}));
+    expect(await start().readAll(options: const {}), isEmpty);
+    expect(leftover.existsSync(), isFalse);
+
+    file.writeAsBytesSync(sealed({'minimumBuild': '9'}));
+    leftover.writeAsBytesSync(sealed({'enrollment': 'OLD', 'minimumBuild': '1'}));
+    expect(await start().readAll(options: const {}), {'minimumBuild': '9'});
+    expect(leftover.existsSync(), isFalse);
+  });
+
+  for (final (name, damage) in <(String, Uint8List Function(Uint8List))>[
+    ('empty', (_) => Uint8List(0)),
+    ('cut off', (whole) => whole.sublist(0, whole.length ~/ 2)),
+    ('all zeros', (whole) => Uint8List(whole.length)),
+    ('not an object', (_) => sealed(['x'])),
+    ('not text values', (_) => sealed({'enrollment': 1})),
+  ]) {
+    test('a damaged file ($name) is not "nothing stored", and stays until the user gives it up', () async {
+      await write(start(), 'enrollment', 'RECORD');
+      final bytes = damage(file.readAsBytesSync());
+      file.writeAsBytesSync(bytes);
+
+      final s = start();
+      FlutterSecureStoragePlatform.instance = s;
+      for (var i = 0; i < 2; i++) {
+        await expectLater(read(s, 'enrollment'), throwsA(isA<DamagedStorage>()));
+        await expectLater(write(s, 'theme', 'dark'), throwsA(isA<DamagedStorage>()));
+        await expectLater(s.delete(key: 'theme', options: const {}), throwsA(isA<DamagedStorage>()));
+      }
+      expect(file.readAsBytesSync(), bytes);
+      expect(await const SavedData().damaged(), isTrue);
+      expect(file.readAsBytesSync(), bytes, reason: 'asking deletes nothing');
+
+      await const SavedData().discard();
+      expect(await const SavedData().damaged(), isFalse);
+      expect(await read(s, 'enrollment'), isNull);
+      await write(s, 'enrollment', 'NEW');
+      expect(await read(start(), 'enrollment'), 'NEW');
+    });
+  }
+
+  test('a file that can be read again is not given up', () async {
+    FlutterSecureStoragePlatform.instance = start();
+    await write(FlutterSecureStoragePlatform.instance, 'a', '1');
+    await const SavedData().discard();
+    expect(await read(start(), 'a'), '1');
+  });
+
+  test('a phone never says "damaged"', () async {
+    FlutterSecureStorage.setMockInitialValues({'a': '1'});
+    expect(await const SavedData().damaged(), isFalse);
+    await const SavedData().discard();
+    expect(await const FlutterSecureStorage().read(key: 'a'), '1');
+  });
+
+  test('a file that another program holds open is waited for, and then told: never read as empty, never written over', () async {
+    final s = start();
+    await write(s, 'a', '1');
+    disk.refuseReads = 2;
+    expect(await read(s, 'a'), '1');
+    disk.refuseRenames = 2;
+    await write(s, 'b', '2');
+    expect(await s.readAll(options: const {}), {'a': '1', 'b': '2'});
+
+    disk.refuseReads = 1 << 30;
+    await expectLater(write(s, 'c', '3'), throwsA(isA<FileSystemException>()));
+    disk.refuseReads = 0;
+    disk.refuseRenames = 1 << 30;
+    await expectLater(write(s, 'c', '3'), throwsA(isA<FileSystemException>()));
+    disk.refuseRenames = 0;
+    expect(await start().readAll(options: const {}), {'a': '1', 'b': '2'});
+    expect(names(), [WindowsSecureStorage.fileName]);
+  });
+
+  test('a write that is stuck ends with an error, does not stop the next one, and changes nothing when the disk answers at last', () async {
+    final s = start(const Duration(milliseconds: 500));
+    await write(s, 'a', 'old');
+    final disc = disk.stopsHalfWay = Completer<void>();
+    final stuck = write(s, 'a', 'stuck');
+    final refused = expectLater(stuck, throwsA(isA<TimeoutException>()));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final behind = write(s, 'a', 'new');
+    await refused;
+    await behind;
+    expect(await read(s, 'a'), 'new');
+
+    disc.complete();
+    while (names().length > 1) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(await read(s, 'a'), 'new');
+    expect(await read(start(), 'a'), 'new');
+  });
+
+  test('a call whose time ran out before its turn is not carried out later', () async {
+    final s = start(const Duration(milliseconds: 300));
+    final disc = disk.stopsHalfWay = Completer<void>();
+    await Future.wait([
+      expectLater(write(s, 'a', '1'), throwsA(isA<TimeoutException>())),
+      expectLater(write(s, 'b', '2'), throwsA(isA<TimeoutException>())),
+    ]);
+    disc.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(await s.readAll(options: const {}), isEmpty);
+
+    // The same when what holds it up is another program that has the file open.
+    await write(s, 'a', '1');
+    disk.refuseRenames = 1 << 30;
+    await expectLater(write(s, 'a', 'late'), throwsA(isA<TimeoutException>()));
+    disk.refuseRenames = 0;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(await read(s, 'a'), '1');
+    expect(names(), [WindowsSecureStorage.fileName]);
+  });
+
+  group('an erase', () {
+    late DeviceBoundSecureWipe wipe;
+    setUp(() {
+      FlutterSecureStoragePlatform.instance = start();
+      wipe = const DeviceBoundSecureWipe();
+    });
+
+    test('takes the file, a damaged one too, and every leftover', () async {
+      file.writeAsBytesSync([1, 2, 3]);
+      File('${file.path}.7.tmp')._realFile.writeAsBytesSync([1]);
+      await wipe.deleteAll();
+      expect(names(), isEmpty);
+      await wipe.deleteAll(); // nothing there is not an error
+    });
+
+    test('that leaves the file fails, and works when it is asked again', () async {
+      await write(FlutterSecureStoragePlatform.instance, 'a', '1');
+      disk.refuseDeletes = 1 << 30;
+      await expectLater(wipe.deleteAll(), throwsA(isA<FileSystemException>()));
+      expect(file.existsSync(), isTrue);
+      disk.refuseDeletes = 0;
+      await wipe.deleteAll();
+      expect(names(), isEmpty);
+    });
+
+    test('and a sign-out fail when a leftover copy stays', () async {
+      final s = FlutterSecureStoragePlatform.instance;
+      await write(s, 'enrollment', 'RECORD');
+      final held = File('${file.path}.7.tmp')._realFile.openSync(mode: FileMode.write);
+      try {
+        await expectLater(s.delete(key: 'enrollment', options: const {}), throwsA(isA<FileSystemException>()));
+        expect(await read(s, 'enrollment'), isNull);
+        await expectLater(wipe.deleteAll(), throwsA(isA<FileSystemException>()));
+      } finally {
+        held.closeSync();
+      }
+      await s.delete(key: 'enrollment', options: const {});
+      expect(names(), isEmpty, reason: 'the wipe took the file itself');
+    }, skip: Platform.isWindows ? false : 'an open file can be deleted here');
+
+    test('of a file that another program really holds open fails', () async {
+      await write(FlutterSecureStoragePlatform.instance, 'a', '1');
+      final held = File(file.path)._realFile.openSync();
+      try {
+        await expectLater(wipe.deleteAll(), throwsA(isA<FileSystemException>()));
+      } finally {
+        held.closeSync();
+      }
+      expect(await read(start(), 'a'), '1');
+    }, skip: Platform.isWindows ? false : 'an open file can be deleted here');
+  });
+
+  test('what the plugin stored is read, and the plugin reads what is stored here', () async {
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => folder.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final options = WindowsOptions.defaultOptions.params;
+    final plugin = FlutterSecureStorageWindows();
+    const values = {'biatec.enrollment': '{"name":"Žofia"}', 'biatec.minimumBuild': '7'};
+    for (final MapEntry(:key, :value) in values.entries) {
+      await plugin.write(key: key, value: value, options: options);
+    }
+    expect(names(), [WindowsSecureStorage.fileName]);
+    // As the app makes it: the same folder, found the same way.
+    WindowsSecureStorage.register();
+    const app = FlutterSecureStorage();
+    expect(await app.readAll(), values);
+    await app.write(key: 'biatec.theme', value: 'dark');
+    expect(await FlutterSecureStorageWindows().readAll(options: options), {...values, 'biatec.theme': 'dark'});
+  }, skip: Platform.isWindows ? false : 'needs Windows');
+
+  test('the app uses this storage on Windows, before anything is read', () {
+    final main = File('lib/main.dart')._realFile.readAsStringSync();
+    final registered = main.indexOf('if (Platform.isWindows) WindowsSecureStorage.register();');
+    expect(registered, isPositive);
+    expect(registered, lessThan(main.indexOf('await ')));
+  });
+}
+
+extension on File {
+  /// Past the test's own disk.
+  File get _realFile => switch (this) { final _File f => f._real, _ => this };
+}

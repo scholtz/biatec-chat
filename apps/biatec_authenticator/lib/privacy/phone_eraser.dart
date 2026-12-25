@@ -83,11 +83,14 @@ class PhoneEraser {
   /// A fresh biometric, or none when an earlier try already removed everything it protects and there is nothing left to ask with (the PIN of a Windows computer goes with what the lock keeps). While the phone can ask, it asks, also when the erase is repeated.
   Future<bool> _confirmed(String reason) async {
     if (_wiped) {
-      // Only the app's own PIN: a phone that says "unavailable" is busy or locked out, and is asked.
-      if (lock.authenticator.pinForgotten) return true;
       final status = await lock.authenticator.status();
       if (status == BiometricStatus.noneEnrolled ||
           status == BiometricStatus.noHardware) {
+        return true;
+      }
+      // A phone that says "unavailable" is busy or locked out, and is asked. Not a computer whose app PIN is gone; one with Windows Hello says "available".
+      if (status == BiometricStatus.unavailable &&
+          lock.authenticator.pinForgotten) {
         return true;
       }
     }

@@ -16,6 +16,7 @@ import '../channel/stay_connected.dart';
 import '../push/device_event_controller.dart';
 import '../security/settings_frame.dart' show confirmSheet;
 import '../security/settings_controller.dart';
+import '../security/windows_secure_storage.dart' show SavedData;
 import '../theme.dart';
 import '../ui/ui.dart';
 import 'app_lock_gate.dart';
@@ -37,6 +38,7 @@ class AppGate extends StatefulWidget {
     this.push,
     this.stayConnected,
     this.enrollment,
+    this.savedData = const SavedData(),
     this.startupTimeout = const Duration(seconds: 8),
   });
 
@@ -55,6 +57,9 @@ class AppGate extends StatefulWidget {
 
   /// Injected in tests; built from [approvals] and [config] otherwise.
   final EnrollmentController? enrollment;
+
+  /// Asked when the stored enrollment cannot be read: whether the stored data is damaged.
+  final SavedData savedData;
 
   /// How long to wait for the stored enrollment before offering a retry, so a keystore that never answers is not an endless spinner.
   final Duration startupTimeout;
@@ -106,6 +111,38 @@ class _AppGateState extends State<AppGate> {
       return; // The next unlock asks again. The history stays hidden meanwhile.
     }
     if (mounted && released != _released) setState(() => _released = released);
+  }
+
+  /// The stored data is damaged ([_Startup.unreadable]): nothing is deleted unless the user says so.
+  bool _damaged = false;
+
+  /// The user gave the damaged data up, but it could not be deleted.
+  bool _damagedStays = false;
+
+  /// Deletes the damaged data after a confirmation, so that this device can be enrolled again. Nothing in it can be read, so there is nothing to protect with a
+  /// biometric.
+  Future<void> _discardDamaged() async {
+    final t = CommonTexts.of(Localizations.maybeLocaleOf(context));
+    final yes = await confirmSheet(
+      context,
+      title: t.text('damagedConfirmTitle'),
+      message: t.text('damagedConfirmText'),
+      confirmLabel: t.text('damagedConfirm'),
+      cancelLabel: t.text('notNow'),
+      confirmKey: const Key('confirm-discard-damaged'),
+      icon: Icons.delete_forever_outlined,
+    );
+    if (!yes || !mounted || _startup != _Startup.unreadable) return;
+    setState(() => _startup = _Startup.loading);
+    try {
+      await widget.savedData.discard();
+      _damagedStays = false;
+      // The lowest build Biatec OIDC accepts: what was learned since the start could not be saved until now.
+      await widget.lock.updates?.monitor.persist().catchError((Object _) {});
+    } on Object {
+      _damagedStays = true;
+    }
+    if (mounted) _begin();
   }
 
   Timer? _timeout;
@@ -214,7 +251,18 @@ class _AppGateState extends State<AppGate> {
     if (!mounted || attempt != _attempt || _startup == _Startup.ready) return;
     if (_enrollment.readFailed &&
         _enrollment.state.phase == EnrollmentPhase.notEnrolled) {
-      setState(() => _startup = _Startup.unreadable);
+      var damaged = false;
+      try {
+        damaged = await widget.savedData.damaged();
+      } on Object {
+        // Not known: trying again is all there is.
+      }
+      // Meanwhile a resume may have read it.
+      if (!mounted || attempt != _attempt || _startup == _Startup.ready) return;
+      setState(() {
+        _damaged = damaged;
+        _startup = _Startup.unreadable;
+      });
       return;
     }
     setState(() => _startup = _Startup.ready);
@@ -298,10 +346,23 @@ class _AppGateState extends State<AppGate> {
           ),
         ));
       case _Startup.unreadable:
+        final t = CommonTexts.of(Localizations.maybeLocaleOf(context));
         return _noticed(Scaffold(
           body: ErrorState(
-            title: CommonTexts.of(Localizations.maybeLocaleOf(context)).text('unreadableTitle'),
-            message: CommonTexts.of(Localizations.maybeLocaleOf(context)).text('unreadableMessage'),
+            title: t.text(_damaged ? 'damagedTitle' : 'unreadableTitle'),
+            message: t.text(!_damaged
+                ? 'unreadableMessage'
+                : _damagedStays
+                    ? 'damagedStays'
+                    : 'damagedMessage'),
+            actions: [
+              if (_damaged)
+                TextButton(
+                  key: const Key('discard-damaged'),
+                  onPressed: _discardDamaged,
+                  child: Text(t.text('damagedAction')),
+                ),
+            ],
             onRetry: _retry,
           ),
         ));

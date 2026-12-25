@@ -31,6 +31,15 @@ class CommonTexts extends Texts {
     'unreadableTitle': 'Could not read this device',
     'unreadableMessage':
         'The secure storage on this device did not open. Your enrollment is not lost. Try again, and restart the app if it keeps failing.',
+    'damagedTitle': 'The saved data on this device is damaged',
+    'damagedMessage':
+        'The app cannot read what it saved on this device, your enrollment included. Nothing was deleted. Restart the device and try again. If that does not help, set up the app again.',
+    'damagedStays': 'The damaged data could not be deleted: another program may be using it. Restart the device and try again.',
+    'damagedAction': 'Set up the app again',
+    'damagedConfirmTitle': 'Delete the damaged data?',
+    'damagedConfirmText':
+        'The enrollment of this device, the history and the settings of the app are deleted. Then you sign in and enroll this device again. Without another active device of yours that activates it, this can take 24 hours.',
+    'damagedConfirm': 'Delete and set up again',
     'recoveryTitle': 'Save your recovery code',
     'recoveryMessage': 'It is shown once and lets you replace this device if it is lost.',
     'showCode': 'Show code',
@@ -70,6 +79,15 @@ class CommonTexts extends Texts {
     'unreadableTitle': 'Údaje v zariadení sa nepodarilo prečítať',
     'unreadableMessage':
         'Zabezpečené úložisko tohto zariadenia sa neotvorilo. Vaša registrácia sa nestratila. Skúste to znova, a ak to stále nepôjde, reštartujte aplikáciu.',
+    'damagedTitle': 'Uložené údaje v tomto zariadení sú poškodené',
+    'damagedMessage':
+        'Aplikácia nedokáže prečítať, čo si v tomto zariadení uložila, ani vašu registráciu. Nič sa neodstránilo. Reštartujte zariadenie a skúste to znova. Ak to nepomôže, nastavte aplikáciu odznova.',
+    'damagedStays': 'Poškodené údaje sa nepodarilo odstrániť, možno ich používa iný program. Reštartujte zariadenie a skúste to znova.',
+    'damagedAction': 'Nastaviť aplikáciu odznova',
+    'damagedConfirmTitle': 'Odstrániť poškodené údaje?',
+    'damagedConfirmText':
+        'Odstráni sa registrácia tohto zariadenia, história a nastavenia aplikácie. Potom sa prihlásite a zariadenie znova zaregistrujete. Bez iného vášho aktívneho zariadenia, ktoré ho aktivuje, to môže trvať 24 hodín.',
+    'damagedConfirm': 'Odstrániť a nastaviť odznova',
     'recoveryTitle': 'Uložte si obnovovací kód',
     'recoveryMessage':
         'Zobrazí sa iba raz a umožní vám nahradiť toto zariadenie, ak ho stratíte.',

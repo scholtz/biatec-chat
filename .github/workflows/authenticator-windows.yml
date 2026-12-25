@@ -1,14 +1,17 @@
-# The native code of the Windows app: it compiles, and its own tests pass (BCHAT-087, BCHAT-091). The tests are built with the settings of the app
+# The native code of the Windows app: it compiles, and its own tests pass (BCHAT-087, BCHAT-091); and the Dart code that keeps its data, with the encryption and
+# the file system of Windows (T-292). The native tests are built with the settings of the app
 # (apps/biatec_authenticator/windows/test/CMakeLists.txt). Its own workflow and not a job of ci.yml, which every deploy to stage waits for: nothing that is
 # deployed is made from this app. Needs no secrets. See docs/cicd.md.
 name: authenticator-windows
 
 on:
-  # The same paths twice. pubspec: a plugin brings its own native code. Not lib/: the job `authenticator` of ci.yml analyzes, tests and compiles the Dart code,
-  # and what is tested here is native.
+  # The same paths twice. pubspec: a plugin brings its own native code. Of lib/ only the storage for Windows: the job `authenticator` of ci.yml analyzes, tests and
+  # compiles the rest of the Dart code.
   pull_request:
     paths:
       - "apps/biatec_authenticator/windows/**"
+      - "apps/biatec_authenticator/lib/security/windows_secure_storage.dart"
+      - "apps/biatec_authenticator/test/security/windows_secure_storage_test.dart"
       - "apps/biatec_authenticator/pubspec.yaml"
       - "apps/biatec_authenticator/pubspec.lock"
       - ".github/workflows/authenticator-windows.yml"
@@ -16,6 +19,8 @@ on:
     branches: [main]
     paths:
       - "apps/biatec_authenticator/windows/**"
+      - "apps/biatec_authenticator/lib/security/windows_secure_storage.dart"
+      - "apps/biatec_authenticator/test/security/windows_secure_storage_test.dart"
       - "apps/biatec_authenticator/pubspec.yaml"
       - "apps/biatec_authenticator/pubspec.lock"
       - ".github/workflows/authenticator-windows.yml"
@@ -53,6 +58,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Storage of the app
+        run: flutter test test/security/windows_secure_storage_test.dart
       - name: Release build
         run: flutter build windows --release --dart-define=OIDC_BASE_URL=https://oidc.example
       - name: Build the native tests
