@@ -1,6 +1,6 @@
 # Build context is the repository root: docker build -f backend/Dockerfile .
 # The administrator dashboard (docs/admin-dashboard.md): a Vue app the backend serves at /admin/. It holds no secret and no URL.
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS admin-ui
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS admin-ui
 RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
@@ -9,7 +9,7 @@ RUN pnpm install --frozen-lockfile --filter @biatec/admin...
 COPY apps/admin apps/admin
 RUN pnpm --filter @biatec/admin build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:747cbade5bfd918a175ac32f8f1d931edec2c7d0d5397a3de72eaef1ac1f66d2 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /src
 COPY backend/Biatec.Chat.Core/Biatec.Chat.Core.csproj backend/Biatec.Chat.Core/
 COPY backend/Biatec.Chat.Tools/Biatec.Chat.Tools.csproj backend/Biatec.Chat.Tools/
@@ -24,7 +24,7 @@ RUN dotnet publish backend/Biatec.Chat.Api/Biatec.Chat.Api.csproj -c Release --n
 
 # AWS IAM Roles Anywhere credential helper (Bedrock access without access keys or a cluster OIDC issuer AWS can reach).
 # The AWS SDK runs it through credential_process (k8s/base/backend.yaml, docs/aws-setup.md). Pinned and checksummed.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:8af87eba5e7cdafb1514d7388be287365da97c132509e84dfe252ffd552398ca AS signing-helper
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS signing-helper
 ARG TARGETARCH
 ARG SIGNING_HELPER_VERSION=1.8.0
 ARG SIGNING_HELPER_SHA256_AMD64=4ec587c4b2a7a4b2980f0fb084c3fabd99a862ce1091341ba514ae3c0923b905
@@ -40,7 +40,7 @@ RUN set -eu; \
     echo "${sha}  /aws_signing_helper" | sha256sum -c -; \
     chmod 0755 /aws_signing_helper
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:8af87eba5e7cdafb1514d7388be287365da97c132509e84dfe252ffd552398ca
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9
 ENV ASPNETCORE_URLS=http://+:8080
 WORKDIR /app
 COPY --from=signing-helper /aws_signing_helper /usr/local/bin/aws_signing_helper
