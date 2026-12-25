@@ -1,7 +1,7 @@
 ---
 id: T-282
 title: "Authenticator: vault recovery, erasure, clock and secret fields (BCHAT-083, BCHAT-084, BCHAT-085, BCHAT-086)"
-status: backlog
+status: in-progress
 priority: P2
 epic: "Security"
 blocked_by: [T-251]
@@ -9,12 +9,12 @@ area: ["apps/biatec_authenticator/lib/codes/**", "apps/biatec_authenticator/lib/
 parallel: no
 conflicts_with: [T-249, T-279, T-280, T-281, T-284, T-289, T-290, T-292]
 issue: "#471"
-branch: ""
-owner: ""
+branch: "task/T-282"
+owner: "worker-T-282"
 taken_by: "scholtz"
 source: "PRODUCT-DESCRIPTION.md#threat-model-highlights"
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # T-282 · Authenticator: vault recovery, erasure, clock and secret fields (BCHAT-083, BCHAT-084, BCHAT-085, BCHAT-086)
@@ -36,6 +36,14 @@ The findings above can be retested as fixed.
 ## Scope
 
 - In: the fixes proposed in the report.
+- In, left over from earlier reviews in the same code (#513, #518):
+  - Erasing everything also removes the Android "Stay connected" choice (`StayConnectedPrefs`).
+  - `VaultPlugin.kt` wipes the decrypted array after replying, and a secret that arrives after the prompt's time limit is wiped too.
+  - A vault key made on the "biometrics changed" screen, or while the old weak key is still there, is never used as proof that the enrolled set is unchanged.
+  - Tests for: device keys are given up when an install without a key of its own goes on without keys; the way on when the key store stays unclear; one damaged record is skipped; the folder sync after the vault file's rename.
+  - An unknown Secure Enclave error is not reported as a damaged vault (`VaultPlugin.swift`).
+  - The restore preview counts only accounts that will really be added.
+  - The "enroll again" banner does not say that fingerprints changed when the user went on without keys.
 - Out: other findings. A finding is closed by a retest, not by this task.
 
 ## Parallel work
@@ -48,6 +56,7 @@ Parallel work possible: **no**. Don't run it at the same time as T-249, T-279, T
 - [ ] BCHAT-084: TEST-067 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
 - [ ] BCHAT-085: TEST-068 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
 - [ ] BCHAT-086: TEST-069 of the cycle 2 harness passes, and a regression test in the product's own suite covers it.
+- [ ] The left-over points under Scope are done, or the PR says why not.
 - [ ] The existing test suites of the changed parts pass.
 
 ## Verification
@@ -65,3 +74,4 @@ Filled in by the agent when it moves the task to `review`.
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
+- 2026-12-25 04:18 · coordinator · backlog → in-progress · dispatched to worker
