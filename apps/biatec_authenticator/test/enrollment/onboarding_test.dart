@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:biatec_authenticator/config.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_controller.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_screen.dart';
@@ -147,6 +148,27 @@ Future<void> _end(WidgetTester tester) => tester.pumpWidget(const SizedBox());
 String _stepText(OnboardingStep s) => 'Step ${s.index + 1} of 5 · ${s.label}';
 
 void main() {
+  // T-290 (issue #511): what the welcome says about the keys is true for the device it is on.
+  for (final (platform, says, not) in [
+    (TargetPlatform.android, 'fingerprint or face every time', 'Windows'),
+    (TargetPlatform.iOS, 'fingerprint or face every time', 'Windows'),
+    (TargetPlatform.windows, 'kept by your Windows account', 'fingerprint'),
+  ]) {
+    testWidgets('the welcome tells where the keys are: ${platform.name}', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final rig = _Rig();
+        await _pump(tester, rig);
+        expect(find.byKey(const Key('step-welcome')), findsOneWidget);
+        expect(find.textContaining(says, skipOffstage: false), findsOneWidget);
+        expect(find.textContaining(not, skipOffstage: false), findsNothing);
+        await _end(tester);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   group('classifying a failure', () {
     EnrollmentProblemKind kind(String e) => classifyEnrollmentError(e).kind;
 

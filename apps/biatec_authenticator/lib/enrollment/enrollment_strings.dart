@@ -157,7 +157,7 @@ class EnrollStrings {
     'removeHere': 'Remove from this device only',
     'removeHereTitle': 'Remove the enrollment?',
     'removeHereMessage':
-        'The keys and the enrollment are deleted from this device only. If another of your devices still lists it, cancel it there too. To use this device again, you will have to enroll it from the start.',
+        'The keys and the enrollment are deleted from this device only. If another of your devices lists it as pending, you can cancel it there. If it was already active, it stays in that list, but it can no longer approve: its keys are gone. To use this device again, you will have to enroll it from the start.',
     'removeHereConfirm': 'Remove',
     'keep': 'Keep',
     'activateTitle': 'Activate {name}?',
@@ -240,7 +240,7 @@ class EnrollStrings {
     'removeHere': 'Odstrániť iba z tohto zariadenia',
     'removeHereTitle': 'Odstrániť registráciu?',
     'removeHereMessage':
-        'Kľúče a registrácia sa vymažú iba z tohto zariadenia. Ak ho ešte uvádza iné vaše zariadenie, zrušte ho aj tam. Ak budete chcieť toto zariadenie znova používať, budete ho musieť zaregistrovať odznova.',
+        'Kľúče a registrácia sa vymažú iba z tohto zariadenia. Ak ho iné vaše zariadenie uvádza ako čakajúce, môžete ho tam zrušiť. Ak už bolo aktívne, v tom zozname zostane, ale schvaľovať už nemôže: jeho kľúče sú vymazané. Ak budete chcieť toto zariadenie znova používať, budete ho musieť zaregistrovať odznova.',
     'removeHereConfirm': 'Odstrániť',
     'keep': 'Ponechať',
     'activateTitle': 'Aktivovať {name}?',

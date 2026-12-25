@@ -242,6 +242,21 @@ void main() {
     });
   });
 
+  // T-290 (issue #511): one text for Android, iOS and Windows, in both languages.
+  test('the texts say nothing that is untrue on one of the platforms', () {
+    for (final (locale, hardware, computer) in [
+      (const Locale('en'), 'never leaves', 'Windows'),
+      (const Locale('sk'), 'nikdy neopustí', 'Windows'),
+    ]) {
+      final t = PrivacyTexts.of(locale);
+      // Android 9 and 10 encrypt with a key in memory that a hardware key protects.
+      expect(t.text('accounts.text'), isNot(contains(hardware)));
+      expect(t.text('deviceKey.text'), allOf(contains(computer), contains('TPM')));
+      expect(t.text('incompleteBody', {'failed': 'x'}), contains(computer));
+      expect(t.text('refusedBody'), contains('PIN'));
+    }
+  });
+
   group('the Privacy screen', () {
     testWidgets('says what is stored, sent and never collected',
         (tester) async {

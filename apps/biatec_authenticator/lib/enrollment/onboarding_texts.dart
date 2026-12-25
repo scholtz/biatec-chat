@@ -177,10 +177,14 @@ class OnboardingTexts extends Texts {
     'welcomeTitle': 'Welcome to Biatec Authenticator',
     'welcomeIntro':
         'This app is the second factor for your Biatec account: it asks you to approve what matters, on this device, with your fingerprint or face.',
+    'welcomeIntroComputer':
+        'This app is the second factor for your Biatec account: it asks you to approve what matters, on this computer, with Windows Hello or a PIN of this app.',
     'legacyKeyTitle': 'Set this device up again',
     'holdsTitle': 'What it holds',
     'holdsText':
         'Two keys created in this device\'s secure hardware that never leave it (the one that approves needs your fingerprint or face every time), and a device token that proves this device to Biatec OIDC.',
+    'holdsTextComputer':
+        'Two keys that cannot be copied out of this computer: they are made in its security chip (TPM) or, without one, kept by your Windows account. This app uses the one that approves only after Windows Hello or the PIN of this app, every time. And a device token that proves this device to Biatec OIDC.',
     'neverHoldsTitle': 'What it never holds',
     'neverHoldsText':
         'Your wallet keys, your funds or your passwords. It cannot move money by itself.',
@@ -213,6 +217,8 @@ class OnboardingTexts extends Texts {
     'protectTitle': 'Protecting the key',
     'protectText':
         'The key is created in this device\'s secure hardware. It cannot be exported, and it is used only after your fingerprint or face.',
+    'protectTextComputer':
+        'The key is created in the security chip (TPM) of this computer or, without one, kept by your Windows account. It cannot be exported, and this app uses it only after Windows Hello or the PIN of this app.',
     'working': 'Working',
     'creatingKey': 'Creating the device key',
     'enrollingDevice': 'Enrolling this device',
@@ -411,10 +417,14 @@ class OnboardingTexts extends Texts {
     'welcomeTitle': 'Vitajte v aplikácii Biatec Authenticator',
     'welcomeIntro':
         'Táto aplikácia je druhým faktorom vášho účtu Biatec: dôležité akcie schvaľujete v tomto zariadení odtlačkom prsta alebo tvárou.',
+    'welcomeIntroComputer':
+        'Táto aplikácia je druhým faktorom vášho účtu Biatec: dôležité akcie schvaľujete v tomto počítači cez Windows Hello alebo PIN-om tejto aplikácie.',
     'legacyKeyTitle': 'Nastavte toto zariadenie znova',
     'holdsTitle': 'Čo aplikácia uchováva',
     'holdsText':
         'Dva kľúče vytvorené v zabezpečenom hardvéri tohto zariadenia, ktoré ho nikdy neopustia (ten, ktorým sa schvaľuje, zakaždým vyžaduje váš odtlačok prsta alebo tvár), a token zariadenia, ktorým sa toto zariadenie preukazuje voči Biatec OIDC.',
+    'holdsTextComputer':
+        'Dva kľúče, ktoré sa z tohto počítača nedajú skopírovať: vznikajú v jeho bezpečnostnom čipe (TPM), a ak ho nemá, uchováva ich váš účet vo Windows. Ten, ktorým sa schvaľuje, aplikácia zakaždým použije až po overení cez Windows Hello alebo PIN-om tejto aplikácie. Okrem nich token zariadenia, ktorým sa toto zariadenie preukazuje voči Biatec OIDC.',
     'neverHoldsTitle': 'Čo nikdy neuchováva',
     'neverHoldsText':
         'Kľúče vašej peňaženky, vaše prostriedky ani vaše heslá. Aplikácia sama nedokáže presunúť peniaze.',
@@ -448,6 +458,8 @@ class OnboardingTexts extends Texts {
     'protectTitle': 'Zabezpečenie kľúča',
     'protectText':
         'Kľúč sa vytvorí v zabezpečenom hardvéri tohto zariadenia. Nedá sa exportovať a použije sa až po overení odtlačkom prsta alebo tvárou.',
+    'protectTextComputer':
+        'Kľúč sa vytvorí v bezpečnostnom čipe (TPM) tohto počítača, a ak ho počítač nemá, uchováva ho váš účet vo Windows. Nedá sa exportovať a táto aplikácia ho použije až po overení cez Windows Hello alebo PIN-om tejto aplikácie.',
     'working': 'Pracuje sa',
     'creatingKey': 'Vytvára sa kľúč zariadenia',
     'enrollingDevice': 'Registruje sa toto zariadenie',
