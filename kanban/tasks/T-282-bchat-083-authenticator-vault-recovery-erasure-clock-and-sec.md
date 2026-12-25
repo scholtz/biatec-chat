@@ -1,7 +1,7 @@
 ---
 id: T-282
 title: "Authenticator: vault recovery, erasure, clock and secret fields (BCHAT-083, BCHAT-084, BCHAT-085, BCHAT-086)"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: [T-251]
@@ -70,9 +70,12 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-25 07:13 · approve · PR #519 merged into main @ 72feef8 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-23 15:10 · coordinator · (new) → blocked · created from audit cycle 2; taken by scholtz
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
 - 2026-12-25 04:18 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-25 05:57 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-25 07:13 · user · review → done · PR #519 merged into main @ 72feef8 (synced by kanban-sync)
