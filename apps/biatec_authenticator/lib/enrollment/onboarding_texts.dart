@@ -76,6 +76,7 @@ class OnboardingTexts extends Texts {
     'loginNoAnswerWhat',
     'loginTooLarge',
     'loginRefusedWhat',
+    'loginServerFault',
     'loginNotJson',
     'loginWhatDiscovery',
     'loginWhatToken',
@@ -323,7 +324,8 @@ class OnboardingTexts extends Texts {
     'msgSaveLocalFailed': 'Could not save locally: {why}',
 
     // The messages of the enrollment client
-    'msgUnreachable': 'Could not reach Biatec OIDC: {why}',
+    'msgUnreachable':
+        'Could not reach Biatec OIDC. Check your connection and try again.',
     'msgRefused': 'Enrollment refused ({status}): {detail}',
     'msgBothKeys': 'Biatec OIDC did not enroll both device keys.',
     'msgMalformed': 'Malformed enrollment response.',
@@ -344,7 +346,7 @@ class OnboardingTexts extends Texts {
     'loginUnreachable': 'The provider could not be reached ({detail}).',
     'loginTimeout': 'The provider did not answer in time.',
     'loginTls':
-        'The connection to the provider could not be verified ({detail}).',
+        'The connection to the provider could not be verified.',
     'loginIncomplete': 'The sign-in could not be completed ({detail}).',
     'loginNoEndpoints': 'This build names no login endpoints.',
     'loginEndpointsHttps': 'The login endpoints must be https.',
@@ -374,6 +376,8 @@ class OnboardingTexts extends Texts {
     'loginNoAnswerWhat': 'The provider did not answer in time ({what}).',
     'loginTooLarge': 'The {what} of the provider is too large.',
     'loginRefusedWhat': 'The provider refused the {what} ({status}, {code}).',
+    'loginServerFault':
+        'The sign-in server has a problem ({code}). Try again later.',
     'loginNotJson': 'The {what} of the provider is not JSON.',
     'loginWhatDiscovery': 'discovery document',
     'loginWhatToken': 'token answer',
@@ -566,7 +570,8 @@ class OnboardingTexts extends Texts {
     'msgSaveLocalFailed': 'Nepodarilo sa uložiť v tomto zariadení: {why}',
 
     // The messages of the enrollment client
-    'msgUnreachable': 'Biatec OIDC je nedostupný: {why}',
+    'msgUnreachable':
+        'Biatec OIDC je nedostupný. Skontrolujte pripojenie a skúste to znova.',
     'msgRefused': 'Registrácia bola odmietnutá ({status}): {detail}',
     'msgBothKeys': 'Biatec OIDC nezaregistroval oba kľúče zariadenia.',
     'msgMalformed': 'Odpoveď na registráciu má chybný formát.',
@@ -589,7 +594,7 @@ class OnboardingTexts extends Texts {
     'loginUnreachable': 'Poskytovateľ prihlásenia je nedostupný ({detail}).',
     'loginTimeout': 'Poskytovateľ prihlásenia neodpovedal včas.',
     'loginTls':
-        'Spojenie s poskytovateľom prihlásenia sa nepodarilo overiť ({detail}).',
+        'Spojenie s poskytovateľom prihlásenia sa nepodarilo overiť.',
     'loginIncomplete': 'Prihlásenie sa nepodarilo dokončiť ({detail}).',
     'loginNoEndpoints': 'Táto verzia neuvádza žiadne prihlasovacie adresy.',
     'loginEndpointsHttps': 'Prihlasovacie adresy musia používať https.',
@@ -622,6 +627,8 @@ class OnboardingTexts extends Texts {
         'Odpoveď poskytovateľa prihlásenia ({what}) je príliš veľká.',
     'loginRefusedWhat':
         'Poskytovateľ prihlásenia odmietol požiadavku ({what}; {status}, {code}).',
+    'loginServerFault':
+        'Prihlasovací server má problém ({code}). Skúste to neskôr.',
     'loginNotJson': 'Odpoveď poskytovateľa prihlásenia ({what}) nie je JSON.',
     'loginWhatDiscovery': 'dokument discovery',
     'loginWhatToken': 'odpoveď s tokenom',

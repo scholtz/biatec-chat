@@ -3,10 +3,14 @@ import 'package:biatec_authenticator/enrollment/enrollment_strings.dart';
 import 'package:biatec_authenticator/enrollment/onboarding_texts.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/enrollment/widgets/enrollment_problem.dart';
+import 'package:biatec_authenticator/keys/device_key_store.dart';
 import 'package:biatec_authenticator/keys/key_security_level.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import 'texts_support.dart';
 
 void main() {
@@ -57,6 +61,25 @@ void main() {
       expect(OnboardingTexts.en.message('Malformed enrollment response.'), 'Malformed enrollment response.');
     });
 
+    test('a server that is not reached, without the text of the exception', () async {
+      final client = OidcEnrollmentClient(
+          proof: const FakeDeviceProof(),
+          baseUrl: 'http://oidc',
+          client: MockClient((_) async => throw http.ClientException('network is unreachable')));
+      for (final call in [
+        () => client.requestChallenge(loginToken: 't'),
+        () => client.enroll(
+            key: const DeviceKey(kid: 'k', x: 'x', y: 'y', securityLevel: KeySecurityLevel.strongBox),
+            loginToken: 't'),
+        () => client.requestRecoveryCode('d'),
+      ]) {
+        await expectLater(
+            call(),
+            throwsA(isA<EnrollmentException>().having((e) => sk.message(e.message), 'message',
+                'Biatec OIDC je nedostupný. Skontrolujte pripojenie a skúste to znova.')));
+      }
+    });
+
     test('the real client messages are known', () {
       try {
         OidcEnrollmentClient.parseResponse(201, '{}', twoKeys: false);
@@ -72,6 +95,10 @@ void main() {
     final network = classifyEnrollmentError('Could not reach Biatec OIDC: x', locale: locale);
     expect(network.title, 'Biatec OIDC je nedostupný');
     expect(network.actionLabel, 'Skúsiť znova');
+    final fault = classifyEnrollmentError(
+        '${EnrollmentController.loginFailedPrefix} ${OnboardingTexts.en.text('loginServerFault', {'code': 503})}', locale: locale);
+    expect(fault.kind, EnrollmentProblemKind.signInFailed);
+    expect(fault.message, contains('Prihlasovací server má problém (503). Skúste to neskôr.'));
     final key = classifyEnrollmentError(OnboardingTexts.en.text('msgCannotProtect'), locale: locale);
     expect(key.kind, EnrollmentProblemKind.keyNotHardware);
     expect(key.title, 'Toto zariadenie nedokáže ochrániť kľúč');

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/common_texts.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
 import 'approval_client.dart';
@@ -273,7 +274,9 @@ class _PendingScreenState extends State<PendingScreen> {
       if (!mounted) return;
       final now = widget.services.clock();
       setState(() {
-        _error = e is ApprovalException ? e.message : '$e';
+        _error = e is ApprovalException
+            ? e.message
+            : CommonTexts.of().text('somethingWrong');
         _offline = e is ApprovalException && e.offline;
         if (_signedOut) {
           // The empty list was the signed-out one; nothing is known now.

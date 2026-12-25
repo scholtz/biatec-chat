@@ -109,8 +109,8 @@ class OidcEnrollmentClient {
       );
     } on PinningException catch (e) {
       throw EnrollmentException(e.message, notReached: true);
-    } on Object catch (e) {
-      throw EnrollmentException(_en.text('msgUnreachable', {'why': e}),
+    } on Object {
+      throw EnrollmentException(_en.text('msgUnreachable'),
           notReached: true);
     }
     return parseResponse(res.statusCode, res.body,
@@ -138,8 +138,8 @@ class OidcEnrollmentClient {
               headers: {'Authorization': 'Bearer $loginToken'});
         } on PinningException catch (e) {
           throw EnrollmentException(e.message, notReached: true);
-        } on Object catch (e) {
-          throw EnrollmentException(_en.text('msgUnreachable', {'why': e}),
+        } on Object {
+          throw EnrollmentException(_en.text('msgUnreachable'),
               notReached: true);
         }
       }
@@ -261,8 +261,8 @@ class OidcEnrollmentClient {
       res = await http.Response.fromStream(await _client.send(request));
     } on PinningException catch (e) {
       throw EnrollmentException(e.message);
-    } on Object catch (e) {
-      throw EnrollmentException(_en.text('msgUnreachable', {'why': e}));
+    } on Object {
+      throw EnrollmentException(_en.text('msgUnreachable'));
     }
     final refusal = DeviceRefusal.of(res);
     if (refusal == null) return res;

@@ -363,7 +363,9 @@ POST /devices
     on Biatec OIDC's own cluster, Redis backplane) while it is in the foreground, and on Android also while its opt-in "Stay connected" service runs. It authenticates with a single-use ticket from
     `POST /devices/hub-ticket` (`Authorization: Device <token>` plus the device proof), never the device token in a URL. The server sends **hints only**: `consent_request` `{ "auth_req_id" }`,
     `consent_closed` `{ "auth_req_id" }`, `device_enrolled` `{ "kid" }` and `settings_changed` `{}`; never an amount, asset, address, client, code or user identifier. The app fetches the request
-    with its device token as above. Without a platform push service nothing wakes an app that is not running: an optional Apple wake sender (off unless the owner configures it) is the only
+    with its device token as above. Each side sends its own ping on a timer and answers none, as ASP.NET Core does: the app pings every 15 seconds and gives up on a server that is silent for
+    45 seconds, so keep `KeepAliveInterval` (15 seconds) and `ClientTimeoutInterval` (30 seconds) at their defaults, and the idle limit of a proxy for WebSockets above 30 seconds.
+    Without a platform push service nothing wakes an app that is not running: an optional Apple wake sender (off unless the owner configures it) is the only
     wake mechanism on iOS, and `PUT /devices/push` with `{ "provider": "apns", "token": "..." }` registers its target (re-sent at most every 10 minutes, T-053). `fcm` and the Firebase
     installation id are gone from the real server. The app also polls every 5 seconds while its Approvals screen is open.
 - Delivery in the mock: when a consent request opens, the mock records one message per active device that has a push token, whose data is `{ "auth_req_id": "<id>" }` and nothing else

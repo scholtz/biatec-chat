@@ -155,8 +155,12 @@ class AppAuthClient extends AuthClient {
     } on FlutterAppAuthUserCancelledException {
       throw const LoginCancelled();
     } on PlatformException catch (e) {
-      // The platform's message can carry the server's text; never a token (there is none yet).
-      throw LoginFailed(e.message ?? e.code);
+      // The platform's own message is English and can carry the server's text, so only a code is shown.
+      final error = e is FlutterAppAuthPlatformException ? e.platformErrorDetails.error : null;
+      if (error != null && OidcCodeFlow.errorCode(error) == error) throw OidcCodeFlow.browserError(error);
+      throw LoginFailed(e.code == 'no_browser_available'
+          ? OnboardingTexts.en.text('loginNoBrowser')
+          : OnboardingTexts.en.text('loginIncomplete', {'detail': e.code}));
     } on Object catch (e) {
       throw loginError(e);
     } finally {

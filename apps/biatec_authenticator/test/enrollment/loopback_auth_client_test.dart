@@ -20,6 +20,21 @@ String idToken(Map<String, Object?> claims) {
   return '${part({'alg': 'RS256'})}.${part(claims)}.c2ln';
 }
 
+/// The clients that were handed out in a test and not closed yet: a sign-in closes its own, however it ends.
+final openClients = <http.Client>{};
+
+class ClosingClient extends http.BaseClient {
+  ClosingClient(this._inner) {
+    openClients.add(this);
+  }
+  final http.Client _inner;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _inner.send(request);
+  @override
+  void close() => openClients.remove(this);
+}
+
 /// A provider (discovery and token endpoint, as an in-memory HTTP client) and a browser (what [LoopbackAuthClient] is told to open).
 class Provider {
   Provider({this.discovery, this.tokenAnswer, this.browser});
@@ -37,7 +52,7 @@ class Provider {
   final requests = <String>[];
   final answers = <int>[];
 
-  http.Client client() => MockClient((q) async {
+  http.Client client() => ClosingClient(MockClient((q) async {
         requests.add('${q.method} ${q.url}');
         if (q.url.path == '/.well-known/openid-configuration') {
           return http.Response(
@@ -67,7 +82,7 @@ class Provider {
               200);
         }
         return http.Response('{}', 404);
-      });
+      }));
 
   Future<bool> open(Uri url) async {
     authorize = url;
@@ -121,6 +136,10 @@ void main() {
     await probe.close();
   });
   tearDown(expectPortFree);
+  tearDown(() {
+    expect(openClients, isEmpty, reason: 'the sign-in closes its HTTP client');
+    openClients.clear();
+  });
 
   test('an error the client does not know still ends as a failed sign-in, and the client can be used again', () async {
     final p = Provider();
@@ -290,6 +309,12 @@ void main() {
         throwsA(isA<LoginFailed>()
             .having((e) => e.message, 'message', contains('invalid_scope'))
             .having((e) => e.message, 'message', isNot(contains('secret')))));
+  });
+
+  test('a server fault in the browser is not called a refusal', () async {
+    late Provider p;
+    p = Provider(browser: (url) => p.get('/?error=temporarily_unavailable&state=${url.queryParameters['state']}'));
+    await expectLater(clientOf(p).signIn(request()), failsWith('The sign-in server has a problem (temporarily_unavailable). Try again later.'));
   });
 
   test('no answer in time fails, and the listener is closed', () async {

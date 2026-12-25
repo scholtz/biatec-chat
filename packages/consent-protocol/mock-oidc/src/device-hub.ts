@@ -4,7 +4,7 @@
 // Framing: every message is JSON followed by the record separator 0x1e; a frame may carry several messages.
 //   client -> {"protocol":"json","version":1}<RS>   server -> {}<RS>   (the handshake, once)
 //   server -> {"type":1,"target":"<event>","arguments":[{...}]}<RS>    (invocation; payloads are ids only)
-//   either -> {"type":6}<RS>                                           (ping; the server answers a ping with a ping and sends one on a timer)
+//   either -> {"type":6}<RS>                                           (ping; each side sends its own on a timer and none is answered, as in ASP.NET Core)
 //   server -> {"type":7,"allowReconnect":true|false}<RS>               (close)
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
@@ -84,8 +84,8 @@ export function createDeviceHub(options: DeviceHubOptions) {
             }
             c.shaken = true;
             ws.send("{}" + RS);
-          } else if (m?.type === 6) send(c, { type: 6 });
-          // nothing else is accepted from the client: invocations are server to client only
+          }
+          // nothing else from the client is acted on: a ping needs no answer, and invocations are server to client only
         }
       });
       ws.on("close", () => {

@@ -7,6 +7,7 @@ import 'package:biatec_authenticator/approvals/approval_texts.dart';
 import 'package:biatec_authenticator/config.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_controller.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
+import 'package:biatec_authenticator/keys/key_texts.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/integrity/attestation.dart';
@@ -117,7 +118,8 @@ void main() {
           sent.add(r);
           return http.Response('{}', 200);
         }));
-    final why = ApprovalTexts.of().text('proofFailed', {'why': 'Bad state: no key'});
+    // Without the technical text of the exception ("Bad state: no key").
+    final why = ApprovalTexts.of().text('proofFailed', {'why': KeyTexts.of().text('couldNotSign')});
     for (final call in <Future<Object?> Function()>[
       () => c.pending('tok'),
       () => c.fetch('tok', 'a'),

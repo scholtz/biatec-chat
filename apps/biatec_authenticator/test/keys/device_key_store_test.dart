@@ -528,6 +528,7 @@ void main() {
       expect(await run('keystore_error'), isA<PlatformException>());
       // The Windows key store: a vanished key is a missing one (enroll again), a refusal of the TPM is a plain failure, and no internal status reaches the user.
       expect(await run('key_missing'), isA<ApprovalKeysMissing>());
+      expect(await run('no_key'), isA<ApprovalKeysMissing>(), reason: 'the same on a phone');
       for (final code in ['sign_failed', 'key_failed']) {
         final e = await run(code);
         expect(e, isA<KeyPromptFailed>(), reason: code);
@@ -550,6 +551,42 @@ void main() {
       messenger.setMockMethodCallHandler(channel, (call) async => throw PlatformException(code: 'keystore_error', message: 'x'));
       await expectLater(store.signPresence(Uint8List(3)), throwsA(isA<PlatformException>()));
     });
+
+    // The enrollment is there and the keys are not, for example after a restore of the phone (#524).
+    for (final (name, sign) in [
+      ('signPresence', () => store.signPresence(Uint8List(3))),
+      ('signLegacy', () => store.signLegacy('old', Uint8List(3))),
+    ]) {
+      test('$name: a key that is gone from the phone needs a new enrollment, one that is only not readable does not', () async {
+        final calls = <String>[];
+        Future<Object?> run(Object? Function() state, {String code = 'no_key'}) async {
+          calls.clear();
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            return call.method == 'keysState' ? state() : throw PlatformException(code: code, message: 'No such key');
+          });
+          try {
+            await sign();
+          } on Object catch (e) {
+            return e;
+          }
+          return null;
+        }
+
+        final again = isA<KeyPromptFailed>().having((e) => e.message, 'message', 'The device key could not sign. Try again.');
+        for (final gone in ['missing', 'approval_key_invalidated']) {
+          expect(await run(() => gone), isA<ApprovalKeysMissing>(), reason: gone);
+          expect(calls, [name, 'keysState'], reason: 'nothing is deleted on this answer');
+        }
+        expect(await run(() => 'ok'), again);
+        expect(calls, [name, 'keysState']);
+        expect(await run(() => throw PlatformException(code: 'keystore_error')), again);
+        expect(calls, [name, 'keysState']);
+        expect(await run(() => 'ok', code: 'key_missing'), isA<ApprovalKeysMissing>(), reason: 'Windows');
+        expect(await run(() => 'ok', code: 'phone_locked'), isA<KeyPromptFailed>().having((e) => e.message, 'message', contains('Lock the phone')));
+        expect(await run(() => 'missing', code: 'keystore_error'), isA<PlatformException>());
+      });
+    }
 
     test('the kid is derived from the key (RFC 7638 thumbprint) and stable', () {
       final a = DeviceKey.fromParts(KeyUse.approve,

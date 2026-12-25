@@ -211,8 +211,7 @@ class LoopbackAuthClient extends AuthClient {
         if (failed) {
           fail(error == 'access_denied'
               ? const LoginCancelled()
-              // The error code is the provider's (RFC 6749, 4.1.2.1), shown as a plain code; its free text is not shown.
-              : LoginFailed(_en.text('loginProviderRefused', {'code': OidcCodeFlow.errorCode(error)})));
+              : OidcCodeFlow.browserError(error));
         } else if (!done.isCompleted) {
           done.complete(code);
         }

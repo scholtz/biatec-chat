@@ -30,7 +30,7 @@ Exception loginError(Object e) => switch (e) {
       SocketException() => LoginFailed(_en.text('loginUnreachable', {'detail': e.message})),
       http.ClientException() => LoginFailed(_en.text('loginUnreachable', {'detail': e.message})),
       TimeoutException() => LoginFailed(_en.text('loginTimeout')),
-      TlsException() => LoginFailed(_en.text('loginTls', {'detail': e.message})),
+      TlsException() => LoginFailed(_en.text('loginTls')),
       // Nothing else leaves a sign-in: the caller knows these two outcomes only, and an error it does not know would end without a word on the screen. The
       // type is said, never the text (it could carry part of an answer).
       _ => LoginFailed(_en.text('loginIncomplete', {'detail': e.runtimeType})),
@@ -204,6 +204,8 @@ abstract final class OidcCodeFlow {
     } on Object {
       body = null;
     }
+    // A fault of the server says nothing about this sign-in, so it is not called a refusal.
+    if (response.statusCode >= 500) throw LoginFailed(_en.text('loginServerFault', {'code': response.statusCode}));
     if (response.statusCode != 200) {
       final error = body is Map ? body['error'] : null;
       throw LoginFailed(_en.text('loginRefusedWhat',
@@ -212,6 +214,12 @@ abstract final class OidcCodeFlow {
     if (body is! Map) throw LoginFailed(_en.text('loginNotJson', {'what': what}));
     return body.cast<String, Object?>();
   }
+
+  /// The provider ended the login in the browser with this OAuth [error] (RFC 6749, 4.1.2.1). Its free text is not shown.
+  static LoginFailed browserError(String? error) => switch (error) {
+        'server_error' || 'temporarily_unavailable' => LoginFailed(_en.text('loginServerFault', {'code': error})),
+        _ => LoginFailed(_en.text('loginProviderRefused', {'code': errorCode(error)})),
+      };
 
   /// An OAuth error code as it may be shown, or "no code".
   static String errorCode(String? error) =>

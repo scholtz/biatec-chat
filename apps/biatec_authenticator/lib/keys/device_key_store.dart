@@ -301,9 +301,13 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
 
   @override
   Future<Uint8List> signLegacy(String alias, Uint8List data) async {
-    final raw = await _channel
-        .invokeMethod<Uint8List>('signLegacy', {'alias': alias, 'data': data});
-    return raw!;
+    try {
+      final raw = await _channel
+          .invokeMethod<Uint8List>('signLegacy', {'alias': alias, 'data': data});
+      return raw!;
+    } on PlatformException catch (e) {
+      throw await _presenceProblem(e);
+    }
   }
 
   @override
@@ -323,15 +327,34 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
           await _channel.invokeMethod<Uint8List>('signPresence', {'data': data});
       return raw!;
     } on PlatformException catch (e) {
-      // The Windows key store: a refusal of the TPM or a vanished key, said without its internal status.
-      // A key that is gone cannot sign by trying again: the device has to enroll again (the same typed answer as for the approval key).
-      if (e.code == 'key_missing') throw const ApprovalKeysMissing();
-      if (e.code == 'phone_locked') throw KeyPromptFailed(e.code, _promptProblem(e.code));
-      if (e.code == 'sign_failed' || e.code == 'key_failed' || e.code == 'no_tpm') {
-        throw KeyPromptFailed('auth_failed', KeyTexts.of().text('couldNotSign'));
-      }
-      rethrow;
+      throw await _presenceProblem(e);
     }
+  }
+
+  /// Why the key that never prompts did not sign. A key that is gone cannot sign by trying again: the device has to enroll again. Nothing is deleted here.
+  Future<Exception> _presenceProblem(PlatformException e) async {
+    final couldNotSign = KeyPromptFailed('auth_failed', KeyTexts.of().text('couldNotSign'));
+    switch (e.code) {
+      // Windows: the key is not there.
+      case 'key_missing':
+        return const ApprovalKeysMissing();
+      // The phones. iOS says it for every key it cannot read, so the state of the keys is asked: only when that is not good either is the key called gone.
+      // `approval_key_invalidated` counts too: a restore can keep the mark that there was an approval key, and that state needs a new enrollment as well.
+      case 'no_key':
+        try {
+          return await keysState() == KeysState.ok ? couldNotSign : const ApprovalKeysMissing();
+        } on Object {
+          return couldNotSign; // The key store gave no answer: nothing is known to be gone.
+        }
+      case 'phone_locked':
+        return KeyPromptFailed(e.code, _promptProblem(e.code));
+      // The Windows key store: a refusal of the TPM, said without its internal status.
+      case 'sign_failed':
+      case 'key_failed':
+      case 'no_tpm':
+        return couldNotSign;
+    }
+    return e;
   }
 
   /// What the user is told about a prompt that gave no signature, in the app's language. The platform's own message is for the log and is always English.
@@ -383,6 +406,8 @@ class PlatformDeviceKeyStore implements DeviceKeyStore {
           throw KeyPromptFailed(e.code, _promptProblem(e.code));
         // The Windows key store could not sign (the TPM refused, or the key vanished between the check and the signature): a plain failure, never its internal status.
         case 'key_missing':
+        // Android and iOS: said only when the key store answered that there is no such key.
+        case 'no_key':
           // The same answer as for a vanished presence key: the keys are gone and the device has to enroll again.
           throw const ApprovalKeysMissing();
         case 'sign_failed':

@@ -1,11 +1,23 @@
+import 'dart:async';
+
+import 'package:biatec_authenticator/approvals/approval_client.dart';
 import 'package:biatec_authenticator/approvals/approval_screen.dart';
+import 'package:biatec_authenticator/approvals/approval_services.dart';
 import 'package:biatec_authenticator/approvals/approval_texts.dart';
 import 'package:biatec_authenticator/approvals/history_screen.dart';
 import 'package:biatec_authenticator/approvals/history_store.dart';
 import 'package:biatec_authenticator/approvals/pending_screen.dart';
+import 'package:biatec_authenticator/enrollment/enrollment_state.dart';
+import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
+import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
+import 'package:biatec_authenticator/keys/device_key_store.dart';
+import 'package:biatec_authenticator/keys/key_texts.dart';
+import 'package:biatec_authenticator/l10n/common_texts.dart';
 import 'package:biatec_authenticator/l10n/texts.dart';
+import 'package:biatec_authenticator/security/device_proof.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'approval_test.dart' show Harness, vectorRequest;
@@ -30,7 +42,53 @@ Future<void> _pumpSlovak(WidgetTester tester, Widget home) async {
 
 Future<void> _end(WidgetTester tester) => tester.pumpWidget(const SizedBox());
 
+class _BrokenStore extends MemoryEnrollmentStore {
+  @override
+  Future<EnrollmentRecord?> read() async => throw StateError('no storage');
+}
+
+class _Refuses implements DeviceProofSigner {
+  const _Refuses(this.error);
+  final Object error;
+  @override
+  Future<Map<String, String>> headers(String method, Uri url, String deviceToken) async => throw error;
+}
+
 void main() {
+  testWidgets('a pending list that fails for a reason of the app shows no technical text', (tester) async {
+    final h = Harness(vectorRequest('stepup-transaction-approve'));
+    final services = ApprovalServices(
+      client: h.services.client,
+      keys: h.keys,
+      enrollment: ObservableEnrollmentStore(_BrokenStore()),
+      gate: h.gate,
+      history: h.history,
+      touchGuard: h.services.touchGuard,
+      clock: h.services.clock,
+    );
+    await _pumpSlovak(tester, PendingScreen(services: services, pollEvery: const Duration(hours: 1)));
+    expect(find.text(CommonTexts.sk.text('somethingWrong')), findsOneWidget);
+    expect(find.textContaining('Bad state'), findsNothing);
+    await _end(tester);
+  });
+
+  // A refusal of the key store says what helps, and only that (#524).
+  for (final (error, key) in [
+    (const ApprovalKeysMissing(), 'missing'),
+    (KeyPromptFailed('phone_locked', KeyTexts.sk.text('phoneLocked')), 'phoneLocked'),
+    (StateError('no key'), 'couldNotSign'),
+  ]) {
+    testWidgets('a proof that cannot be made says why in Slovak: $key', (tester) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('sk')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      final client = ApprovalClient(proof: _Refuses(error), baseUrl: 'http://oidc', client: Harness(vectorRequest('stepup-transaction-approve')).oidc.client);
+      await expectLater(
+          client.pending('t'),
+          throwsA(isA<ApprovalException>().having(
+              (e) => e.message, 'message', ApprovalTexts.sk.text('proofFailed', {'why': KeyTexts.sk.text(key)}))));
+    });
+  }
+
   testWidgets('the pending list is Slovak on a Slovak device', (tester) async {
     final h = Harness(vectorRequest('stepup-transaction-approve'));
     await _pumpSlovak(
@@ -44,6 +102,21 @@ void main() {
     expect(find.text('Pending approvals'), findsNothing);
     await _end(tester);
   });
+
+  // The exception's own text is English and technical (#521).
+  for (final (error, text) in [
+    (TimeoutException('Future not completed', const Duration(seconds: 15)), 'Biatec OIDC neodpovedal včas.'),
+    (http.ClientException('network is unreachable'), 'Biatec OIDC nie je dostupný.'),
+  ]) {
+    testWidgets('a pending list that cannot be loaded says why in Slovak: $text', (tester) async {
+      final h = Harness(vectorRequest('stepup-transaction-approve'))..oidc.failWith = error;
+      await _pumpSlovak(tester, PendingScreen(services: h.services, pollEvery: const Duration(hours: 1)));
+      expect(find.text('Ste offline'), findsOneWidget);
+      expect(find.text(text), findsOneWidget);
+      expect(find.textContaining(RegExp('Exception|not completed|unreachable')), findsNothing);
+      await _end(tester);
+    });
+  }
 
   testWidgets(
       'the approval screen, its buttons and a message of the controller are Slovak',
