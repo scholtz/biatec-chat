@@ -6,8 +6,8 @@ priority: P3
 epic: "Security"
 blocked_by: []
 area: ["apps/biatec_authenticator/**"]
-parallel: yes
-conflicts_with: []
+parallel: no
+conflicts_with: [T-249]
 issue: "#525"
 branch: ""
 owner: ""
