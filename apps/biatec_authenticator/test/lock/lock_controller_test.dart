@@ -175,18 +175,36 @@ void main() {
       expect(r.lock.state, AppLockState.locked);
       expect(r.lock.lastOutcome, BiometricOutcome.unclear);
 
+      // The biometric matched, and the platform still does not say.
       r.auth.outcome = BiometricOutcome.success;
       r.auth.statusResult = BiometricStatus.unclear;
-      final prompts = r.auth.prompts;
+      var cleared = 0;
+      r.lock.addLockListener(() => cleared++);
       await r.lock.unlock();
       expect(r.lock.state, AppLockState.locked);
       expect(r.lock.lastOutcome, BiometricOutcome.unclear);
-      expect(r.auth.prompts, prompts, reason: 'nothing to ask for yet');
+      expect(cleared, 1);
 
-      r.auth.statusResult = BiometricStatus.available;
+      // Asked all the same: right after the biometric the platform could tell.
+      r.auth.settles = true;
       await r.lock.unlock();
       expect(r.lock.isUnlocked, isTrue);
       expect(gone, 0, reason: 'nothing was given up meanwhile');
+    });
+
+    test('a success counts only while the phone still says that the biometrics can be used', () async {
+      for (final (after, said) in [
+        (BiometricStatus.unclear, BiometricOutcome.unclear),
+        (BiometricStatus.noneEnrolled, BiometricOutcome.unavailable),
+        (BiometricStatus.unavailable, BiometricOutcome.unavailable),
+      ]) {
+        final r = make();
+        r.auth.afterPrompt = after;
+        await r.lock.unlock();
+        expect(r.auth.prompts, 1);
+        expect(r.lock.state, AppLockState.locked, reason: '$after');
+        expect(r.lock.lastOutcome, said);
+      }
     });
 
     test('no clear answer while it is open locks it', () async {

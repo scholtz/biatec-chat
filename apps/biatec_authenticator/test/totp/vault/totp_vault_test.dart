@@ -584,7 +584,9 @@ void main() {
       r.keys.platform.notOpening = true;
       await expectLater(
           r.vault.readSecret(info.id), throwsA(isA<VaultNotOpening>()));
-      expect(await r.vault.secretsLost(), isFalse);
+      // It is not said to be fine either: whoever asks must not go on from here.
+      await expectLater(
+          r.vault.secretsLost(), throwsA(isA<VaultNotOpening>()));
     });
 
     test('changed biometrics are said, not migrated', () async {
@@ -607,7 +609,8 @@ void main() {
       expect(await r.vault.secretsLost(), isTrue);
       r.keys.invalidated = false;
       r.keys.denyAuth = true;
-      expect(await r.vault.secretsLost(), isFalse, reason: 'refused is not lost');
+      await expectLater(r.vault.secretsLost(), throwsA(isA<VaultAuthFailed>()),
+          reason: 'refused is not lost, and not known to be fine');
     });
 
     test('an empty vault only loses the old key', () async {

@@ -77,7 +77,16 @@ class FakeVaultPlatform implements BinaryMessenger {
 
   /// The keystore does not know that the secrets are lost: only opening one tells.
   bool hidesLoss = false;
+
+  /// The keystore gives no answer to whether they are.
+  bool lossUnclear = false;
   bool denyAuth = false;
+
+  /// The phone says that the enrolled set changed. The weak key is given up with it, as in `VaultPlugin.kt`.
+  bool Function() setChanged = () => false;
+
+  /// Runs once the keys are deleted.
+  void Function()? afterDeleteKeys;
 
   /// The key refuses right after a biometric and does not say why.
   bool notOpening = false;
@@ -146,9 +155,11 @@ class FakeVaultPlatform implements BinaryMessenger {
         invalidated = false;
         weakKey = null;
         _newKeys();
+        afterDeleteKeys?.call();
         return null;
       case 'secretLost':
-        return invalidated && !hidesLoss;
+        if (lossUnclear) throw PlatformException(code: 'not_opening');
+        return invalidated && !hidesLoss || weakKey != null && setChanged();
       case 'hasWeakKey':
         return weakKey != null;
       case 'dropWeakKey':
@@ -269,7 +280,16 @@ class MemoryVaultStorage implements VaultStorage {
   }
 
   @override
-  Future<void> delete() async => bytes = null;
+  Future<void> delete() async {
+    if (failDeletes) throw StateError('not deleted');
+    bytes = null;
+    afterDelete?.call();
+  }
+
+  bool failDeletes = false;
+
+  /// Runs once the file is deleted.
+  void Function()? afterDelete;
 }
 
 class MemoryVersionStore implements VaultVersionStore {
@@ -279,7 +299,13 @@ class MemoryVersionStore implements VaultVersionStore {
   Future<int> read() async => version;
 
   @override
-  Future<void> write(int v) async => version = v;
+  Future<void> write(int v) async {
+    version = v;
+    afterWrite?.call();
+  }
+
+  /// Runs once the version is written.
+  void Function()? afterWrite;
 }
 
 /// A valid account whose secret bytes are 20 distinct values starting at [seed].

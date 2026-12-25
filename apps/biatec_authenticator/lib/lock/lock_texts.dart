@@ -14,6 +14,13 @@ class LockTexts extends Texts {
     'unavailable': 'Your phone cannot check your fingerprint or face right now. Try again in a moment.',
     'unclear':
         'Your phone does not open the keys of this app right now. Nothing was deleted. Lock the phone, unlock it with its PIN or your fingerprint, then try again. If that does not help, restart the phone.',
+    'unclearGoOn': 'Restarting did not help',
+    'unclearTitle': 'The keys of this app do not open',
+    'unclearText':
+        'Your phone still gives no clear answer about the keys that protect your codes and your approvals, also after a restart. Nothing was deleted, and you can try again as often as you like. If you go on, the two-factor accounts on this phone are deleted.',
+    'unclearWarning':
+        'The two-factor accounts on this phone are deleted, although your phone might open them again later. Those that are not in a backup file are lost: you add them again at each service.',
+    'unclearTryAgain': 'Try to open the app again',
     'locked': 'Locked. Use your fingerprint or face to open it.',
     'lockedDesktop': 'Locked. Confirm that it is you to open it.',
     'integrityTitle': 'This phone failed a safety check',
@@ -32,7 +39,7 @@ class LockTexts extends Texts {
     'checkAgain': 'Check again',
     'changedTitle': 'Your fingerprints or face changed',
     'changedText':
-        'A fingerprint or face was added or removed on this phone. For your safety the keys that protect your codes and your approvals stopped working, and the codes that were stored with them cannot be opened.',
+        'A fingerprint or face was added or removed on this phone. For your safety the keys that protect your approvals stopped working, and usually those of your codes too: codes that cannot be opened any more have to be restored.',
     'whatToDo': 'What to do:',
     'changedStep1': '1. Restore your two-factor accounts from your backup file, or add them again at each service.',
     'changedStep2':
@@ -40,7 +47,7 @@ class LockTexts extends Texts {
     'restoreFromBackup': 'Restore from a backup file',
     'continueTitle': 'Continue without a backup?',
     'continueText': 'The app opens again with the fingerprints and faces that are on this phone now. Approvals and your history need this phone to be enrolled again; the app shows how.',
-    'continueWarning': 'Two-factor accounts that were on this phone and are not in a backup file are lost. You add them again at each service.',
+    'continueWarning': 'Two-factor accounts on this phone that cannot be opened any more and are not in a backup file are lost. You add them again at each service.',
     'continueConfirm': 'Continue without a backup',
     'continueFailed': 'Your fingerprint or face was not confirmed, or the phone did not save the change. Try again.',
     'back': 'Back',
@@ -75,6 +82,13 @@ class LockTexts extends Texts {
     'unavailable': 'Telefón teraz nedokáže overiť váš odtlačok prsta ani tvár. Skúste to o chvíľu znova.',
     'unclear':
         'Telefón teraz neotvorí kľúče tejto aplikácie. Nič sa nevymazalo. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova. Ak to nepomôže, reštartujte telefón.',
+    'unclearGoOn': 'Reštart nepomohol',
+    'unclearTitle': 'Kľúče tejto aplikácie sa neotvárajú',
+    'unclearText':
+        'Telefón ani po reštarte jasne neodpovedá, či sa dajú otvoriť kľúče, ktoré chránia vaše kódy a schválenia. Nič sa nevymazalo a skúsiť to môžete znova, koľkokrát chcete. Ak budete pokračovať, dvojfaktorové účty v tomto telefóne sa vymažú.',
+    'unclearWarning':
+        'Dvojfaktorové účty v tomto telefóne sa vymažú, hoci by ich telefón neskôr možno znova otvoril. Účty, ktoré nie sú v záložnom súbore, sa stratia: znova ich pridáte v každej službe.',
+    'unclearTryAgain': 'Skúsiť znova otvoriť aplikáciu',
     'locked': 'Zamknuté. Aplikáciu otvoríte odtlačkom prsta alebo tvárou.',
     'lockedDesktop': 'Zamknuté. Na otvorenie potvrďte, že ste to vy.',
     'integrityTitle': 'Tento telefón neprešiel bezpečnostnou kontrolou',
@@ -93,7 +107,7 @@ class LockTexts extends Texts {
     'checkAgain': 'Skontrolovať znova',
     'changedTitle': 'Vaše odtlačky prstov alebo tvár sa zmenili',
     'changedText':
-        'V tomto telefóne pribudol alebo ubudol odtlačok prsta alebo tvár. Pre vašu bezpečnosť prestali fungovať kľúče, ktoré chránia vaše kódy a schválenia, a kódy, ktoré s nimi boli uložené, sa nedajú otvoriť.',
+        'V tomto telefóne pribudol alebo ubudol odtlačok prsta alebo tvár. Pre vašu bezpečnosť prestali fungovať kľúče, ktoré chránia vaše schválenia, a zvyčajne aj kľúče vašich kódov: kódy, ktoré sa už nedajú otvoriť, treba obnoviť.',
     'whatToDo': 'Čo robiť:',
     'changedStep1': '1. Obnovte svoje dvojfaktorové účty zo záložného súboru alebo ich znova pridajte v každej službe.',
     'changedStep2':
@@ -101,7 +115,7 @@ class LockTexts extends Texts {
     'restoreFromBackup': 'Obnoviť zo záložného súboru',
     'continueTitle': 'Pokračovať bez zálohy?',
     'continueText': 'Aplikácia sa znova otvorí odtlačkami prstov a tvárami, ktoré sú v telefóne teraz. Na schvaľovanie a zobrazenie histórie treba telefón znova zaregistrovať; aplikácia ukáže ako.',
-    'continueWarning': 'Dvojfaktorové účty, ktoré boli v tomto telefóne a nie sú v záložnom súbore, sa stratia. Znova ich pridáte v každej službe.',
+    'continueWarning': 'Dvojfaktorové účty v tomto telefóne, ktoré sa už nedajú otvoriť a nie sú v záložnom súbore, sa stratia. Znova ich pridáte v každej službe.',
     'continueConfirm': 'Pokračovať bez zálohy',
     'continueFailed': 'Váš odtlačok prsta alebo tvár sa nepotvrdili, alebo telefón zmenu neuložil. Skúste to znova.',
     'back': 'Späť',

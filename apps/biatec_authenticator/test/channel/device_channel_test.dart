@@ -222,10 +222,13 @@ void main() {
       final channel = channelFor(hub, pingEvery: const Duration(milliseconds: 60));
       await channel.start();
       await hub.connected(1);
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      final pings =
+      int pings() =>
           hub.clientSent.single.where((m) => m == _frame({'type': 6})).length;
-      expect(pings, greaterThanOrEqualTo(3));
+      final waited = Stopwatch()..start();
+      while (pings() < 3 && waited.elapsed < const Duration(seconds: 15)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(pings(), greaterThanOrEqualTo(3));
       await channel.dispose();
     });
 

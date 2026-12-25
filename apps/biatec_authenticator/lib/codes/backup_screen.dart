@@ -296,7 +296,7 @@ class _ExportBackupScreenState extends State<ExportBackupScreen> {
   }
 }
 
-/// Restores from a backup file: the passphrase, a fresh biometric, the file, a preview of what will be added, then the accounts. After a change of the phone's biometrics ([afterBiometricsChanged]) the old vault is replaced by a new one.
+/// Restores from a backup file: the passphrase, a fresh biometric, the file, a preview of what will be added, then the accounts. After a change of the phone's biometrics ([afterBiometricsChanged]) accounts that cannot be opened any more are replaced; accounts that still open stay.
 class ImportBackupScreen extends StatefulWidget {
   const ImportBackupScreen(
       {super.key,
@@ -420,6 +420,8 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
       });
     } on AddRefused catch (e) {
       if (mounted) setState(() => _problem = e.message);
+    } on BackupRefused catch (e) {
+      if (mounted) setState(() => _problem = e.message);
     } on Object {
       if (mounted) {
         setState(
@@ -454,7 +456,13 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
               if (widget.afterBiometricsChanged)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.m),
-                  child: Text(t.text('afterBiometrics')),
+                  child: Text(
+                      t.text(preview == null
+                          ? 'afterBiometrics'
+                          : preview.replaces
+                              ? 'restoreReplaces'
+                              : 'restoreAdds'),
+                      key: const Key('restore-after-change')),
                 ),
               _PassphraseFields(
                 passphrase: _pass,
@@ -526,7 +534,7 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
                 FilledButton(
                   key: const Key('restore-apply'),
                   onPressed: _busy || fresh.isEmpty ? null : _apply,
-                  child: Text(t.text(widget.afterBiometricsChanged
+                  child: Text(t.text(preview.replaces
                       ? 'restoreThese'
                       : 'addThese')),
                 ),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../security/secure_storage.dart';
+import 'sync_folder.dart';
 
 /// Where the sealed vault bytes live.
 abstract class VaultStorage {
@@ -17,7 +18,7 @@ abstract class VaultStorage {
   Future<void> delete();
 }
 
-/// A file in the app's private storage. Written to a temporary file in the same folder, flushed, and renamed over the real one, so a crash leaves a whole file.
+/// A file in the app's private storage. Written to a temporary file in the same folder, flushed, and renamed over the real one, so a crash leaves a whole file. The folder is flushed too: when [write] is done, the new file is the one that is there after a power loss (the old key goes next, see `TotpVault.upgradeKeys`).
 class FileVaultStorage implements VaultStorage {
   FileVaultStorage(this.file);
 
@@ -36,6 +37,7 @@ class FileVaultStorage implements VaultStorage {
     try {
       await temp.writeAsBytes(bytes, flush: true);
       await temp.rename(file.path);
+      syncFolder(file.parent);
     } on Object {
       // No half-written copy is left lying around.
       if (await temp.exists()) await temp.delete();

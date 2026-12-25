@@ -214,6 +214,8 @@ class TotpVault {
       });
 
   /// Whether a secret cannot be opened any more because the phone's biometrics changed: what the keystore says, and else each secret is tried, so an account that nothing opens never keeps the app closed. Call it right after a successful biometric, or it asks for one.
+  ///
+  /// Throws when that cannot be told now ([VaultNotOpening], a refused biometric): then it is not known, and nothing may be given up.
   Future<bool> secretsLost() => _serial(() async {
         if (await keys.secretLost()) return true;
         try {
@@ -224,8 +226,8 @@ class TotpVault {
           }
         } on VaultBiometricsChanged {
           return true;
-        } on VaultException {
-          // Damaged, or the biometric was refused: not lost for this reason. The Codes tab says what is wrong.
+        } on VaultCorrupt {
+          // Damaged: not lost for this reason. The Codes tab says what is wrong.
         }
         return false;
       });

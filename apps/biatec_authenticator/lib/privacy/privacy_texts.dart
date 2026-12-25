@@ -51,7 +51,7 @@ class PrivacyTexts extends Texts {
         'What you approved or denied, with the amount, who asked and when, so you can read the receipt later. Nothing that would let someone else act on it.',
     'settings.title': 'Your settings',
     'settings.text':
-        'The light or dark choice, when the app locks, whether codes are hidden until tapped, and the latest time the app showed codes at. On Android also the “Stay connected for approvals” choice and the texts of its notification.',
+        'The light or dark choice, when the app locks, whether codes are hidden until tapped, the latest time the app showed codes at, and since when the phone has not opened the keys of the app, if it does not. On Android also the “Stay connected for approvals” choice and the texts of its notification.',
     'update.title': 'Update information',
     'update.text':
         'The oldest version of the app that Biatec OIDC still accepts, and a marker that says the storage was upgraded.',
@@ -130,7 +130,7 @@ class PrivacyTexts extends Texts {
         'Čo ste schválili alebo zamietli, suma, kto o to žiadal a kedy, aby ste si potvrdenie mohli neskôr prečítať. Nič, čo by niekomu inému umožnilo použiť ho za vás.',
     'settings.title': 'Vaše nastavenia',
     'settings.text':
-        'Voľba svetlého alebo tmavého vzhľadu, kedy sa aplikácia zamyká, či sú kódy skryté až do ťuknutia, a posledný čas, keď aplikácia zobrazila kódy. V Androide aj voľba „Trvalé pripojenie na príjem žiadostí“ a texty jej upozornenia.',
+        'Voľba svetlého alebo tmavého vzhľadu, kedy sa aplikácia zamyká, či sú kódy skryté až do ťuknutia, posledný čas, keď aplikácia zobrazila kódy, a odkedy telefón neotvára kľúče aplikácie, ak ich neotvára. V Androide aj voľba „Trvalé pripojenie na príjem žiadostí“ a texty jej upozornenia.',
     'update.title': 'Informácie o aktualizácii',
     'update.text':
         'Najstaršia verzia aplikácie, ktorú Biatec OIDC ešte prijíma, a značka, že úložisko prešlo na novú verziu.',

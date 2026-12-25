@@ -38,6 +38,7 @@ const storedOnPhone = [
   DataItem('settings', keys: [
     'biatec.theme',
     'biatec.lock.delay',
+    'biatec.lock.unclear',
     'biatec.codes.tapToReveal',
     'biatec.codes.latestSeen',
   ]),

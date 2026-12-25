@@ -197,7 +197,9 @@ class _LockScreens extends StatelessWidget {
           AppLockState.noBiometric => NoBiometricScreen(lock: lock),
           AppLockState.biometricsChanged => BiometricsChangedScreen(
               restoreBuilder: actions.restoreBuilder,
-              onContinue: actions.onContinue),
+              onContinue: actions.onContinue,
+              withoutKeys: lock.withoutKeys,
+              onTryAgain: lock.withoutKeys ? lock.tryKeysAgain : null),
           AppLockState.compromised => CompromisedScreen(lock: lock),
           AppLockState.updateRequired => UpdateRequiredScreen(lock: lock),
           // Unlocked: the last frame before the cover goes.

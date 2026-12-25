@@ -22,6 +22,12 @@ class FakeAuthenticator implements BiometricAuthenticator {
   /// The set changed, and only this biometric check brings it to light (a first unlock after an update).
   bool changedShowsAfterPrompt = false;
 
+  /// What the phone says from the next biometric check on.
+  BiometricStatus? afterPrompt;
+
+  /// The next successful check settles a [BiometricStatus.unclear].
+  bool settles = false;
+
   /// When set, [acceptChange] fails.
   bool failAccept = false;
 
@@ -57,6 +63,8 @@ class FakeAuthenticator implements BiometricAuthenticator {
     prompts++;
     reasons.add(reason);
     if (changedShowsAfterPrompt) changed = true;
+    if (settles) statusResult = BiometricStatus.available;
+    statusResult = afterPrompt ?? statusResult;
     final p = pending;
     if (p != null) return p.future;
     return outcome;
@@ -75,6 +83,14 @@ class MemoryLockStore implements LockSettingsStore {
 
   @override
   Future<void> write(String v) async => value = v;
+
+  String? unclear;
+
+  @override
+  Future<String?> readUnclear() async => unclear;
+
+  @override
+  Future<void> writeUnclear(String? v) async => unclear = v;
 }
 
 /// A lock whose fake biometric succeeds, already unlocked, so a test of another screen starts inside the app. It is disposed when the test ends.

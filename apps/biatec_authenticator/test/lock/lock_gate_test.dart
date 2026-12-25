@@ -247,6 +247,73 @@ void main() {
       await rig.dispose(tester);
     });
 
+    testWidgets('keys that do not open after a restart either: the lock screen offers a way on, which says what is lost', (tester) async {
+      final auth = FakeAuthenticator()
+        ..statusResult = BiometricStatus.unclear
+        ..outcome = BiometricOutcome.unclear;
+      var wall = DateTime.utc(2026, 11, 2, 10);
+      var up = const Duration(hours: 5);
+      final lock = LockController(
+          authenticator: auth,
+          store: MemoryLockStore(),
+          clock: () => wall,
+          steady: () => up);
+      addTearDown(lock.dispose);
+      final rig = ShellRig();
+      await rig.pump(tester, lock: lock);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('restart the phone'), findsOneWidget);
+      expect(find.byKey(const Key('go-on-without-keys')), findsNothing);
+
+      wall = wall.add(const Duration(minutes: 2));
+      up = const Duration(minutes: 1);
+      await tester.tap(find.byKey(const Key('unlock')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('go-on-without-keys')));
+      await tester.tap(find.byKey(const Key('go-on-without-keys')));
+      await tester.pumpAndSettle();
+      expect(find.text('The keys of this app do not open'), findsOneWidget);
+      expect(find.textContaining('accounts on this phone are deleted'), findsOneWidget);
+      expect(find.text('Your fingerprints or face changed'), findsNothing);
+      expectNoSecureArea(tester);
+
+      await tester.ensureVisible(find.byKey(const Key('try-keys-again')));
+      await tester.tap(find.byKey(const Key('try-keys-again')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('lock-screen')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('go-on-without-keys')));
+      await tester.tap(find.byKey(const Key('go-on-without-keys')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('continue-without-backup')));
+      await tester.tap(find.byKey(const Key('continue-without-backup')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('are lost'), findsOneWidget);
+      await rig.dispose(tester);
+    });
+
+    for (final (what, unknown) in <(String, void Function(ShellRig, FakeAuthenticator))>[
+      ('the biometric', (_, auth) => auth.outcome = BiometricOutcome.unclear),
+      ('the vault', (rig, _) => rig.codes.keys.platform.lossUnclear = true),
+    ]) {
+      testWidgets('Continue while $what gives no clear answer says what helps, as the lock screen does', (tester) async {
+        final auth = FakeAuthenticator()..changed = true;
+        final lock = newLock(auth);
+        final rig = ShellRig();
+        await rig.pump(tester, lock: lock);
+        await tester.pumpAndSettle();
+        unknown(rig, auth);
+        await tester.ensureVisible(find.byKey(const Key('continue-without-backup')));
+        await tester.tap(find.byKey(const Key('continue-without-backup')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm-continue')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('restart the phone'), findsOneWidget);
+        expect(lock.state, AppLockState.biometricsChanged);
+        expect(auth.changed, isTrue);
+        await rig.dispose(tester);
+      });
+    }
+
     testWidgets('compromised phone: said, nothing opens', (tester) async {
       final auth = FakeAuthenticator();
       final lock = newLock(auth);
@@ -261,7 +328,7 @@ void main() {
     });
 
     for (final dark in [false, true]) {
-      for (final screen in ['lock', 'no-biometric', 'changed', 'compromised']) {
+      for (final screen in ['lock', 'no-biometric', 'changed', 'without-keys', 'compromised']) {
         testWidgets('$screen holds at 3x text, ${dark ? 'dark' : 'light'}',
             (tester) async {
           final semantics = tester.ensureSemantics();
@@ -276,6 +343,11 @@ void main() {
             'lock' => LockScreen(lock: lock),
             'no-biometric' => NoBiometricScreen(lock: lock),
             'changed' => const BiometricsChangedScreen(),
+            'without-keys' => BiometricsChangedScreen(
+                restoreBuilder: (_) => const SizedBox(),
+                onContinue: () async => true,
+                withoutKeys: true,
+                onTryAgain: () {}),
             _ => CompromisedScreen(lock: lock),
           };
           await tester.pumpWidget(MaterialApp(

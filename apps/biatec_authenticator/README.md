@@ -74,7 +74,7 @@ The Codes tab has a backup action (and the "fingerprints changed" screen a resto
 
 File layout (`lib/totp/backup/backup_format.dart`): `"BTBK"`, version, KDF id, Argon2id memory (KiB), iterations, lanes, a 16-byte random salt, a 12-byte random nonce, then AES-256-GCM of the accounts as JSON padded to a multiple of 4 KiB (the size hides the account count). The header is the associated data, so any changed byte fails authentication. The key is Argon2id (RFC 9106, `pointycastle`) of the passphrase. The floor is 64 MiB, 3 passes, 4 lanes; a file made below it is refused as a downgrade, and one above the ceilings (256 MiB, 12 passes, 16 lanes) or the size and count limits (4 MiB, 1000 accounts) is refused without running the derivation. Every failure (wrong passphrase, damaged or foreign file) gives the same message, and a refused file still costs one derivation at the floor, so a quick refusal is not an oracle (a file that is accepted but fails authentication can take longer; the passphrase is the only secret, and this does not reveal it). Each account in a file goes through the same validation as a scanned QR code.
 
-The passphrase needs at least 12 characters and an estimated 50 bits, is typed twice, and is never stored, logged or kept after use. It cannot be recovered: the screen says so. Restoring adds the accounts that are not already there (duplicates are counted and skipped) after showing them. After the phone's biometrics changed the old vault cannot be opened; restoring then replaces it with a new vault holding the file's accounts and returns to the lock screen. `test/codes/backup_screen_test.dart` also checks that only the vault and the backup code read a saved seed.
+The passphrase needs at least 12 characters and an estimated 50 bits, is typed twice, and is never stored, logged or kept after use. It cannot be recovered: the screen says so. Restoring adds the accounts that are not already there (duplicates are counted and skipped) after showing them. After the phone's biometrics changed, a vault that cannot be opened any more is replaced by a new one with the file's accounts; if it still opens, its accounts stay and the file's are added (never over an existing one). The screen says which of the two it is before anything changes, and the app returns to the lock screen. `test/codes/backup_screen_test.dart` also checks that only the vault and the backup code read a saved seed.
 
 ### Identity, motion and haptics (T-231)
 
@@ -433,8 +433,13 @@ navigator, so back goes up inside a tab first, then to Codes, and only then leav
   cannot tell. It is asked at unlock, on resume and before an approval. The two ways on, a restored backup or "Continue without a backup"
   (`BackupService`), end in `LockController.acceptBiometrics()`, which runs `beforeAccepting` first: `DeviceRelease` (`lib/enrollment/device_release.dart`)
   notes who was enrolled, deletes the device keys and hides the history. It runs before the old vault is given up (`prepareToAccept`): after an update
-  the vault's key may be the only one that shows the change. A banner then offers to enroll again; `DeviceRelease.pending` gives the history
+  the vault's key may be the only one that shows the change. Until `accept`, one sign of the change is always there, also when the app is closed half
+  way: on an install that has no key of its own yet, `BiometricBinding.arm` first writes it down. A banner then offers to enroll again; `DeviceRelease.pending` gives the history
   back to the same person and erases it for anybody else. The full recovery flow of T-282 belongs in these two places.
+- No clear answer (`unclear`): the app stays locked and keeps everything. The unlock still asks for the biometric, because a vault key that opens for it
+  proves that the set is the same (the old weak key of Android 9 and 10 proves nothing); a damaged key of the app's own is then made again. When it lasts
+  beyond a restart of the phone (`LockController.unclearLasts`, by the time since the phone was started), the lock screen offers to go on without the
+  keys: the same two ways on, with a warning that the accounts on this phone are deleted (`goOnWithoutKeys`).
 - A phone with only a weak biometric (Android Class 1 or 2) or none shows `NoBiometricScreen`; nothing opens and nothing is moved or deleted.
 - `VaultKeyInstrumentedTest` and `ApprovalKeyInstrumentedTest` run on a phone or emulator with an enrolled fingerprint
   (`./gradlew :app:connectedDebugAndroidTest`). An emulator that keeps its keys in software fails the approval test (the app refuses such keys). The Swift

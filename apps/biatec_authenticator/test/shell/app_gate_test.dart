@@ -13,6 +13,7 @@ import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_screen.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
+import 'package:biatec_authenticator/lock/lock_controller.dart';
 import 'package:biatec_authenticator/shell/app_gate.dart';
 import 'package:biatec_authenticator/shell/shell_controller.dart';
 import 'package:biatec_authenticator/ui/ui.dart';
@@ -25,6 +26,7 @@ import 'package:http/testing.dart';
 import '../security/fake_proof.dart';
 import '../approvals/approval_test.dart' show firstVector;
 import '../codes/support.dart';
+import '../lock/support.dart';
 import '../settings/support.dart';
 import 'app_shell_test.dart' show ShellRig;
 
@@ -165,6 +167,37 @@ void main() {
       expect(store.reads, lessThanOrEqualTo(2),
           reason: 'the gate leaves reading to the controller; the enrollment '
               'screen refreshes once more');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the enrollment signs also while the lock is closed: it is not behind it', (tester) async {
+      final rig = ShellRig(enrolled: false);
+      final lock = LockController(
+          authenticator: FakeAuthenticator(), store: MemoryLockStore());
+      addTearDown(lock.dispose);
+      final codes = await CodesRig.create(lock: lock);
+      await tester.pumpWidget(MaterialApp(
+          home: AppGate(
+        config: AppConfig.resolve(''),
+        lock: lock,
+        codes: codes.services,
+        approvals: ApprovalServices(
+            client: rig.approvals.client,
+            keys: rig.settings.keys,
+            enrollment: rig.settings.enrollment,
+            gate: LockBiometricGate(lock),
+            history: rig.approvals.history),
+        settings: rig.settings.services,
+        shell: rig.shell,
+      )));
+      await tester.pump();
+      await tester.pump();
+      final screen =
+          tester.widget<EnrollmentScreen>(find.byType(EnrollmentScreen));
+      expect(lock.isUnlocked, isFalse);
+      await screen.controller!.keys.signApproval(utf8.encode('x'),
+          promptTitle: 't', promptSubtitle: 's');
+      expect(rig.settings.keys.prompts, hasLength(1));
       await tester.pumpWidget(const SizedBox());
     });
 

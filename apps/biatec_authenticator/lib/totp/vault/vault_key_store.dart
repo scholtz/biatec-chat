@@ -138,7 +138,8 @@ class PlatformVaultKeyStore implements VaultKeyStore {
     } on MissingPluginException {
       // iOS has no weak key, and a Windows build neither: its keys are not tied to the biometrics.
       return false;
-    } on PlatformException {
+    } on PlatformException catch (e) {
+      if (e.code == 'not_opening') throw const VaultNotOpening();
       throw const VaultException('The keystore could not do that.');
     }
   }

@@ -186,7 +186,11 @@ class CodesTexts extends Texts {
     'addAllFailed':
         'The accounts could not all be added. Open the list to see which are there, and try again.',
     'afterBiometrics':
-        'The accounts that were on this phone cannot be opened any more. Restoring a backup replaces them with the accounts in the file.',
+        'First you see what is in the file, and what happens to the accounts on this phone. Nothing changes before you confirm.',
+    'restoreReplaces':
+        'The accounts that were on this phone cannot be opened any more. The accounts in the file replace them.',
+    'restoreAdds':
+        'The accounts on this phone can still be opened, so they stay as they are. The accounts in the file are added; one that is already here is not added again.',
     'nothingAdded': 'Nothing was added',
     'notAllAdded': 'Not every account was added',
     'restored': 'Restored',
@@ -369,7 +373,11 @@ class CodesTexts extends Texts {
     'addAllFailed':
         'Nepodarilo sa pridať všetky účty. Otvorte zoznam, pozrite sa, ktoré tam sú, a skúste to znova.',
     'afterBiometrics':
-        'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Obnovením zo zálohy ich nahradíte účtami zo súboru.',
+        'Najprv uvidíte, čo je v súbore a čo sa stane s účtami v tomto telefóne. Kým to nepotvrdíte, nič sa nezmení.',
+    'restoreReplaces':
+        'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Nahradia ich účty zo súboru.',
+    'restoreAdds':
+        'Účty v tomto telefóne sa stále dajú otvoriť, preto zostanú bez zmeny. Účty zo súboru sa k nim pridajú; ten, ktorý tu už je, sa nepridá znova.',
     'nothingAdded': 'Nič sa nepridalo',
     'notAllAdded': 'Nepridali sa všetky účty',
     'restored': 'Obnovené',

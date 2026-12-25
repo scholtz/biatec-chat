@@ -295,15 +295,16 @@ void main() {
       expect(find.byKey(const Key('restore-apply')), findsNothing);
     });
 
-    testWidgets('after a biometric change the restore replaces the vault',
+    for (final lost in [true, false]) {
+    testWidgets('after a biometric change the restore ${lost ? 'replaces the vault' : 'adds to a vault that still opens'}, and says so',
         (tester) async {
       await rig.addAccount(account(issuer: 'Old', label: 'o', seed: 1));
       files.next = await cheapCodec()
           .encrypt([account(issuer: 'New', label: 'n', seed: 2)], pass);
-      rig.keys.invalidated = true;
-      final probe = CodesController(rig.services);
-      await probe.load();
-      probe.dispose();
+      rig.keys.invalidated = lost;
+      rig.lock.lock();
+      rig.auth.changed = true;
+      await rig.lock.unlock();
       final p = parts();
       await pumpScreen(
           tester,
@@ -319,14 +320,22 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('passphrase')), pass);
       await tester.pump();
+      expect(find.textContaining('cannot be opened'), findsNothing,
+          reason: 'not known yet');
       await tester.tap(find.byKey(const Key('restore-choose')));
       await settle(tester);
+      expect(find.textContaining('cannot be opened any more'),
+          lost ? findsOneWidget : findsNothing);
+      expect(find.textContaining('so they stay as they are'),
+          lost ? findsNothing : findsOneWidget);
       await tester.tap(find.byKey(const Key('restore-apply')));
       await settle(tester);
       await tester.pumpAndSettle();
       expect(find.text('open'), findsOneWidget, reason: 'closed itself');
-      expect((await rig.vault.list()).map((i) => i.issuer), ['New']);
+      expect((await rig.vault.list()).map((i) => i.issuer),
+          [if (!lost) 'Old', 'New']);
     });
+    }
   });
 
   group('biometrics changed screen', () {

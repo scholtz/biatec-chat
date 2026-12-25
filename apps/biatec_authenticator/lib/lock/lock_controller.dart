@@ -71,6 +71,15 @@ enum LockDelay {
 abstract class LockSettingsStore {
   Future<String?> read();
   Future<void> write(String value);
+
+  /// When the phone first gave no clear answer about the app's keys (see [LockController.unclearLasts]), or null.
+  Future<String?> readUnclear();
+  Future<void> writeUnclear(String? value);
+}
+
+/// Whether somebody's biometrics are the ones the app's keys were made for is not known now: nothing is given up, and trying again may help. The lock screen has the words for it (`unclear`).
+class KeysNotOpening extends StateError {
+  KeysNotOpening() : super('The keys give no clear answer.'); // l10n-ignore: never shown
 }
 
 class SecureLockSettingsStore implements LockSettingsStore {
@@ -84,6 +93,16 @@ class SecureLockSettingsStore implements LockSettingsStore {
   @override
   Future<void> write(String value) =>
       deviceBoundStorage.write(key: _key, value: value);
+
+  static const _unclearKey = 'biatec.lock.unclear';
+
+  @override
+  Future<String?> readUnclear() => deviceBoundStorage.read(key: _unclearKey);
+
+  @override
+  Future<void> writeUnclear(String? value) => value == null
+      ? deviceBoundStorage.delete(key: _unclearKey)
+      : deviceBoundStorage.write(key: _unclearKey, value: value);
 }
 
 /// Decides when the secure area is open.
@@ -223,10 +242,10 @@ class LockController extends ChangeNotifier {
       _set(AppLockState.noBiometric);
       return;
     }
-    if (status != BiometricStatus.available) {
-      _lastOutcome = status == BiometricStatus.unclear
-          ? BiometricOutcome.unclear
-          : BiometricOutcome.unavailable;
+    // Unclear is asked all the same: right after a biometric the platform may be able to tell.
+    if (status != BiometricStatus.available &&
+        status != BiometricStatus.unclear) {
+      _lastOutcome = BiometricOutcome.unavailable;
       _set(AppLockState.locked);
       return;
     }
@@ -257,6 +276,12 @@ class LockController extends ChangeNotifier {
         _clearMemory();
       }
     }
+    if (outcome == BiometricOutcome.unclear) {
+      _unclearLasts = await unclearLasts();
+      if (_disposed || attempt != _attempt) return;
+    } else if (outcome == BiometricOutcome.success) {
+      unawaited(_forgetUnclear());
+    }
     _lastOutcome = outcome;
     switch (outcome) {
       case BiometricOutcome.success:
@@ -271,6 +296,74 @@ class LockController extends ChangeNotifier {
       case BiometricOutcome.unclear:
         _set(AppLockState.locked);
     }
+  }
+
+  bool _unclearLasts = false;
+
+  /// Whether the phone has given no clear answer about the app's keys since before its last restart. The first time it is noted; an unlock ends it.
+  ///
+  /// A restart is seen by the time since the phone started. A clock that was set forward meanwhile looks the same, which does no harm: it only offers a choice to the user.
+  Future<bool> unclearLasts() async {
+    try {
+      final now = _now();
+      final up = now.steady;
+      if (up == null) return false;
+      final noted = [
+        for (final part in (await _store.readUnclear() ?? '').split('|'))
+          int.tryParse(part)
+      ];
+      final wall = now.wall.millisecondsSinceEpoch;
+      if (noted case [final int wallThen, final int upThen]) {
+        return up.inMilliseconds < upThen ||
+            (wall - up.inMilliseconds) - (wallThen - upThen) > 60 * 1000;
+      }
+      await _store.writeUnclear('$wall|${up.inMilliseconds}');
+    } on Object {
+      // Not known: the user is told to try again.
+    }
+    return false;
+  }
+
+  Future<void> _forgetUnclear() async {
+    try {
+      if (await _store.readUnclear() != null) await _store.writeUnclear(null);
+    } on Object {
+      // The next unlock does it.
+    }
+  }
+
+  /// The keys still give no clear answer after a restart, so the lock screen offers to go on without them.
+  bool get canGoOnWithoutKeys =>
+      _state == AppLockState.locked &&
+      _lastOutcome == BiometricOutcome.unclear &&
+      _unclearLasts;
+
+  bool _withoutKeys = false;
+
+  /// [AppLockState.biometricsChanged] is open because the user chose it ([goOnWithoutKeys]), not because the biometrics are known to have changed.
+  bool get withoutKeys =>
+      _withoutKeys && _state == AppLockState.biometricsChanged;
+
+  bool _givesUpKeys = false;
+
+  /// The user chose to go on, confirmed it with a biometric, and the keys gave no answer once more: whatever they protect is given up.
+  bool get givesUpKeys => _givesUpKeys && withoutKeys;
+
+  /// The user wants to go on although the keys do not open. Only shows the ways on; nothing is given up before one of them is confirmed.
+  void goOnWithoutKeys() {
+    if (!canGoOnWithoutKeys) return;
+    markBiometricsChanged();
+    _withoutKeys = true;
+    _notify();
+  }
+
+  /// Back from [goOnWithoutKeys] to the lock screen.
+  Future<void> tryKeysAgain() async {
+    if (!withoutKeys) return;
+    _withoutKeys = _givesUpKeys = _released = false;
+    _lastOutcome = null;
+    _set(AppLockState.locked);
+    await unlock();
   }
 
   /// Locks the secure area and clears what it holds in memory. A phone whose biometrics changed or that is compromised stays on its own screen.
@@ -297,6 +390,7 @@ class LockController extends ChangeNotifier {
   /// [unlock], [reauthenticate] and coming back to the app notice it (see [BiometricStatus.changed]), and so does whoever finds a key dead.
   void markBiometricsChanged() {
     _attempt++;
+    _withoutKeys = _givesUpKeys = false;
     _clearMemory();
     _set(AppLockState.biometricsChanged);
   }
@@ -401,6 +495,8 @@ class LockController extends ChangeNotifier {
   }
 
   /// A fresh biometric for the ways on after the phone's biometrics changed: restoring a backup, or going on without one ([reason] names it). Only in that state (the app is locked then, so [reauthenticate] refuses), and only a success counts.
+  ///
+  /// Throws [KeysNotOpening] when the keys do not say whose biometric it was, unless the user chose to give them up ([withoutKeys]). Should they answer then after all, it goes on as after any change.
   Future<bool> verifyForRestore([String? reason]) async {
     if (_state != AppLockState.biometricsChanged) return false;
     if (!_updateAllows()) return false;
@@ -408,14 +504,24 @@ class LockController extends ChangeNotifier {
     if (_state != AppLockState.biometricsChanged) return false;
     // The system prompt pauses the app: that is not a trip to the background.
     _reauthenticating++;
-    final BiometricOutcome outcome;
+    _givesUpKeys = false;
+    var outcome = BiometricOutcome.failed;
     try {
       outcome = await _ask(reason ?? LockTexts.of().text('reasonRestore'));
+      if (_withoutKeys &&
+          outcome == BiometricOutcome.success &&
+          await authenticator.status() == BiometricStatus.unclear) {
+        outcome = BiometricOutcome.unclear;
+      }
     } finally {
       _reauthenticating--;
     }
-    return outcome == BiometricOutcome.success &&
-        _state == AppLockState.biometricsChanged;
+    if (_state != AppLockState.biometricsChanged) return false;
+    if (outcome == BiometricOutcome.unclear) {
+      if (!_withoutKeys) throw KeysNotOpening();
+      return _givesUpKeys = true;
+    }
+    return outcome == BiometricOutcome.success;
   }
 
   /// Gives up, before the app opens to the biometrics enrolled now, what only the old ones may reach: the device keys and the history (`DeviceRelease`). When it throws, nothing opens.
@@ -428,9 +534,13 @@ class LockController extends ChangeNotifier {
   Future<void> prepareToAccept() async {
     if (_state != AppLockState.biometricsChanged || _released) return;
     switch (await authenticator.status()) {
-      case BiometricStatus.available:
+      case BiometricStatus.available when !givesUpKeys:
         return;
-      case BiometricStatus.changed:
+      case BiometricStatus.unclear when !givesUpKeys:
+        throw KeysNotOpening();
+      case BiometricStatus.changed ||
+            BiometricStatus.available ||
+            BiometricStatus.unclear:
         await beforeAccepting?.call();
         _released = true;
       case _:
@@ -465,6 +575,7 @@ class LockController extends ChangeNotifier {
       _released = false;
     }
     if (_disposed || _state != AppLockState.biometricsChanged) return;
+    _withoutKeys = _givesUpKeys = false;
     _lastOutcome = null;
     _set(AppLockState.locked);
     unawaited(unlock());
