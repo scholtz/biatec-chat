@@ -562,6 +562,37 @@ void main() {
       });
     }
 
+    // The Android service holds no wake lock: while the phone sleeps, timers stand still and only what the server sends wakes the app for a moment.
+    test('on a phone that sleeps, the pings of the server bring the own ones forward, one for each', () {
+      fakeAsync((fa) {
+        final socket = FakeHubSocket();
+        var asleep = Duration.zero;
+        final channel = DeviceChannel(
+          hubUri: Uri.parse('wss://oidc.example/hubs/device'),
+          ticket: () async => 't',
+          enrolled: () async => true,
+          now: () => epoch.add(fa.elapsed + asleep),
+          connector: (uri) => socket,
+        );
+        int pings() => socket.sent.where((m) => m == _frame({'type': 6})).length;
+        channel.start();
+        fa.flushMicrotasks();
+        for (var i = 1; i <= 40; i++) {
+          // A little less than the interval of the server, as the way of a message takes a different time each time.
+          asleep += const Duration(milliseconds: 14800);
+          socket.serverSends(_frame({'type': 6}));
+          fa.elapse(const Duration(milliseconds: 5));
+          expect(pings(), i);
+          // What follows at once (an answer) brings none.
+          socket.serverSends(_frame({'type': 6}));
+          fa.elapse(const Duration(milliseconds: 5));
+          expect(pings(), i);
+        }
+        channel.stop();
+        fa.flushMicrotasks();
+      });
+    });
+
     test('a server that goes silent is given up on', () {
       fakeAsync((fa) {
         var n = 0;

@@ -76,7 +76,7 @@ abstract class NetworkStatus {
 /// 1. A single-use ticket is fetched (`POST /devices/hub-ticket`, signed with the device token and the device proof) for every connection.
 /// 2. `wss://<oidc>/hubs/device?access_token=<ticket>` is opened with negotiation skipped. The ticket is in that URL, which is never logged and never put in an error.
 /// 3. The handshake `{"protocol":"json","version":1}` goes out and `{}` must come back; every later message is JSON ended by the record separator 0x1e, and a frame can hold several.
-/// 4. Invocations (type 1) become [DeviceEvent]s; a ping (type 6) goes out every [pingEvery] and one that comes in is never answered (the protocol asks for no answer, and two sides that answer each other never stop); like every message it shows that the server is there; a close (type 7) ends the connection, and the channel reconnects unless the server said `allowReconnect: false`. Unknown types and targets are ignored. The client never sends an invocation.
+/// 4. Invocations (type 1) become [DeviceEvent]s; a ping (type 6) goes out every [pingEvery]. One that comes in shows, like every message, that the server is there; it is not answered (the protocol asks for no answer, and two sides that answer each other never stop), it only brings the app's own ping forward when that is due soon; a close (type 7) ends the connection, and the channel reconnects unless the server said `allowReconnect: false`. Unknown types and targets are ignored. The client never sends an invocation.
 /// 5. After a connection ends it reconnects after 1, 2, 5, 10, then 30 seconds (plus up to 20 percent jitter), starting again at 1 second after a connection that lived [stableAfter]. There are no attempts while the phone has no network or the device is not enrolled.
 ///
 /// Nothing can wake an app that is not running: this channel only exists while the process does (the app in front, or the Android service the user turned on).
@@ -297,6 +297,7 @@ class DeviceChannel implements DeviceEventSource {
     final end = Completer<_End>();
     DateTime? connectedAt;
     Timer? pingTimer;
+    var lastPing = _now();
     Timer? silenceTimer;
     Timer? handshakeTimer;
     StreamSubscription<String>? sub;
@@ -325,6 +326,13 @@ class DeviceChannel implements DeviceEventSource {
       silenceTimer = Timer(silenceLimit, finish);
     }
 
+    void ping() {
+      lastPing = _now();
+      pingTimer?.cancel();
+      pingTimer = Timer(pingEvery, ping);
+      sendFrame({'type': 6});
+    }
+
     void handle(String text) {
       Object? decoded;
       try {
@@ -339,7 +347,8 @@ class DeviceChannel implements DeviceEventSource {
         handshaken = true;
         handshakeTimer?.cancel();
         connectedAt = _now();
-        pingTimer = Timer.periodic(pingEvery, (_) => sendFrame({'type': 6}));
+        lastPing = _now();
+        pingTimer = Timer(pingEvery, ping);
         touch();
         return;
       }
@@ -350,10 +359,14 @@ class DeviceChannel implements DeviceEventSource {
           if (target is! String || args is! List) return;
           final event = parseDeviceEvent(target, args.cast<Object?>());
           if (event != null && !_events.isClosed) _events.add(event);
+        case 6:
+          // Not an answer. While a phone sleeps, the timers of the app stand still and only what comes in wakes it, so the server would hear nothing and end the
+          // connection (the Android service holds no wake lock). By the clock, the app's own ping is due: it goes out now, at most once in half of [pingEvery].
+          if (_now().difference(lastPing) >= pingEvery ~/ 2) ping();
         case 7:
           // Reconnect unless the server said, in so many words, that it must not be done.
           finish(allowReconnect: decoded['allowReconnect'] != false);
-        // Pings are not answered: this side sends its own on a timer. Unknown types (completions, stream items, acknowledgements) are ignored: this client only listens.
+        // Unknown types (completions, stream items, acknowledgements) are ignored: this client only listens.
       }
     }
 

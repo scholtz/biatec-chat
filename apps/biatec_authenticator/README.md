@@ -273,7 +273,7 @@ here instead of being hidden.
 - `lib/channel/device_channel.dart` (`DeviceChannel`, a `DeviceEventSource`): a minimal SignalR JSON hub-protocol client over `web_socket_channel`, server to
   client only, no SignalR package. For every connection it fetches a fresh single-use ticket with `POST /devices/hub-ticket` (signed with the device token and the
   device proof, like every device call), connects `wss://<oidc>/hubs/device?access_token=<ticket>` through the pinned TLS client (`PinnedHttp.webSocketClient`),
-  sends the handshake, and handles invocations (type 1), pings (type 6, sent every 15 s and never answered) and close (type 7: reconnect unless `allowReconnect` is
+  sends the handshake, and handles invocations (type 1), pings (type 6, sent every 15 s; one that comes in is not answered, it only brings the app's own forward when at least half of that time has passed, for a phone that sleeps) and close (type 7: reconnect unless `allowReconnect` is
   `false`). Unknown message types and targets are ignored and an invocation is never sent. It reconnects after 1, 2, 5, 10, then 30 seconds plus up to 20 percent
   jitter, starting again at 1 second after a connection that lived 60 seconds, makes no attempt while there is no network or the device is not enrolled, and never
   logs the URL (it holds the ticket).
@@ -333,7 +333,7 @@ with the flag, set `CODE_SIGN_ENTITLEMENTS` to `ios/Runner/Runner-APNs.entitleme
 ### Tests
 
 - `test/channel/device_channel_test.dart`: against a local WebSocket server (handshake, an invocation delivered, two messages in one frame, a message cut across frames, pings
-  sent and never answered, close with and without reconnect, a new ticket for every connection, unknown targets ignored, a malformed `auth_req_id` ignored, no attempts when not enrolled) and with a
+  sent and not answered, close with and without reconnect, a new ticket for every connection, unknown targets ignored, a malformed `auth_req_id` ignored, no attempts when not enrolled) and with a
   fake clock (backoff 1, 2, 5, 10, 30 s, jitter at most 20 percent, reset after a 60 s connection, no attempts offline, silence timeout).
 - `test/push/push_test.dart`: the controller's effect for each event, the optional Apple registration, the in-app notice and the 5-second poll.
   `test/channel/local_notifier_test.dart`: the notification text is fixed and contains nothing from the payload. `test/channel/stay_connected_test.dart`: off starts no service,
