@@ -6,7 +6,10 @@ import 'package:biatec_authenticator/enrollment/widgets/enrollment_problem.dart'
 import 'package:biatec_authenticator/keys/key_security_level.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
+import '../security/fake_proof.dart';
 import 'texts_support.dart';
 
 void main() {
@@ -55,6 +58,22 @@ void main() {
     test('an unknown text is shown as it came, and English stays English', () {
       expect(sk.message('server said no'), 'server said no');
       expect(OnboardingTexts.en.message('Malformed enrollment response.'), 'Malformed enrollment response.');
+    });
+
+    test('a server that is not reached, without the text of the exception', () async {
+      final client = OidcEnrollmentClient(
+          proof: const FakeDeviceProof(),
+          baseUrl: 'http://oidc',
+          client: MockClient((_) async => throw http.ClientException('network is unreachable')));
+      for (final call in [
+        () => client.requestChallenge(loginToken: 't'),
+        () => client.requestRecoveryCode('d'),
+      ]) {
+        await expectLater(
+            call(),
+            throwsA(isA<EnrollmentException>().having((e) => sk.message(e.message), 'message',
+                'Biatec OIDC je nedostupný. Skontrolujte pripojenie a skúste to znova.')));
+      }
     });
 
     test('the real client messages are known', () {

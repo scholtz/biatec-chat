@@ -56,6 +56,8 @@ void main() {
         }));
     final e = await _post(c) as ApprovalException;
     expect(e.message, contains('device proof could not be made'));
+    // The exception's own text (a type name, "Bad state") is not for the user.
+    expect(e.message, endsWith('The device key could not sign. Try again.'));
     expect(e.message, isNot(contains('may or may not')));
     expect(e.offline, isFalse);
     expect(sent, 0);
