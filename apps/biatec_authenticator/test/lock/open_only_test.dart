@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../approvals/approval_test.dart' show vectorRequest;
+import '../codes/damaged_codes_test.dart' show VaultHelper, WatchingVault;
 import '../codes/support.dart';
 import '../security/fake_proof.dart';
 import '../settings/support.dart';
@@ -373,6 +374,74 @@ void main() {
       expect(await rig.vault.list(), hasLength(4));
     });
 
+    test('the preview counts only what will be added', () async {
+      final preview = (await service.openAfterBiometricsChanged(pass))!;
+      expect([for (final a in preview.toAdd) a.issuer],
+          ['Newer than the backup', 'Only in the backup']);
+      expect(preview.duplicates, 1);
+    });
+
+    test('no secret of this phone is in memory while the file is picked', () async {
+      files.waiting = Completer();
+      final vault = WatchingVault(rig);
+      final done = BackupService(
+              lock: rig.lock, vault: vault, files: files, codec: cheapCodec())
+          .openAfterBiometricsChanged(pass);
+      await pumpEventQueue();
+      expect(files.picks, 1);
+      expect(vault.read, hasLength(2));
+      expect(vault.read.every((a) => a.isWiped), isTrue);
+      files.waiting!.complete(files.next);
+      expect((await done)!.duplicates, 1);
+    });
+
+    test('accounts of a newer version of the app are not given up', () async {
+      final file = (jsonDecode(utf8.decode(rig.storage.bytes!)) as Map)
+          .cast<String, Object?>();
+      final newer = rig.storage.bytes = Uint8List.fromList(
+          utf8.encode(jsonEncode({...file, 'format': 2})));
+      await expectLater(
+          service.openAfterBiometricsChanged(pass),
+          throwsA(isA<BackupRefused>().having(
+              (e) => e.message, 'message', contains('Update the app'))));
+      await expectLater(
+          service.continueWithoutBackup(), throwsA(isA<VaultNewer>()));
+      expect(rig.storage.bytes, newer);
+      expect(rig.lock.state, AppLockState.biometricsChanged);
+    });
+
+    test('what still opens of a damaged vault stays', () async {
+      final helper = VaultHelper(rig);
+      await helper.damageRecord(0);
+      final preview = (await service.openAfterBiometricsChanged(pass))!;
+      expect((preview.replaces, preview.repairs), (false, true));
+      expect(await service.restoreIntoFreshVault(preview), 2);
+      await pumpEventQueue();
+      expect(await all(), [
+        ('Same', seed(2)),
+        ('Newer than the backup', seed(7)),
+        ('Only in the backup', seed(3)),
+      ]);
+    });
+
+    test('a restart later, a keystore that still does not say gives the accounts up', () async {
+      var up = const Duration(hours: 5);
+      final lock = LockController(
+          authenticator: rig.auth, store: MemoryLockStore(), steady: () => up);
+      addTearDown(lock.dispose);
+      await lock.unlock();
+      expect(lock.state, AppLockState.biometricsChanged);
+      rig.keys.platform.lossUnclear = true;
+      final service = BackupService(
+          lock: lock, vault: rig.vault, files: files, codec: cheapCodec());
+      await expectLater(
+          service.continueWithoutBackup(), throwsA(isA<VaultNotOpening>()));
+      expect(await rig.vault.list(), hasLength(2));
+      up = const Duration(minutes: 1);
+      expect(await service.continueWithoutBackup(), isTrue);
+      expect(await rig.vault.list(), isEmpty);
+    });
+
     test('a damaged vault is replaced: nothing could be added to it', () async {
       rig.storage.bytes = Uint8List.fromList([1, 2, 3]);
       final preview = (await service.openAfterBiometricsChanged(pass))!;
@@ -490,6 +559,21 @@ void main() {
       up = const Duration(hours: 1);
       await lock.unlock();
       expect(lock.canGoOnWithoutKeys, isTrue);
+    });
+
+    test('on an install without a key of its own the device keys are given up too', () async {
+      // Such a phone says "available": only the prompt shows that the keys do not answer.
+      auth.statusResult = BiometricStatus.available;
+      await lock.unlock();
+      restartPhone();
+      await lock.unlock();
+      lock.goOnWithoutKeys();
+      expect(
+          await BackupService(
+                  lock: lock, vault: rig.vault, files: FakeFiles())
+              .continueWithoutBackup(),
+          isTrue);
+      expect(events, ['release with 0 accounts']);
     });
 
     test('that answer after all give up nothing', () async {

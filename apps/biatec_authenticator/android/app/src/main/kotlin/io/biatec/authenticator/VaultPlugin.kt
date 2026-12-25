@@ -69,6 +69,11 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
     private class Once(private val result: MethodChannel.Result, private val main: Handler) {
         private val done = AtomicBoolean(false)
         fun success(value: Any?) { if (done.compareAndSet(false, true)) main.post { result.success(value) } }
+        /** Answers with an opened value and wipes it: the engine has its own copy when `success` returns. Also when nobody waits for it any more. */
+        fun opened(value: ByteArray) {
+            if (!done.compareAndSet(false, true)) return value.fill(0)
+            main.post { try { result.success(value) } finally { value.fill(0) } }
+        }
         fun error(code: String, message: String) { if (done.compareAndSet(false, true)) main.post { result.error(code, message, null) } }
     }
 
@@ -241,7 +246,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
                 result.success(head + cipher.iv + cipher.doFinal(data))
             } else {
                 val from = head.size + 12
-                result.success(cipher.doFinal(data, from, data.size - from))
+                result.opened(cipher.doFinal(data, from, data.size - from))
             }
         } catch (e: javax.crypto.AEADBadTagException) {
             result.error("bad_data", "A sealed value did not verify")
@@ -287,6 +292,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
         val existing = PerUseKey.find(alias(purpose)) as? SecretKey
         if (existing != null) return existing
         if (markers.getBoolean(purpose, false)) throw KeyPermanentlyInvalidatedException("The key is gone")
+        if (purpose == "secret") session.beforeMaking()
         val hasStrongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
         val created = try {
             generate(purpose, hasStrongBox)

@@ -46,8 +46,12 @@ public class VaultPlugin: NSObject, FlutterPlugin {
             return lost
         case "deleteKeys":
             for purpose in ["metadata", "secret"] {
-                SecItemDelete(keyQuery(purpose) as CFDictionary)
-                SecItemDelete(markerQuery(purpose) as CFDictionary)
+                for query in [keyQuery(purpose), markerQuery(purpose)] {
+                    let status = SecItemDelete(query as CFDictionary)
+                    guard status == errSecSuccess || status == errSecItemNotFound else {
+                        return FlutterError(code: "keystore_error", message: "The keychain did not delete the key", details: nil)
+                    }
+                }
             }
             return nil
         case "seal", "open":
@@ -212,8 +216,11 @@ public class VaultPlugin: NSObject, FlutterPlugin {
                 return FlutterError(code: "auth_failed", message: "The biometric check did not succeed", details: nil)
             case errSecItemNotFound:
                 return FlutterError(code: "biometrics_changed", message: "The vault key was invalidated", details: nil)
-            default:
+            case errSecDecode, errSecParam:
                 return FlutterError(code: "bad_data", message: "A sealed value did not verify", details: nil)
+            default:
+                // Not known: it must not count as damaged, or the user would be offered to give up accounts that may open the next time.
+                return FlutterError(code: "keystore_error", message: "The keystore could not do that", details: nil)
             }
         }
         defer { plain.resetBytes(in: 0..<plain.count) }

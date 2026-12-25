@@ -30,6 +30,9 @@ class FakeFiles implements BackupFiles {
   bool offered = true;
 
   @override
+  Future<void> deleteCopies({Duration? olderThan}) async {}
+
+  @override
   Future<bool> share(Uint8List bytes, String fileName) async {
     shared.add((Uint8List.fromList(bytes), fileName));
     return offered;

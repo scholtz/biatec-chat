@@ -39,7 +39,7 @@ class _Keys extends SoftwareKeyStore {
   bool fail = false;
 
   @override
-  Future<void> deleteKeys() async {
+  Future<void> deleteKeys({bool keepLock = false}) async {
     if (fail) throw StateError('busy');
     deletes++;
   }
@@ -107,6 +107,17 @@ void main() {
                 deviceToken: 't',
                 attestation: attestation('alice', iss: 'https://other.test'))),
         isFalse);
+  });
+
+  test('the note says when the user went on without keys', () async {
+    final record = enrolled('old', 'alice');
+    await release.release();
+    await release.pending(record);
+    expect(release.withoutKeys, isFalse);
+    await release.release(withoutKeys: true);
+    final next = DeviceRelease(keys: keys, enrollment: store);
+    expect(await next.pending(record), isTrue);
+    expect(next.withoutKeys, isTrue);
   });
 
   test('a failure is told, and leaves the history hidden', () async {
@@ -187,6 +198,35 @@ void main() {
       expect(find.byKey(const Key('enroll-again')), findsNothing);
       expect(await storage.read(key: releasedStorageKey), isNull);
       semantics.dispose();
+      await rig.dispose(tester);
+    });
+
+    testWidgets('after going on without keys the notice does not say that fingerprints changed',
+        (tester) async {
+      final auth = FakeAuthenticator()
+        ..statusResult = BiometricStatus.unclear
+        ..outcome = BiometricOutcome.unclear;
+      var up = const Duration(hours: 5);
+      final lock = LockController(
+          authenticator: auth, store: MemoryLockStore(), steady: () => up);
+      addTearDown(lock.dispose);
+      final rig = ShellRig();
+      await rig.pump(tester, lock: lock);
+      await tester.pumpAndSettle();
+      up = const Duration(minutes: 1);
+      await lock.unlock();
+      lock.goOnWithoutKeys();
+      expect(await rig.codes.services.backup.continueWithoutBackup(), isTrue);
+      auth
+        ..statusResult = BiometricStatus.available
+        ..outcome = BiometricOutcome.success;
+      await lock.unlock();
+      await tester.pumpAndSettle();
+      await lock.unlock();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('enroll-again')), findsOneWidget);
+      expect(find.textContaining('went on without the keys'), findsOneWidget);
+      expect(find.textContaining('faces on this phone changed'), findsNothing);
       await rig.dispose(tester);
     });
 

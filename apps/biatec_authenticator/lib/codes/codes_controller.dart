@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../totp/core/otp_account.dart';
+import '../totp/core/otp_generator.dart';
+import '../totp/totp_texts.dart';
 import '../totp/vault/totp_vault.dart';
 import '../totp/vault/vault_key_store.dart';
 import 'codes_services.dart';
@@ -40,6 +42,11 @@ class CodesController extends ChangeNotifier {
   CodesPhase _phase = CodesPhase.loading;
   CodesPhase get phase => _phase;
 
+  bool _damaged = false;
+
+  /// The saved accounts are damaged (or older than what this phone has seen): trying again will not help, [startOver] does. Never set for a failure that may pass.
+  bool get damaged => _damaged;
+
   String? _problem;
 
   /// Why the list could not be opened, in words for the user.
@@ -71,6 +78,42 @@ class CodesController extends ChangeNotifier {
   bool get tapToReveal => _tapToReveal;
 
   DateTime? _latestSeen;
+
+  /// A saved time that is later than the clock says now: the clock was fast then, or it is behind now. It hides the codes ([clockIsDoubted]) until that is settled, and is no floor of its own.
+  DateTime? _savedAhead;
+
+  static bool _plausible(DateTime now, DateTime? seen) =>
+      OtpGenerator.clockIsPlausible(now, notBefore: seen);
+
+  /// Whether time-based codes must not be shown at [now]: the clock is before the first release, or well before a time codes were shown at. The second ends as soon as the server's time agrees with the phone's, or the user says that the clock is right ([confirmClock]).
+  bool clockIsDoubted(DateTime now) {
+    if (!_plausible(now, null)) return true;
+    return !_plausible(now, _savedAhead ?? _latestSeen) &&
+        _serverAgrees != true;
+  }
+
+  bool? get _serverAgrees =>
+      services.serverClock.agrees(OtpGenerator.clockSlack);
+
+  /// Whether the user can say that the clock is right: not when it cannot be, or when the server says that it is not.
+  bool canConfirmClock(DateTime now) =>
+      _plausible(now, null) && _serverAgrees != false;
+
+  /// The user looked at the clock and says that it is right: what was seen before counts no more.
+  Future<void> confirmClock() async {
+    final now = services.clock();
+    if (!canConfirmClock(now)) return;
+    final saved = _settleClock(now);
+    _notify();
+    await saved;
+  }
+
+  /// [now] is right, so a later time seen before was the wrong one.
+  Future<void> _settleClock(DateTime now) {
+    _savedAhead = null;
+    _latestSeen = now;
+    return _saveSeen(now);
+  }
 
   /// The latest time codes were shown at (see `OtpGenerator.clockIsPlausible`), or null.
   DateTime? get latestSeen => _latestSeen;
@@ -123,15 +166,18 @@ class CodesController extends ChangeNotifier {
     final epoch = ++_epoch;
     _phase = CodesPhase.loading;
     _problem = null;
+    _damaged = false;
     _notify();
     try {
       _tapToReveal = await services.prefs.readTapToReveal();
       final seen = await services.prefs.readLatestSeen();
       final now = services.clock();
       // Saved while the clock ran ahead: forget it, so the corrected clock is trusted again.
-      _latestSeen =
+      final kept =
           seen != null && seen.isAfter(now.add(aheadLimit)) ? null : seen;
-      _persistedSeen = _latestSeen;
+      _savedAhead = _plausible(now, kept) ? null : kept;
+      _latestSeen = _savedAhead == null ? kept : null;
+      _persistedSeen = kept;
       final infos = await services.vault.list();
       final loaded = <CodeEntry>[];
       try {
@@ -160,29 +206,64 @@ class CodesController extends ChangeNotifier {
       _fail(CodesTexts.of().text('authFailedTryAgain'));
     } on VaultNotOpening {
       _fail(CodesTexts.of().text('notOpening'));
+    } on VaultNewer {
+      _fail(TotpTexts.of().text('vaultNewer'));
     } on VaultRolledBack {
-      _fail(CodesTexts.of().text('rolledBack'));
+      _fail(CodesTexts.of().text('rolledBack'), damaged: true);
     } on VaultCorrupt {
-      _fail(CodesTexts.of().text('corrupt'));
+      _fail(CodesTexts.of().text('corrupt'), damaged: true);
     } on Object {
       _fail(CodesTexts.of().text('openFailed'));
     }
     _notify();
   }
 
-  void _fail(String message) {
+  void _fail(String message, {bool damaged = false}) {
     _wipeEntries();
     _phase = CodesPhase.failed;
     _problem = message;
+    _damaged = damaged;
+  }
+
+  /// Gives up what is damaged of the saved accounts, keeps every one that still opens, and shows the list. Only after the user was told what it means. A vault that is whole is not touched.
+  Future<void> startOver() async {
+    try {
+      await services.vault.startOver();
+    } on VaultBiometricsChanged {
+      services.lock.markBiometricsChanged();
+      rethrow;
+    }
+    await load();
+  }
+
+  /// [startOver] after a fresh fingerprint, for the user who has no backup. False when it was refused; nothing was changed then.
+  Future<bool> goOnWithoutDamaged() async {
+    if (!await services.lock
+        .reauthenticate(CodesTexts.of().text('goOnReason'))) {
+      return false;
+    }
+    await startOver();
+    return true;
   }
 
   /// Notes that codes were shown at [now]; the highest time seen is kept in memory, and saved at most every [saveSeenEvery].
+  ///
+  /// A time that the server says is wrong is not noted: it would hide the codes once the clock is right.
   Future<void> noteShownAt(DateTime now) async {
+    if (clockIsDoubted(now) || _serverAgrees == false) return;
+    if (!_plausible(now, _savedAhead ?? _latestSeen)) {
+      // Not doubted, so the server agrees with the clock.
+      return _settleClock(now);
+    }
     final seen = _latestSeen;
     if (seen != null && !now.isAfter(seen)) return;
     _latestSeen = now;
     final saved = _persistedSeen;
     if (saved != null && now.difference(saved) < saveSeenEvery) return;
+    await _saveSeen(now);
+  }
+
+  Future<void> _saveSeen(DateTime now) async {
     _persistedSeen = now;
     try {
       await services.prefs.writeLatestSeen(now);
@@ -201,7 +282,7 @@ class CodesController extends ChangeNotifier {
     }
   }
 
-  /// Saves [account] (the vault seals it; a fingerprint may be asked). A copy of an account already in the list is refused, and so is any add while the list could not be opened (the list would then show only the new account). The caller wipes its own [account].
+  /// Saves [account] (the vault seals it; a fingerprint may be asked). A copy of an account already in the list is refused, and so is any add while the list could not be opened (the list would then show only the new account). That holds for a damaged vault too: only [startOver] gives anything up, after the user was told. The caller wipes its own [account].
   Future<CodeEntry> add(OtpAccount account) {
     final turn = _addQueue.then((_) => _addNow(account));
     _addQueue = turn.then<void>((_) {}, onError: (Object _) {});

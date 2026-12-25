@@ -95,6 +95,7 @@ class _PassphraseFields extends StatelessWidget {
         obscureText: !shown,
         autocorrect: false,
         enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
         onChanged: (_) => onChanged(),
         decoration: InputDecoration(
           labelText: t.text('passphrase'),
@@ -149,6 +150,7 @@ class _PassphraseFields extends StatelessWidget {
           obscureText: !shown,
           autocorrect: false,
           enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
           onChanged: (_) => onChanged(),
           decoration: InputDecoration(labelText: t.text('typeAgain')),
         ),
@@ -331,8 +333,10 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
     widget.controller?.addListener(_onList);
   }
 
+  bool get _damaged => _added == null && (widget.controller?.damaged ?? false);
+
   void _onList() {
-    if (mounted && _preview != null && !_busy) setState(() {});
+    if (mounted && !_busy) setState(() {});
   }
 
   @override
@@ -354,12 +358,15 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
     try {
       _preview?.wipe();
       _preview = null;
+      await widget.controller?.settled;
       final existing = widget.controller == null
           ? const <OtpAccount>[]
           : [for (final e in widget.controller!.entries) e.account];
       final preview = widget.afterBiometricsChanged
           ? await widget.service.openAfterBiometricsChanged(_pass.text)
-          : await widget.service.open(_pass.text, existing: existing);
+          : await widget.service.open(_pass.text,
+              existing: existing,
+              repairs: widget.controller?.damaged ?? false);
       if (!mounted) {
         preview?.wipe();
         return;
@@ -395,6 +402,13 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
       } else {
         // An account leaves the preview once it is in the list, so a retry after a failure adds only the rest.
         await widget.controller!.settled;
+        if (widget.controller!.damaged) {
+          // Damaged since the preview, which did not say so: read it anew.
+          if (!preview.repairs) {
+            throw AddRefused(CodesTexts.of().text('damagedSince'));
+          }
+          await widget.controller!.startOver();
+        }
         for (final a in List<OtpAccount>.of(preview.toAdd)) {
           final already =
               widget.controller!.entries.any((e) => a.isDuplicateOf(e.account));
@@ -445,6 +459,9 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
     final duplicates = preview == null
         ? 0
         : preview.duplicates + preview.toAdd.length - fresh.length;
+    // Nothing to add, and this screen is the way back into the app.
+    final goesOn =
+        widget.afterBiometricsChanged && (preview?.allHere ?? false);
     // No way out while the work runs: leaving would wipe the accounts being added.
     return PopScope(
         canPop: !_busy,
@@ -453,7 +470,8 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
           body: ListView(
             padding: const EdgeInsets.all(AppSpacing.m),
             children: [
-              if (widget.afterBiometricsChanged)
+              if (widget.afterBiometricsChanged ||
+                  (preview?.repairs ?? _damaged))
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.m),
                   child: Text(
@@ -461,7 +479,9 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
                           ? 'afterBiometrics'
                           : preview.replaces
                               ? 'restoreReplaces'
-                              : 'restoreAdds'),
+                              : preview.repairs
+                                  ? 'restoreRepairs'
+                                  : 'restoreAdds'),
                       key: const Key('restore-after-change')),
                 ),
               _PassphraseFields(
@@ -533,10 +553,12 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
                 const SizedBox(height: AppSpacing.m),
                 FilledButton(
                   key: const Key('restore-apply'),
-                  onPressed: _busy || fresh.isEmpty ? null : _apply,
-                  child: Text(t.text(preview.replaces
-                      ? 'restoreThese'
-                      : 'addThese')),
+                  onPressed: _busy || (fresh.isEmpty && !goesOn) ? null : _apply,
+                  child: Text(t.text(goesOn
+                      ? 'continue'
+                      : preview.replaces
+                          ? 'restoreThese'
+                          : 'addThese')),
                 ),
               ],
             ],

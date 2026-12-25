@@ -107,7 +107,7 @@ class _NoProof implements DeviceProofSigner {
 /// A keystore that cannot delete.
 class _StuckKeys extends FakeTwoKeyStore {
   @override
-  Future<void> deleteKeys() async => throw StateError('keystore busy');
+  Future<void> deleteKeys({bool keepLock = false}) async => throw StateError('keystore busy');
 }
 
 /// A browser that answers when the test says so.

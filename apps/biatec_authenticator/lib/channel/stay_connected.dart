@@ -24,6 +24,9 @@ abstract class StayConnectedPlatform {
   /// Stops the service, and forgets that it should run after a boot.
   Future<void> stopService();
 
+  /// Stops the service and deletes everything kept for it: the choice, the texts, that the battery question was asked. For "Erase everything".
+  Future<void> forget();
+
   /// True when the battery optimisation exemption was never offered and the app is not exempt; it then counts as offered, so it is asked once.
   Future<bool> takeBatteryOffer();
 
@@ -66,6 +69,11 @@ class MethodChannelStayConnected implements StayConnectedPlatform {
 
   @override
   Future<void> stopService() => _channel.invokeMethod('stopService');
+
+  @override
+  Future<void> forget() async {
+    if (supported) await _channel.invokeMethod<void>('forget');
+  }
 
   @override
   Future<bool> takeBatteryOffer() async =>
@@ -136,6 +144,18 @@ class StayConnectedController extends ChangeNotifier {
       // Kept for this run; the next load reads the old value.
     }
     await _follow();
+  }
+
+  /// Stops the service and deletes the choice and what is kept with it. Throws when that failed.
+  Future<void> forget() {
+    if (!supported) return Future<void>.value();
+    final done = _queue.then((_) async {
+      await platform.forget();
+      _enabled = false;
+      notifyListeners();
+    });
+    _queue = done.then<void>((_) {}, onError: (Object _) {});
+    return done;
   }
 
   /// Whether to offer the battery exemption now: once, after the first time the setting is turned on.

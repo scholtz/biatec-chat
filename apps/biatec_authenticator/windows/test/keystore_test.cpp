@@ -117,7 +117,27 @@ int main(int argc, char** argv) {
     Check(CheckPin(pin) == PinCheck::kAccepted && CheckPin(wrong) == PinCheck::kRefused, "the PIN check");
     Check(Verify(presence, data, Sign(Use::kPresence, data)), "the presence signature verifies");
 
+    printf("-- the two parts of an erase\n");
+    pair = CreateFreshPair(&pin);
+    DeleteDeviceKeys();
+    e = Exists();
+    Check(!e.approval && !e.presence && e.lock, "only the lock key is left");
+    Check(CheckPin(pin) == PinCheck::kAccepted && CheckPin(wrong) == PinCheck::kRefused, "the PIN still opens the app");
+    Check(CodeOf([] { const std::wstring p = L"246810"; Sign(Use::kApproval, {1}, &p); }) == "key_missing", "nothing can be approved");
+    if (!tpm) {
+      // Held open without sharing: Windows refuses to delete it.
+      const HANDLE held = CreateFileW(PinPath(false).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+      Check(held != INVALID_HANDLE_VALUE && CodeOf([] { DeleteLock(); }) == "key_failed", "software: a PIN that cannot be deleted is told");
+      CloseHandle(held);
+      Check(Exists().lock && CheckPin(pin) == PinCheck::kAccepted, "software: and still opens the app");
+    }
+    DeleteLock();
+    PinRecord left;
+    Check(!Exists().lock && !ReadPinRecord(&left), "the lock key and the PIN are gone");
+    Check(CodeOf([] { DeleteLock(); }) == "", "deleting them again is no error");
+
     printf("-- delete\n");
+    CreateFreshPair(&pin);
     DeleteAll();
     e = Exists();
     Check(!e.approval && !e.presence && !e.lock, "nothing left");

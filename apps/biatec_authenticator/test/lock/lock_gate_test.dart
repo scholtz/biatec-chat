@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:biatec_authenticator/approvals/approval_screen.dart';
 import 'package:biatec_authenticator/approvals/history_screen.dart';
 import 'package:biatec_authenticator/approvals/pending_screen.dart';
@@ -291,11 +293,12 @@ void main() {
       await rig.dispose(tester);
     });
 
-    for (final (what, unknown) in <(String, void Function(ShellRig, FakeAuthenticator))>[
-      ('the biometric', (_, auth) => auth.outcome = BiometricOutcome.unclear),
-      ('the vault', (rig, _) => rig.codes.keys.platform.lossUnclear = true),
+    for (final (what, says, unknown) in <(String, String, void Function(ShellRig, FakeAuthenticator))>[
+      ('the biometric gives no clear answer', 'restart the phone', (_, auth) => auth.outcome = BiometricOutcome.unclear),
+      ('the vault gives no clear answer', 'restart the phone', (rig, _) => rig.codes.keys.platform.lossUnclear = true),
+      ('the accounts are of a newer version of the app', 'Update the app', (rig, _) => rig.codes.storage.bytes = Uint8List.fromList('{"format":2}'.codeUnits)),
     ]) {
-      testWidgets('Continue while $what gives no clear answer says what helps, as the lock screen does', (tester) async {
+      testWidgets('Continue while $what says what helps, and gives nothing up', (tester) async {
         final auth = FakeAuthenticator()..changed = true;
         final lock = newLock(auth);
         final rig = ShellRig();
@@ -307,7 +310,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirm-continue')));
         await tester.pumpAndSettle();
-        expect(find.textContaining('restart the phone'), findsOneWidget);
+        expect(find.textContaining(says), findsOneWidget);
         expect(lock.state, AppLockState.biometricsChanged);
         expect(auth.changed, isTrue);
         await rig.dispose(tester);

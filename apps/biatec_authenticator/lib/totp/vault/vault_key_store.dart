@@ -48,6 +48,11 @@ class VaultRolledBack extends VaultCorrupt {
       : super('The vault file is older than a version already seen.');
 }
 
+/// The vault file was written by a newer version of the app. It is not damaged: nothing may be given up, and the app must be updated.
+class VaultNewer extends VaultException {
+  const VaultNewer() : super('The vault file is of a newer version.');
+}
+
 /// Hardware-backed AES-256-GCM, used by the vault to seal values.
 ///
 /// The keys never leave the keystore. [seal] returns an opaque sealed value (on Android `nonce || ciphertext || tag`, on iOS an ECIES message) made with a fresh nonce inside the platform, never one the caller chose; [aad] is authenticated with it, so a sealed value only opens with the same [aad] it was sealed with. Opening a [VaultKeyPurpose.secret] value (and sealing one) needs the user's biometric.
@@ -101,7 +106,8 @@ class PlatformVaultKeyStore implements VaultKeyStore {
         'cancel': texts.text('cancelButton'),
       });
       if (out == null) {
-        throw const VaultCorrupt('The keystore returned nothing.');
+        // Says nothing about the value: it must not count as damaged.
+        throw const VaultException('The keystore returned nothing.');
       }
       // The engine hands over a reply as a view that cannot be modified (seen on Android), and the caller has to be able to wipe an opened secret: it gets its own copy. What stays behind cannot be wiped from here: the engine's reply buffer, the arrays of the native side and the encoded message of a [seal] live until their memory is reused.
       return Uint8List.fromList(out);
@@ -177,6 +183,8 @@ class PlatformVaultKeyStore implements VaultKeyStore {
   Future<void> deleteKeys() async {
     try {
       await _channel.invokeMethod('deleteKeys');
+    } on MissingPluginException {
+      // A Windows build has no vault keys, so there is nothing to delete.
     } on PlatformException {
       throw const VaultException('The keystore could not do that.');
     }

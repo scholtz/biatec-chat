@@ -137,6 +137,7 @@ void main() {
       await store.signPresence(Uint8List(1));
       await store.signApproval(Uint8List(1), promptTitle: 't', promptSubtitle: 's');
       await store.deleteKeys();
+      await store.deleteKeys(keepLock: true);
       await store.deleteLegacyKey('old-alias');
       expect([for (final c in calls) '${c.method} ${c.arguments is Map ? ((c.arguments as Map).keys.toList()..sort()).join(',') : ''}'], [
         'generateKeys ',
@@ -146,9 +147,11 @@ void main() {
         'signPresence data',
         'signApproval cancel,data,subtitle,title',
         'deleteKeys ',
+        'deleteKeys keepLock',
         'delete alias',
       ]);
       expect([for (final c in calls.where((c) => c.method == 'load')) (c.arguments as Map)['use']], ['approval', 'presence']);
+      expect((calls.lastWhere((c) => c.method == 'deleteKeys').arguments as Map)['keepLock'], isTrue);
     });
 
     test('KeystorePlugin.kt and KeystorePlugin.swift understand every name and value the Dart side sends', () {
@@ -234,7 +237,12 @@ void main() {
       expect(flat(keystoreCpp), contains('if (found.store == Store::kSoftware) return CheckKeptPin(pin);'));
       expect(flat(keystoreCpp), contains('if (!ReadPinRecord(&record)) return PinCheck::kRefused;'), reason: 'no record: nothing is accepted');
       expect(flat(keystoreCpp), contains('return PinCheck::kLocked;'));
-      expect(flat(keystoreCpp), contains('DeletePinRecord(); if (failure) throw *failure;'));
+      expect(flat(keystoreCpp), contains('DeletePinRecord(); DeleteKeys({Use::kApproval, Use::kPresence, Use::kLock});'));
+      // An erase takes what opens the app apart from the device keys, and last (test/privacy/privacy_test.dart).
+      expect(flat(keystoreCpp), contains('void DeleteDeviceKeys() { std::lock_guard<std::mutex> lock(g_keys); DeleteKeys({Use::kApproval, Use::kPresence}); }'));
+      expect(cpp, contains('BoolArg(args, "keepLock")'));
+      expect(flat(cpp), contains('method == "forget"'));
+      expect(cpp, contains('keystore::DeleteLock();'));
       expect(keystoreCpp, contains('"The software key can be exported."'), reason: 'a software key that can be exported is refused');
       for (final code in ['prompt_active', 'cancelled', 'key_missing', 'no_biometrics', 'locked_out', 'auth_failed']) {
         expect(cpp, contains('"$code"'), reason: 'C++ error $code');
@@ -304,7 +312,7 @@ void main() {
       expect(flat(keystoreCpp), contains('pair.approval = CreateAndDescribe(store, provider, Use::kApproval, pin);'));
       expect(flat(keystoreCpp), contains('if (pin != nullptr) CreateLock(store, provider, *pin);'));
       expect(flat(keystoreCpp), contains('Create(provider, use, store == Store::kTpm ? pin : nullptr);'), reason: 'only the TPM takes the PIN as a usage secret');
-      expect(flat(keystoreCpp), contains('for (const Use use : {Use::kApproval, Use::kPresence, Use::kLock})'), reason: 'a new enrollment and an erase remove the lock key too');
+      expect(flat(keystoreCpp), contains('DeleteKeys({Use::kApproval, Use::kPresence, Use::kLock});'), reason: 'a new enrollment and an erase remove the lock key too');
       expect(cpp, contains('SecureZeroMemory'));
       expect(cpp, contains('"pin"'), reason: 'the argument the Dart side sends');
     });

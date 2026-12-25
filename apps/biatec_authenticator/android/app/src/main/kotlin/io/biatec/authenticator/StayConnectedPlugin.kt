@@ -48,6 +48,11 @@ class StayConnectedPlugin(private val context: Context) : FlutterPlugin, MethodC
                 context.stopService(Intent(context, StayConnectedService::class.java))
                 result.success(null)
             }
+            // "Erase everything": the service stops and nothing is kept for it.
+            "forget" -> {
+                context.stopService(Intent(context, StayConnectedService::class.java))
+                if (prefs.forget()) result.success(null) else result.error("not_saved", "The choice could not be deleted", null)
+            }
             "takeBatteryOffer" -> {
                 val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
                 val exempt = power.isIgnoringBatteryOptimizations(context.packageName)

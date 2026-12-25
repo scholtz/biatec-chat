@@ -43,6 +43,9 @@ class CodesTexts extends Texts {
     'clockResetMessage':
         'The date is earlier than one this app has already seen, so time-based codes would be wrong and are hidden. '
             'Turn on automatic date and time in your phone\'s settings.',
+    'clockResetConfirm':
+        'Your phone says it is {now}. If that is right, show the codes again.',
+    'clockIsRight': 'The time is right',
     'clockOffTitle': 'Your phone\'s clock is off',
     'clockOffMessage':
         'It is {offBy} from the server. Codes made from a wrong clock are refused by the service. '
@@ -90,9 +93,18 @@ class CodesTexts extends Texts {
     'notOpening':
         'Your phone does not open the codes right now. Nothing was deleted. Lock the phone, unlock it with its PIN or your fingerprint, then try again. If that does not help, restart the phone.',
     'rolledBack':
-        'The saved accounts are older than what this phone has seen, so they are not opened. Restore them from your backup file.',
+        'The saved accounts are older than what this phone has seen, so they are not opened. Restore them from your backup file, or go on without them.',
     'corrupt':
-        'The saved accounts are damaged, so they are not opened. Restore them from your backup file.',
+        'Saved accounts are damaged, so the list is not opened. Trying again will not repair them. Restore them from your backup file, or go on with the accounts that still open.',
+    'goOn': 'Go on without the damaged accounts',
+    'goOnTitle': 'Go on without the damaged accounts?',
+    'goOnMessage':
+        'The accounts that still open stay. The others are deleted from this phone, and that can be all of them. If you have a backup file, restore from it instead.',
+    'goOnWarning':
+        'This cannot be undone. Without a backup you have to set up the deleted accounts again at each service.',
+    'goOnReason': 'Delete the damaged accounts',
+    'damagedSince':
+        'The accounts on this phone turned out to be damaged. Nothing was changed. Go back to the list to see what you can do.',
     'openFailed': 'The saved accounts could not be opened. Try again.',
     'addWhileFailed':
         'Your saved accounts could not be opened, so nothing can be added. Try opening them again first.',
@@ -191,6 +203,8 @@ class CodesTexts extends Texts {
         'The accounts that were on this phone cannot be opened any more. The accounts in the file replace them.',
     'restoreAdds':
         'The accounts on this phone can still be opened, so they stay as they are. The accounts in the file are added; one that is already here is not added again.',
+    'restoreRepairs':
+        'Accounts on this phone are damaged. Those that still open stay, the others are deleted, and the accounts in the file are added; one that is already here is not added again.',
     'nothingAdded': 'Nothing was added',
     'notAllAdded': 'Not every account was added',
     'restored': 'Restored',
@@ -235,6 +249,9 @@ class CodesTexts extends Texts {
     'clockResetTitle': 'Hodiny telefónu zrejme ukazujú nesprávny čas',
     'clockResetMessage':
         'Dátum je skorší než dátum, ktorý táto aplikácia už zaznamenala. Časové kódy by preto boli nesprávne a sú skryté. V nastaveniach telefónu zapnite automatický dátum a čas.',
+    'clockResetConfirm':
+        'Telefón ukazuje {now}. Ak je to správne, zobrazte kódy znova.',
+    'clockIsRight': 'Čas je správny',
     'clockOffTitle': 'Hodiny telefónu nejdú presne',
     'clockOffMessage':
         'Oproti serveru {offBy}. Kódy vytvorené podľa nesprávnych hodín služba odmietne. '
@@ -279,9 +296,18 @@ class CodesTexts extends Texts {
     'notOpening':
         'Telefón teraz neotvorí kódy. Nič sa nevymazalo. Zamknite telefón, odomknite ho PIN kódom alebo odtlačkom prsta a skúste to znova. Ak to nepomôže, reštartujte telefón.',
     'rolledBack':
-        'Uložené účty sú staršie než tie, ktoré už tento telefón zaznamenal, preto sa neotvoria. Obnovte ich zo záložného súboru.',
+        'Uložené účty sú staršie než tie, ktoré už tento telefón zaznamenal, preto sa neotvoria. Obnovte ich zo záložného súboru alebo pokračujte bez nich.',
     'corrupt':
-        'Uložené účty sú poškodené, preto sa neotvoria. Obnovte ich zo záložného súboru.',
+        'Niektoré uložené účty sú poškodené, preto sa zoznam neotvorí. Ďalší pokus ich neopraví. Obnovte ich zo záložného súboru alebo pokračujte s účtami, ktoré sa ešte dajú otvoriť.',
+    'goOn': 'Pokračovať bez poškodených účtov',
+    'goOnTitle': 'Pokračovať bez poškodených účtov?',
+    'goOnMessage':
+        'Účty, ktoré sa ešte dajú otvoriť, zostanú. Ostatné sa z tohto telefónu vymažú, a môžu to byť aj všetky. Ak máte záložný súbor, radšej ich z neho obnovte.',
+    'goOnWarning':
+        'Vymazanie sa nedá vrátiť späť. Bez zálohy si vymazané účty musíte v každej službe nastaviť znova.',
+    'goOnReason': 'Vymazať poškodené účty',
+    'damagedSince':
+        'Ukázalo sa, že účty v tomto telefóne sú poškodené. Nič sa nezmenilo. Vráťte sa do zoznamu a pozrite sa, čo môžete urobiť.',
     'openFailed': 'Uložené účty sa nepodarilo otvoriť. Skúste to znova.',
     'addWhileFailed':
         'Vaše uložené účty sa nepodarilo otvoriť, preto sa nedá nič pridať. Najprv ich skúste otvoriť znova.',
@@ -378,6 +404,8 @@ class CodesTexts extends Texts {
         'Účty, ktoré boli v tomto telefóne, sa už nedajú otvoriť. Nahradia ich účty zo súboru.',
     'restoreAdds':
         'Účty v tomto telefóne sa stále dajú otvoriť, preto zostanú bez zmeny. Účty zo súboru sa k nim pridajú; ten, ktorý tu už je, sa nepridá znova.',
+    'restoreRepairs':
+        'Niektoré účty v tomto telefóne sú poškodené. Tie, ktoré sa ešte dajú otvoriť, zostanú, ostatné sa vymažú a pridajú sa účty zo súboru; ten, ktorý tu už je, sa nepridá znova.',
     'nothingAdded': 'Nič sa nepridalo',
     'notAllAdded': 'Nepridali sa všetky účty',
     'restored': 'Obnovené',

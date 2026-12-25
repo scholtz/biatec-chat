@@ -221,6 +221,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           controller: _link,
           autocorrect: false,
           enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
           keyboardType: TextInputType.url,
           minLines: 2,
           maxLines: 4,
@@ -259,6 +260,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           controller: _secret,
           autocorrect: false,
           enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
           decoration: InputDecoration(
               labelText: _t.text('setupKey'),
               helperText: _t.text('setupKeyHelp')),

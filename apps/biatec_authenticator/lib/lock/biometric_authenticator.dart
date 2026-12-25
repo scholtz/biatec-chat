@@ -55,6 +55,9 @@ abstract class BiometricAuthenticator {
   /// The biometrics enrolled now are the ones that count from here on: [BiometricStatus.changed] ends. Throws when the platform could not note it.
   Future<void> acceptChange();
 
+  /// Deletes what the app keeps about the enrolled biometrics (on a Windows computer without Windows Hello: the app's PIN), for "Erase everything". The next unlock starts anew, as on a fresh install. Throws when something stayed.
+  Future<void> forget();
+
   /// Fires when the screen locks. Native code reports it (a screen-off broadcast on Android, protected data becoming unavailable on iOS).
   Stream<void> get screenLocked;
 }

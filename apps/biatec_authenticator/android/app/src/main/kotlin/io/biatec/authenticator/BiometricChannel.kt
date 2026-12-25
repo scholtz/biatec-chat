@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *   the set they were made for (the vault's key does not open for it). Nothing was noted or deleted.
  * cancel closes the prompt the app has open, whichever part of the app asked (the app locked under it).
  * accept makes the biometrics enrolled now the ones that count, after the data of the old set was given up or replaced.
+ * forget deletes what is kept about the enrolled set ("Erase everything").
  * Calls screenLocked on the channel when the screen turns off.
  */
 class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
@@ -82,6 +83,7 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
             "status" -> off({ bound(status()) }, { result.success(it) }, { result.success("unavailable") })
             "cancel" -> { OpenPrompt.cancel(); vault.end(); result.success(null) }
             "accept" -> off({ binding.accept() }, { result.success(null) }, { result.error("keystore_error", "The keystore could not do that", null) })
+            "forget" -> off({ binding.forget() }, { result.success(null) }, { result.error("keystore_error", "The keystore could not do that", null) })
             // The words of the prompt come from Dart, in the app's language. The system refuses an empty title or button, so without them nothing is asked.
             "authenticate" -> {
                 val reason = call.argument<String>("reason")

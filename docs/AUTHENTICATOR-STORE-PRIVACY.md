@@ -35,8 +35,8 @@ Nothing else is sent. Crash reports are the store's own (opt-in by the user on t
   collected by the app.)
 - **Is all of the data encrypted in transit?** Yes (TLS 1.2 or later, certificate pinned).
 - **Can users request that data is deleted?** Yes: *Erase everything on this phone* in Settings > About > Privacy removes what
-  the app holds, except the oldest version of the app that Biatec OIDC accepts and the "Stay connected for approvals" choice, which
-  stay until the app is uninstalled. Biatec OIDC keeps its record of the device, which can no longer approve; it is not deleted from
+  the app holds, except the oldest version of the app that Biatec OIDC accepts, which stays until the app is uninstalled. It cannot
+  remove backup files that the user saved or sent somewhere. Biatec OIDC keeps its record of the device, which can no longer approve; it is not deleted from
   the app.
 - **Security practices:** data encrypted in transit; independent security review (once the penetration test is done, see the
   release checklist).

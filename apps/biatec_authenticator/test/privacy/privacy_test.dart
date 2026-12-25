@@ -13,10 +13,15 @@ import 'package:biatec_authenticator/privacy/privacy_texts.dart';
 import 'package:biatec_authenticator/privacy/storage_inventory.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:biatec_authenticator/totp/vault/vault_storage.dart';
+import 'package:biatec_authenticator/channel/stay_connected.dart';
+import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../channel/stay_connected_test.dart' show FakeStayConnected;
 import '../codes/support.dart';
+import '../push/support.dart' show FakeNotifier;
 import '../shell/app_shell_test.dart' show ShellRig;
 import '../totp/vault/support.dart' show account;
 
@@ -27,7 +32,7 @@ class Order {
 class RecordingWipe implements SecureWipe {
   RecordingWipe(this.order, {this.fail = false});
   final Order order;
-  final bool fail;
+  bool fail;
 
   @override
   Future<void> deleteAll() async {
@@ -53,13 +58,17 @@ class RecordingDeviceKeys implements DeviceKeyStore {
 
   RecordingDeviceKeys(this.order, {this.fail = false});
   final Order order;
-  final bool fail;
+  bool fail;
   final deleted = <String>[];
   int keysDeleted = 0;
 
+  /// A Windows computer that uses the app's PIN: called when the PIN goes with the keys.
+  void Function()? losesLock;
+
   @override
-  Future<void> deleteKeys() async {
+  Future<void> deleteKeys({bool keepLock = false}) async {
     order.calls.add('device-key');
+    if (!keepLock) losesLock?.call();
     if (fail) throw StateError('keystore unavailable');
     keysDeleted++;
   }
@@ -127,21 +136,29 @@ class Rig {
   final RecordingEnrollment enrollment;
   final RecordingDeviceKeys deviceKeys;
   final RecordingWipe wipe;
+  final stay = FakeStayConnected();
+  late final stayConnected = StayConnectedController(
+      platform: stay, enrollment: ObservableEnrollmentStore(enrollment));
+  final notifier = FakeNotifier();
 
   PhoneEraser get eraser => PhoneEraser(
         lock: codes.lock,
         vaultKeys: codes.keys,
         vaultStorage: codes.storage,
+        vaultVersions: codes.versions,
         deviceKeys: deviceKeys,
         enrollment: enrollment,
         secure: wipe,
+        backupFiles: codes.files,
+        forgetStayConnected: stayConnected.forget,
+        clearNotifications: notifier.cancelAll,
       );
 }
 
 Future<void> pumpScreen(WidgetTester tester, Widget screen,
     {bool dark = false,
     double text = 1,
-    Size size = const Size(360, 3600)}) async {
+    Size size = const Size(360, 4800)}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -228,8 +245,9 @@ void main() {
         expect(find.text(t), findsOneWidget, reason: t);
       }
       expect(find.text('Stored on this phone'), findsOneWidget);
-      // Kept natively (StayConnectedPrefs), so no storage key names it; an erase leaves it (T-282).
+      // Kept natively (StayConnectedPrefs), so no storage key names it.
       expect(find.textContaining('“Stay connected for approvals” choice'), findsOneWidget);
+      expect(find.textContaining('the app cannot find or delete it'), findsOneWidget, reason: 'a backup file that was saved elsewhere');
       expect(find.text('Sent to Biatec OIDC'), findsOneWidget);
       expect(find.byKey(const Key('erase-everything')), findsNothing,
           reason: 'no eraser, no button');
@@ -315,13 +333,126 @@ void main() {
       }
     });
 
-    test(
-        'a failure of the storage wipe is named, and the device is signed out anyway',
-        () async {
+    test('a failure of the storage wipe is told, and can be tried again', () async {
       final rig = await Rig.create(failSecure: true);
       final result = await rig.eraser.erase();
       expect(result!.failed, ['Settings, history and saved data']);
+      expect(rig.order.calls, isNot(contains('enrollment')),
+          reason: 'the enrollment screen would not say it');
+      rig.wipe.fail = false;
+      expect((await rig.eraser.erase())!.complete, isTrue);
       expect(await rig.enrollment.read(), isNull);
+    });
+
+    test('also removes the backup copies, the "Stay connected" choice, the notifications and what the lock keeps', () async {
+      final rig = await Rig.create();
+      await rig.stayConnected.load();
+      await rig.stayConnected.setEnabled(true);
+      rig.stay.batteryOffered = true;
+      expect(rig.stay.running, isTrue);
+      expect((await rig.eraser.erase())!.complete, isTrue);
+      expect(rig.stay.running, isFalse);
+      expect(rig.stay.enabled, isFalse);
+      expect(rig.stay.batteryOffered, isFalse);
+      expect(rig.stayConnected.enabled, isFalse);
+      expect(rig.codes.files.deleted, contains(null));
+      expect(rig.notifier.cancelled, ['all']);
+      expect(rig.codes.auth.forgotten, 1);
+    });
+
+    const lockStep = 'What the app lock keeps: the sign that tells when fingerprints or faces change, or the PIN of this app';
+    final failures = <String, (void Function(Rig), void Function(Rig))>{
+      'Copies of backup files': (
+        (r) => r.codes.files.failDelete = true,
+        (r) => r.codes.files.failDelete = false
+      ),
+      'The “Stay connected for approvals” choice': (
+        (r) => r.stay.failForget = true,
+        (r) => r.stay.failForget = false
+      ),
+      'The two-factor accounts': (
+        (r) => r.codes.storage.failDeletes = true,
+        (r) => r.codes.storage.failDeletes = false
+      ),
+      'The device key': (
+        (r) => r.deviceKeys.fail = true,
+        (r) => r.deviceKeys.fail = false
+      ),
+      'Settings, history and saved data': (
+        (r) => r.wipe.fail = true,
+        (r) => r.wipe.fail = false
+      ),
+      lockStep: (
+        (r) => r.codes.auth.failForget = true,
+        (r) => r.codes.auth.failForget = false
+      ),
+    };
+    for (final MapEntry(key: name, value: (on, off)) in failures.entries) {
+      test('told when it fails, and done by the next try: $name', () async {
+        final rig = await Rig.create();
+        // As on a Windows computer that opens with the app's PIN: without it there is nothing to unlock with.
+        void loseLock() =>
+            rig.codes.auth.statusResult = BiometricStatus.noneEnrolled;
+        rig.deviceKeys.losesLock = loseLock;
+        rig.codes.auth.onForget = loseLock;
+        await rig.codes.addAccount(account(seed: 1));
+        await rig.stayConnected.load();
+        on(rig);
+        final eraser = rig.eraser;
+        expect((await eraser.erase())!.failed, [name]);
+        expect(await rig.enrollment.read(), isNotNull);
+        expect(rig.codes.auth.forgotten, 0,
+            reason: 'what opens the app stays until the rest is gone');
+        expect(rig.order.calls.contains('secure'),
+            name == lockStep || name == 'Settings, history and saved data');
+        // Closed and opened again: the user gets back to the erase.
+        rig.codes.lock.lock();
+        await rig.codes.lock.unlock();
+        expect(rig.codes.lock.isUnlocked, isTrue);
+        if (name != 'The two-factor accounts') {
+          expect(await rig.codes.vault.list(), isEmpty,
+              reason: 'accounts that were erased are not "damaged"');
+        }
+        off(rig);
+        expect((await eraser.erase())!.complete, isTrue);
+        expect(rig.codes.auth.forgotten, 1);
+        expect(await rig.enrollment.read(), isNull);
+        expect(rig.codes.storage.bytes, isNull);
+      });
+    }
+
+    test('the lock goes after the storage that holds the enrollment, and before the app moves on', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.onForget = () => rig.order.calls.add('lock');
+      await rig.eraser.erase();
+      expect(rig.order.calls, ['device-key', 'secure', 'lock', 'enrollment']);
+    });
+
+    test('a lock that went although its step failed does not stop the next try', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.onForget = () {
+        rig.codes.auth.statusResult = BiometricStatus.noneEnrolled;
+        rig.codes.auth.outcome = BiometricOutcome.noneEnrolled;
+        throw StateError('the answer came too late');
+      };
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, [lockStep]);
+      rig.codes.auth.onForget = null;
+      expect((await eraser.erase())!.complete, isTrue);
+      expect(await rig.enrollment.read(), isNull);
+      expect(await eraser.erase(), isNull,
+          reason: 'what is enrolled next is protected by the biometric again');
+    });
+
+    test('the app gives the erase every one of these', () {
+      final shell = File('lib/shell/app_shell.dart').readAsStringSync();
+      for (final part in [
+        'backupFiles: widget.codes.files',
+        'forgetStayConnected: widget.stayConnected?.forget',
+        'clearNotifications: widget.push?.notifier.cancelAll',
+      ]) {
+        expect(shell, contains(part));
+      }
     });
 
     test('what must outlive an erase is put back after the wipe', () async {
@@ -331,9 +462,11 @@ void main() {
         lock: rig.codes.lock,
         vaultKeys: rig.codes.keys,
         vaultStorage: rig.codes.storage,
+        vaultVersions: rig.codes.versions,
         deviceKeys: rig.deviceKeys,
         enrollment: rig.enrollment,
         secure: rig.wipe,
+        backupFiles: rig.codes.files,
         afterWipe: () async {
           rig.order.calls.add('restore');
           restored++;
@@ -359,14 +492,16 @@ void main() {
         lock: rig.codes.lock,
         vaultKeys: rig.codes.keys,
         vaultStorage: rig.codes.storage,
+        vaultVersions: rig.codes.versions,
         deviceKeys: rig.deviceKeys,
         enrollment: rig.enrollment,
         secure: _Hangs(),
+        backupFiles: rig.codes.files,
         stepTimeout: const Duration(milliseconds: 50),
       );
       final result = await hanging.erase();
       expect(result!.failed, ['Settings, history and saved data']);
-      expect(await rig.enrollment.read(), isNull);
+      expect(await rig.enrollment.read(), isNotNull);
     });
 
     test('the vault file and its half-written copy are both removed', () async {
@@ -434,6 +569,7 @@ void main() {
         'Settings opens Privacy, and erasing takes the app back to enrollment',
         (tester) async {
       final semantics = tester.ensureSemantics();
+      FlutterSecureStorage.setMockInitialValues({'biatec.theme': 'dark'});
       final rig = ShellRig();
       await rig.pump(tester, size: const Size(400, 3000));
       await tester.tap(find.descendant(
@@ -448,9 +584,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm-erase')));
       await tester.pump();
-      // The secure storage has no platform side in a test and never answers: the step is given up on after its time.
-      await tester.pump(const Duration(seconds: 20));
       await tester.pumpAndSettle();
+      expect(await const FlutterSecureStorage().read(key: 'biatec.theme'), isNull);
       expect(find.byType(EnrollmentScreen), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
       semantics.dispose();

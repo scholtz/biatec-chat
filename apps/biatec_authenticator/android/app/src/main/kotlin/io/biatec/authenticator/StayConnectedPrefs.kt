@@ -19,7 +19,11 @@ class StayConnectedPrefs(context: Context) {
     /** The service should run: the choice is on and the device is enrolled. The boot receiver restarts the service only when this is true. */
     var active: Boolean
         get() = prefs.getBoolean("active", false)
-        set(value) = prefs.edit().putBoolean("active", value).apply()
+        // Not written when it says so already: a service that stops after [forget] would leave a file again.
+        set(value) { if (value != active) prefs.edit().putBoolean("active", value).apply() }
+
+    /** Deletes everything kept here. False when that did not get to the disk. */
+    fun forget(): Boolean = prefs.edit().clear().commit()
 
     var title: String
         get() = prefs.getString("title", null) ?: "Biatec Authenticator"

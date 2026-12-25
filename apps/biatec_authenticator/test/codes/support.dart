@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io' show HttpDate;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart' show addTearDown;
 
@@ -6,6 +8,7 @@ import 'package:biatec_authenticator/codes/codes_services.dart';
 import 'package:biatec_authenticator/codes/sensitive_clipboard.dart';
 import 'package:biatec_authenticator/codes/server_clock.dart';
 import 'package:biatec_authenticator/lock/lock_controller.dart';
+import 'package:biatec_authenticator/totp/backup/backup_files.dart';
 import 'package:biatec_authenticator/totp/core/otp_account.dart';
 import 'package:biatec_authenticator/totp/vault/totp_vault.dart';
 
@@ -17,6 +20,25 @@ class FakeClipboard implements SensitiveClipboard {
 
   @override
   Future<void> copy(String code) async => copied.add(code);
+}
+
+/// No share sheet, no file picker: only what is asked of the copies is noted.
+class NoBackupFiles implements BackupFiles {
+  /// The age given with each [deleteCopies], null for all of them.
+  final List<Duration?> deleted = [];
+  bool failDelete = false;
+
+  @override
+  Future<bool> share(Uint8List bytes, String fileName) async => false;
+
+  @override
+  Future<Uint8List?> pick() async => null;
+
+  @override
+  Future<void> deleteCopies({Duration? olderThan}) async {
+    if (failDelete) throw const BackupCopyLeft();
+    deleted.add(olderThan);
+  }
 }
 
 class MemoryCodesPrefs implements CodesPrefs {
@@ -60,7 +82,11 @@ class CodesRig {
   final versions = MemoryVersionStore();
   final clipboard = FakeClipboard();
   final prefs = MemoryCodesPrefs();
-  final serverClock = ServerClock();
+  final files = NoBackupFiles();
+
+  /// The time since the phone started, which nobody can set.
+  Duration? uptime = const Duration(hours: 1);
+  late final serverClock = ServerClock(clock: () => now, uptime: () => uptime);
 
   late final TotpVault vault =
       TotpVault(keys: keys, storage: storage, versions: versions);
@@ -72,9 +98,17 @@ class CodesRig {
     serverClock: serverClock,
     clock: () => now,
     prefs: prefs,
+    files: files,
   );
 
-  void advance(Duration d) => now = now.add(d);
+  void advance(Duration d) {
+    now = now.add(d);
+    uptime = uptime == null ? null : uptime! + d;
+  }
+
+  /// The server answered: its clock is [ahead] of the phone's.
+  void serverSays({Duration ahead = Duration.zero}) =>
+      serverClock.observe(HttpDate.format(now.add(ahead)), now, now);
 
   Future<void> addAccount(OtpAccount account) async {
     // The test keeps its own account to compare with; the vault sealed a copy.

@@ -114,6 +114,14 @@ std::vector<uint8_t> Sign(Use use, const std::vector<uint8_t>& data,
 // Removes every key, in both stores, and the kept hash of the PIN. A key that is not there is not an error; one that cannot be deleted is (`key_failed`).
 void DeleteAll();
 
+// Removes the approval key and the presence key, in both stores, and keeps what opens the app (the lock key and the hash of the PIN): the first part of "Erase
+// everything", which the user must be able to repeat. Nothing can be signed after it.
+void DeleteDeviceKeys();
+
+// Removes the lock key and the hash of the PIN, for the last part of the erase. When one of them cannot be removed it throws `key_failed` and both stay, so the
+// PIN still opens the app.
+void DeleteLock();
+
 // base64url without padding (RFC 4648, section 5).
 std::string Base64Url(const uint8_t* data, size_t size);
 

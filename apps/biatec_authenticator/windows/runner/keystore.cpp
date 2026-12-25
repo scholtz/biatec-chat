@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 #include <cwchar>
+#include <initializer_list>
 #include <mutex>
 
 namespace keystore {
@@ -351,11 +352,17 @@ bool ReadPinRecord(PinRecord* record) {
   return ok && record->version == kPinFileVersion;
 }
 
-void DeletePinRecord() {
+// False when a file is still there.
+bool DeletePinRecord() {
   const std::wstring path = PinPath(false);
-  if (path.empty()) return;
-  DeleteFileW(path.c_str());
-  DeleteFileW((path + L".new").c_str());
+  if (path.empty()) return true;
+  bool gone = true;
+  for (const std::wstring& file : {path + L".new", path}) {
+    if (DeleteFileW(file.c_str())) continue;
+    const DWORD error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) gone = false;
+  }
+  return gone;
 }
 
 // Keeps the hash of a new PIN. Throws when it cannot be kept: an enrollment whose PIN cannot be checked is not made.
@@ -475,13 +482,13 @@ void DeleteKey(const Handle& provider, Use use) {
   }
 }
 
-// Every key in both stores, and the kept hash of the PIN. Every key is tried, and the first failure is reported after.
-void DeleteEverywhere() {
+// These keys in both stores. Every key is tried, and the first failure is reported after.
+void DeleteKeys(std::initializer_list<Use> uses) {
   std::optional<KeyError> failure;
   for (const Store store : {Store::kTpm, Store::kSoftware}) {
     const Handle provider = OpenStore(store);
     if (!provider.open()) continue;  // no such store: no keys of ours in it
-    for (const Use use : {Use::kApproval, Use::kPresence, Use::kLock}) {
+    for (const Use use : uses) {
       try {
         DeleteKey(provider, use);
       } catch (const KeyError& e) {
@@ -489,8 +496,14 @@ void DeleteEverywhere() {
       }
     }
   }
-  DeletePinRecord();
   if (failure) throw *failure;
+}
+
+// Every key in both stores, and the kept hash of the PIN.
+void DeleteEverywhere() {
+  // Also when a key cannot be deleted. A hash that stays opens nothing without the lock key, and the next enrollment with a PIN writes its own.
+  DeletePinRecord();
+  DeleteKeys({Use::kApproval, Use::kPresence, Use::kLock});
 }
 
 // Makes the key and reads it back. A key of the TPM that is not reported as hardware is refused; a key of the software store must at least not be exportable.
@@ -629,6 +642,25 @@ std::vector<uint8_t> Sign(Use use, const std::vector<uint8_t>& data, const std::
 void DeleteAll() {
   std::lock_guard<std::mutex> lock(g_keys);
   DeleteEverywhere();
+}
+
+void DeleteDeviceKeys() {
+  std::lock_guard<std::mutex> lock(g_keys);
+  DeleteKeys({Use::kApproval, Use::kPresence});
+}
+
+void DeleteLock() {
+  std::lock_guard<std::mutex> lock(g_keys);
+  PinRecord record;
+  const bool kept = ReadPinRecord(&record);
+  try {
+    if (!DeletePinRecord()) throw KeyError("key_failed", "The PIN cannot be deleted.");
+    DeleteKeys({Use::kLock});
+  } catch (...) {
+    // The key without the hash would refuse every PIN.
+    if (kept) WritePinRecord(record);
+    throw;
+  }
 }
 
 }  // namespace keystore

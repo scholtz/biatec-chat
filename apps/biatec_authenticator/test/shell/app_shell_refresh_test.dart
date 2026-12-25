@@ -68,6 +68,8 @@ class _NoNotifier implements DeviceNotifier {
   Future<void> deviceEnrolled(String kid) async {}
   @override
   Future<void> cancelRequest(String authReqId) async {}
+  @override
+  Future<void> cancelAll() async {}
 }
 
 /// Counts registrations asked for from outside (the controller registers by itself once started).

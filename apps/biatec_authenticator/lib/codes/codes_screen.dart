@@ -8,6 +8,7 @@ import '../security/settings_frame.dart' show confirmSheet;
 import '../theme.dart';
 import '../totp/core/otp_account.dart';
 import '../totp/core/otp_generator.dart';
+import '../totp/vault/vault_key_store.dart';
 import '../ui/ui.dart';
 import 'add/add_account_screen.dart';
 import 'backup_screen.dart';
@@ -195,6 +196,38 @@ class _CodesScreenState extends State<CodesScreen> {
         .showSnackBar(SnackBar(content: Text(_t.text('deleteAuthFailed'))));
   }
 
+  /// The way on from damaged accounts for a user who has no backup.
+  Future<void> _goOnWithoutDamaged() async {
+    final yes = await confirmSheet(
+      context,
+      title: _t.text('goOnTitle'),
+      message: _t.text('goOnMessage'),
+      warning: _t.text('goOnWarning'),
+      confirmLabel: _t.text('goOn'),
+      cancelLabel: _t.text('cancel'),
+      confirmKey: const Key('confirm-go-on'),
+      cancelKey: const Key('keep-damaged'),
+      biometric: true,
+      icon: Icons.warning_amber,
+    );
+    if (!yes || !mounted) return;
+    String? problem;
+    try {
+      if (!await _controller.goOnWithoutDamaged()) {
+        problem = 'authFailedTryAgain';
+      }
+    } on VaultAuthFailed {
+      problem = 'authFailedTryAgain';
+    } on VaultNotOpening {
+      problem = 'notOpening';
+    } on Object {
+      problem = 'changeNotSaved';
+    }
+    if (problem == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(_t.text(problem))));
+  }
+
   Future<void> _rename(CodeEntry e) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -293,14 +326,34 @@ class _CodesScreenState extends State<CodesScreen> {
           message: _controller.problem ?? t.text('tryAgain'),
           onRetry: _controller.load,
           retryLabel: t.text('retry'),
+          actions: [
+            if (_controller.damaged) ...[
+              FilledButton.icon(
+                key: const Key('damaged-restore'),
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) => ImportBackupScreen(
+                            service: widget.services.backup,
+                            controller: _controller))),
+                icon: const Icon(Icons.download),
+                label: Text(t.text('restoreTitle')),
+              ),
+              OutlinedButton.icon(
+                key: const Key('damaged-go-on'),
+                onPressed: _goOnWithoutDamaged,
+                icon: const Icon(Icons.arrow_forward),
+                label: Text(t.text('goOn')),
+              ),
+            ],
+          ],
         );
       case CodesPhase.ready:
         break;
     }
     if (_controller.entries.isEmpty) return _empty();
     final now = _ticker.value;
-    final plausible =
-        OtpGenerator.clockIsPlausible(now, notBefore: _controller.latestSeen);
+    final plausible = !_controller.clockIsDoubted(now);
+    final canConfirm = !plausible && _controller.canConfirmClock(now);
     final all = _controller.entries;
     final shown = _controller.visible
         .where((e) => plausible || e.account.type == OtpType.hotp)
@@ -314,7 +367,11 @@ class _CodesScreenState extends State<CodesScreen> {
             key: const Key('clock-reset'),
             severity: StatusSeverity.danger,
             title: t.text('clockResetTitle'),
-            message: t.text('clockResetMessage'),
+            message: canConfirm
+                ? '${t.text('clockResetMessage')} ${t.text('clockResetConfirm', {'now': _spokenTime(now)})}'
+                : t.text('clockResetMessage'),
+            actionLabel: canConfirm ? t.text('clockIsRight') : null,
+            onAction: canConfirm ? _controller.confirmClock : null,
           ),
         )
       else if (widget.services.serverClock.isOff)
@@ -343,6 +400,12 @@ class _CodesScreenState extends State<CodesScreen> {
             : _list(shown, all, now, canReorder: !searching),
       ),
     ]);
+  }
+
+  String _spokenTime(DateTime now) {
+    final l = MaterialLocalizations.of(context);
+    final local = now.toLocal();
+    return '${l.formatFullDate(local)}, ${l.formatTimeOfDay(TimeOfDay.fromDateTime(local), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))}';
   }
 
   String _offBy() {

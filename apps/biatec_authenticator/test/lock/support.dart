@@ -58,6 +58,21 @@ class FakeAuthenticator implements BiometricAuthenticator {
     changed = false;
   }
 
+  int forgotten = 0;
+
+  /// When set, [forget] fails.
+  bool failForget = false;
+
+  /// Runs in each [forget] that does not fail.
+  void Function()? onForget;
+
+  @override
+  Future<void> forget() async {
+    if (failForget) throw StateError('the keystore is busy');
+    onForget?.call();
+    forgotten++;
+  }
+
   @override
   Future<BiometricOutcome> authenticate(String reason) async {
     prompts++;

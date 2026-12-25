@@ -137,7 +137,8 @@ class _AppGateState extends State<AppGate> {
         widget.lock.addLockListener(_enrollment.forgetRecoveryCode);
     // Coming back to the app is when a delay that ran out becomes visible, or a cancelled enrollment is noticed.
     widget.lock.addListener(_onLock);
-    widget.lock.beforeAccepting = _release.release;
+    widget.lock.beforeAccepting =
+        () => _release.release(withoutKeys: widget.lock.givesUpKeys);
     _lifecycle = AppLifecycleListener(
       // Hidden comes first on desktop and Android; paused on iOS. Either marks the start of a break.
       onHide: widget.shell.appPaused,
@@ -381,7 +382,9 @@ class _AppGateState extends State<AppGate> {
         key: const Key('enroll-again'),
         severity: StatusSeverity.warning,
         title: t.text('releasedTitle'),
-        message: t.text('releasedMessage'),
+        message: t.text(_release.withoutKeys
+            ? 'releasedWithoutKeys'
+            : 'releasedMessage'),
         actionLabel: t.text('releasedAction'),
         onAction: _enrollAgain,
       ),

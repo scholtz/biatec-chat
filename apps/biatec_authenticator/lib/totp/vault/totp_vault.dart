@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -45,9 +46,12 @@ class _Entry {
 }
 
 class _State {
-  _State(this.version, this.entries);
+  _State(this.version, this.entries, {this.damage});
   final int version;
   final List<_Entry> entries;
+
+  /// What is wrong with the file. [entries] are then the ones that are still whole.
+  final VaultCorrupt? damage;
 }
 
 /// The encrypted store of two-factor accounts.
@@ -88,9 +92,15 @@ class TotpVault {
 
   Future<Uint8List> _prompted(Future<Uint8List> Function() op) async {
     if (!mayPrompt()) throw const VaultAuthFailed();
-    return op().timeout(
+    final running = op();
+    return running.timeout(
       promptTimeout,
-      onTimeout: () => throw const VaultAuthFailed(),
+      onTimeout: () {
+        // Nobody waits for a secret that comes after that.
+        unawaited(running.then<void>((late) => late.fillRange(0, late.length, 0),
+            onError: (Object _) {}));
+        throw const VaultAuthFailed();
+      },
     );
   }
 
@@ -111,10 +121,19 @@ class TotpVault {
   // ---- reading and writing the file ----
 
   Future<_State> _load() async {
+    final state = await _inspect();
+    final damage = state.damage;
+    if (damage != null) throw damage;
+    return state;
+  }
+
+  /// Reads the file, and what is still whole of a damaged one: the accounts that the index lists and whose record is the one it names. Nothing is trusted that does not verify, so of a file whose index does not, or of an older one, that is nothing. Throws [VaultNewer] for a file this version of the app cannot read.
+  Future<_State> _inspect() async {
     final bytes = await storage.read();
     final seen = await versions.read();
+    _State nothing(VaultCorrupt damage) => _State(seen, [], damage: damage);
     if (bytes == null) {
-      if (seen > 0) throw const VaultCorrupt('The vault file is missing.');
+      if (seen > 0) return nothing(const VaultCorrupt('The vault file is missing.'));
       return _State(0, []);
     }
     final int version;
@@ -123,21 +142,26 @@ class TotpVault {
     try {
       final file =
           (jsonDecode(utf8.decode(bytes)) as Map).cast<String, Object?>();
-      if (file['format'] != _format) throw const FormatException();
+      final format = file['format'];
+      if (format is int && format > _format) throw const VaultNewer();
+      if (format != _format) throw const FormatException();
       version = file['version'] as int;
       sealedIndex = base64.decode(file['index'] as String);
       records = (file['records'] as Map).cast<String, Object?>();
+    } on VaultNewer {
+      rethrow;
     } on Object {
-      throw const VaultCorrupt('The vault file is damaged.');
+      return nothing(const VaultCorrupt('The vault file is damaged.'));
     }
-    if (version < seen) throw const VaultRolledBack();
+    if (version < seen) return nothing(const VaultRolledBack());
     final Uint8List plain;
     try {
       plain = await keys.open(
           VaultKeyPurpose.metadata, sealedIndex, _indexAad(version));
     } on VaultCorrupt {
-      throw const VaultCorrupt('The vault index did not verify.');
+      return nothing(const VaultCorrupt('The vault index did not verify.'));
     }
+    var whole = true;
     try {
       final index =
           (jsonDecode(utf8.decode(plain)) as Map).cast<String, Object?>();
@@ -147,8 +171,11 @@ class TotpVault {
         final a = (raw as Map).cast<String, Object?>();
         final id = a['id'] as String;
         if (!ids.add(id)) throw const FormatException();
-        final record = Uint8List.fromList(base64.decode(records[id] as String));
-        if (_digest(record) != a['digest']) throw const FormatException();
+        final record = _recordOf(records[id]);
+        if (record == null || _digest(record) != a['digest']) {
+          whole = false;
+          continue;
+        }
         entries.add(_Entry(
             VaultAccountInfo(
               id: id,
@@ -163,12 +190,19 @@ class TotpVault {
             record));
       }
       // A record the index does not list was added from outside.
-      if (records.keys.any((k) => !ids.contains(k))) {
-        throw const FormatException();
-      }
-      return _State(version, entries);
+      if (records.keys.any((k) => !ids.contains(k))) whole = false;
+      return _State(version, entries,
+          damage: whole ? null : const VaultCorrupt('The vault is damaged.'));
     } on Object {
-      throw const VaultCorrupt('The vault is damaged.');
+      return nothing(const VaultCorrupt('The vault is damaged.'));
+    }
+  }
+
+  static Uint8List? _recordOf(Object? stored) {
+    try {
+      return Uint8List.fromList(base64.decode(stored as String));
+    } on Object {
+      return null;
     }
   }
 
@@ -206,9 +240,11 @@ class TotpVault {
   // ---- the API ----
 
   /// Replaces the vault with an empty one: the file goes, the version counter starts again and both hardware keys are deleted (new ones are made when the first account is added). For restoring a backup after the phone's biometrics changed and the old keys stopped working. Nothing that was in the old vault is kept.
+  ///
+  /// The counter goes first: cut off after it, the old vault is still whole and nothing was given up; the other order would leave a vault that is "missing".
   Future<void> resetAll() => _serial(() async {
-        await storage.delete();
         await versions.write(0);
+        await storage.delete();
         await keys.deleteKeys();
         await keys.endSession();
       });
@@ -219,17 +255,66 @@ class TotpVault {
   Future<bool> secretsLost() => _serial(() async {
         if (await keys.secretLost()) return true;
         try {
-          for (final e in (await _load()).entries) {
-            final secret = await _prompted(() => keys.open(
-                VaultKeyPurpose.secret, e.record, _recordAad(e.info.id)));
-            secret.fillRange(0, secret.length, 0);
+          // Of a damaged vault, what is whole: it is not lost for being damaged. The Codes tab says what is wrong and offers the way on.
+          for (final e in (await _inspect()).entries) {
+            final secret = await _openWhole(e);
+            secret?.fillRange(0, secret.length, 0);
           }
         } on VaultBiometricsChanged {
           return true;
-        } on VaultCorrupt {
-          // Damaged: not lost for this reason. The Codes tab says what is wrong.
         }
         return false;
+      });
+
+  /// The secret of [e], or null when its record is damaged. Any other failure is not a damage, and is thrown.
+  Future<Uint8List?> _openWhole(_Entry e) async {
+    try {
+      return await _prompted(() =>
+          keys.open(VaultKeyPurpose.secret, e.record, _recordAad(e.info.id)));
+    } on VaultCorrupt {
+      return null;
+    }
+  }
+
+  /// The accounts that still open, with their secrets, also those of a damaged vault. The caller wipes them. Throws when that cannot be told now (a refused biometric, a keystore that does not answer).
+  Future<List<OtpAccount>> readable() => _serial(() async {
+        final accounts = <OtpAccount>[];
+        try {
+          for (final e in (await _inspect()).entries) {
+            final secret = await _openWhole(e);
+            if (secret == null) continue;
+            try {
+              accounts.add(_account(e.info, secret));
+            } finally {
+              secret.fillRange(0, secret.length, 0);
+            }
+          }
+          return accounts;
+        } on Object {
+          for (final a in accounts) {
+            a.wipe();
+          }
+          rethrow;
+        }
+      });
+
+  /// Makes a damaged vault one that can be used again: every account that still opens is kept, what is damaged is given up. True when something was damaged; a vault that is whole is not touched.
+  ///
+  /// Whether it is damaged is looked at anew here, and only a value that does not verify counts: when the keystore does not answer, or the biometric is refused, this throws and nothing has changed. The new vault takes the place of the damaged one in one write; no key is deleted. Cut off before it, the damaged vault is still there; cut off after it, the new one is.
+  Future<bool> startOver() => _serial(() async {
+        final state = await _inspect();
+        final keep = <_Entry>[];
+        for (final e in state.entries) {
+          final secret = await _openWhole(e);
+          if (secret == null) continue;
+          secret.fillRange(0, secret.length, 0);
+          keep.add(e);
+        }
+        if (state.damage == null && keep.length == state.entries.length) {
+          return false;
+        }
+        await _save(state, keep);
+        return true;
       });
 
   /// Moves the secrets of a phone with Android 9 or 10 from the key the first releases made there, which the phone's PIN opens too, to a proper one, and deletes the old key.
@@ -294,22 +379,23 @@ class TotpVault {
         final secret = await _prompted(
             () => keys.open(VaultKeyPurpose.secret, entry.record, _recordAad(id)));
         try {
-          final i = entry.info;
-          return OtpAccount(
-            issuer: i.issuer,
-            label: i.label,
-            secret: secret,
-            algorithm: i.algorithm,
-            digits: i.digits,
-            period: i.period,
-            type: i.type,
-            counter: i.counter,
-            id: i.id,
-          );
+          return _account(entry.info, secret);
         } finally {
           secret.fillRange(0, secret.length, 0);
         }
       });
+
+  OtpAccount _account(VaultAccountInfo i, Uint8List secret) => OtpAccount(
+        issuer: i.issuer,
+        label: i.label,
+        secret: secret,
+        algorithm: i.algorithm,
+        digits: i.digits,
+        period: i.period,
+        type: i.type,
+        counter: i.counter,
+        id: i.id,
+      );
 
   _Entry _find(_State state, String id) {
     for (final e in state.entries) {

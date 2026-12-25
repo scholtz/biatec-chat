@@ -157,6 +157,9 @@ internal object PerUseKey {
         false
     }
 
+    /** For "Erase everything": a later question makes it again. */
+    fun deleteProbe() = delete(PROBE)
+
     /** No such key is not an error. Not asked for first: the keystore also says "not there" of a key it cannot read, and that one has to go too. */
     fun delete(alias: String) = store.deleteEntry(alias)
 
@@ -238,7 +241,7 @@ internal object PerUseKey {
  * account. There the vault's records are sealed with a random AES-256 key that is stored only wrapped by a [PerUseKey]: each strong biometric (the app's own unlock
  * counts) unwraps it once, and it stays in memory for 30 seconds, or until the app locks. A phone that was updated from Android 10 keeps this way.
  */
-internal class VaultSession private constructor(context: Context) {
+internal class VaultSession private constructor(private val context: Context) {
     companion object {
         const val WINDOW_MS = 30_000L
         /** How long after a strong biometric a keystore key with a time window must open, well inside that window. */
@@ -247,6 +250,8 @@ internal class VaultSession private constructor(context: Context) {
         private const val MEASURE_ALIAS = "biatec.vault.measure"
         /** The wrapped data key, in the folder that is never backed up. */
         const val WRAPPED_FILE = "biatec_vault_key"
+        /** The marker of [beforeMaking]. */
+        const val UNPROVEN = "unproven"
         /** In front of a record sealed with the data key. A record of the old key starts with its random nonce. */
         val MAGIC = byteArrayOf(0x42, 0x56, 0x53, 0x32, 0x9e.toByte(), 0x17, 0xc4.toByte(), 0x5b)
 
@@ -390,7 +395,9 @@ internal class VaultSession private constructor(context: Context) {
      */
     @Synchronized
     fun proves(opening: Opening?): Boolean = try {
-        if (applies()) {
+        if (markers.getBoolean(UNPROVEN, false)) {
+            false
+        } else if (applies()) {
             end()
             if (opening != null && !opening.firstTime) opened(opening)
             dataKey != null
@@ -399,6 +406,22 @@ internal class VaultSession private constructor(context: Context) {
         }
     } catch (e: Exception) {
         false
+    }
+
+    /**
+     * To be called before a key for the secrets is made. When the enrolled set may have changed by then (the "biometrics changed" screen, the old weak key that does not notice), the new key belongs
+     * to whoever is enrolled now, and that it opens proves nothing about the set the app knows. Noted on the disk before the key is there, until [trust].
+     */
+    @Synchronized
+    fun beforeMaking() {
+        val known = !hasWeakKey() && BiometricBinding(context).check() == EnrolledSet.SAME
+        if (!known && !markers.edit().putBoolean(UNPROVEN, true).commit()) throw KeystoreUnavailable()
+    }
+
+    /** The set enrolled now is the known one: something else says so, or the user accepted it. */
+    @Synchronized
+    fun trust() {
+        if (markers.getBoolean(UNPROVEN, false)) markers.edit().remove(UNPROVEN).commit()
     }
 
     /** The secret key stopped working because the biometrics changed, as far as the keystore says so by itself (from Android 12 it often does not, see [justPassed]). */
@@ -420,6 +443,7 @@ internal class VaultSession private constructor(context: Context) {
         if (sealed == null) {
             // Secrets were sealed on this phone and their key is gone: a new one would hide that it is lost.
             if (markers.getBoolean("secret", false) && !hasWeakKey()) throw KeyPermanentlyInvalidatedException("The key is gone")
+            beforeMaking()
             // Nothing was ever wrapped with a key that may be left from an interrupted start.
             PerUseKey.delete(WRAPPING_ALIAS)
             cipher.init(Cipher.ENCRYPT_MODE, PerUseKey.make(WRAPPING_ALIAS))
@@ -490,8 +514,9 @@ internal class VaultSession private constructor(context: Context) {
         end()
         strong = false
         first = null
-        for (alias in listOf(VaultPlugin.SECRET_ALIAS, WRAPPING_ALIAS)) PerUseKey.delete(alias)
+        for (alias in listOf(VaultPlugin.SECRET_ALIAS, WRAPPING_ALIAS, MEASURE_ALIAS)) PerUseKey.delete(alias)
         file.delete()
+        File(file.path + ".new").delete()
         if (wrapped() != null) throw KeystoreUnavailable()
     }
 }
@@ -560,13 +585,17 @@ internal class BiometricBinding(context: Context) {
             // The app's own key, or the approval key, gives no answer. The vault's key can still prove that nothing changed; then the app's own key is made again.
             EnrolledSet.UNCLEAR -> if (!vault.proves(opening) || (armed && !markers.edit().remove(ARMED).commit())) return false
             EnrolledSet.SAME -> try {
-                if (armed) return true
+                if (armed) {
+                    vault.trust()
+                    return true
+                }
                 // When it is ended, [check] says from now on that the set changed, and the app goes on from there.
                 if (!vault.opensNow()) return vault.isEnded() && noteChange()
             } catch (e: Exception) {
                 return false
             }
         }
+        vault.trust()
         // When it fails it is tried again at the next unlock; until then the other keys are asked.
         if (make()) markers.edit().putBoolean(ARMED, true).commit()
         return true
@@ -583,6 +612,15 @@ internal class BiometricBinding(context: Context) {
         val made = make()
         // The note of the change goes last, and in the same write.
         if (!markers.edit().clear().putBoolean(ARMED, made).commit() || check() == EnrolledSet.CHANGED) throw KeystoreUnavailable()
+        vault.trust()
+    }
+
+    /** "Erase everything": nothing about the enrolled set is kept, as on a fresh install. The notes go first: with them and without the key the set would count as changed. */
+    @Synchronized
+    fun forget() {
+        if (!markers.edit().clear().commit()) throw KeystoreUnavailable()
+        PerUseKey.delete(ALIAS)
+        PerUseKey.deleteProbe()
     }
 
     /** Makes the app's own key, in place of the one that is there. */

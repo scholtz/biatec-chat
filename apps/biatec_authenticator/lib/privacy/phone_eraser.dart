@@ -4,6 +4,7 @@ import '../enrollment/enrollment_store.dart';
 import '../keys/device_key_store.dart';
 import '../lock/lock_controller.dart';
 import '../security/secure_storage.dart';
+import '../totp/backup/backup_files.dart';
 import '../totp/vault/vault_key_store.dart';
 import '../totp/vault/vault_storage.dart';
 import 'privacy_texts.dart';
@@ -33,17 +34,21 @@ class EraseResult {
   bool get complete => failed.isEmpty;
 }
 
-/// "Erase everything on this phone": after a fresh biometric, deletes the two-factor accounts and their hardware keys and the device key; only when those are gone does it wipe the secure storage and sign the device out.
+/// "Erase everything on this phone": after a fresh biometric, deletes the copies of backup files, the "Stay connected" choice, the notifications, the two-factor accounts and their hardware keys and the device key; only when those are gone does it wipe the secure storage, then what the lock keeps, and sign the device out.
 ///
-/// The order is the point. The alias of the device key lives in the storage that is wiped last, so a failure in the first steps leaves everything needed to try again, and the app stays on the Privacy screen to say what failed: it is never signed out with a key or an account still on the phone. Each step has a time limit, and a step that runs out counts as failed. This removes data on the phone only: Biatec OIDC keeps its record of the device, which can no longer approve because its keys are gone.
+/// The order is the point. The alias of the device key lives in the storage that is wiped last, so a failure in the first steps leaves everything needed to try again. After any step that failed the app stays on the Privacy screen, says what is left and can be asked again: it is never signed out with something still on the phone. Every step can run again on what an earlier one left. What opens the app (on Windows its PIN) goes after the storage that holds the enrollment: stopped before that, the user can still open the app and repeat the erase; stopped after it, the next start is a first start. Without the device keys nothing can be approved in between. Each step has a time limit, and a step that runs out counts as failed. This removes data on the phone only: Biatec OIDC keeps its record of the device, which can no longer approve because its keys are gone.
 class PhoneEraser {
   PhoneEraser({
     required this.lock,
     required this.vaultKeys,
     required this.vaultStorage,
+    required this.vaultVersions,
     required this.deviceKeys,
     required this.enrollment,
     required this.secure,
+    required this.backupFiles,
+    this.forgetStayConnected,
+    this.clearNotifications,
     this.afterWipe,
     this.stepTimeout = const Duration(seconds: 15),
   });
@@ -51,9 +56,19 @@ class PhoneEraser {
   final LockController lock;
   final VaultKeyStore vaultKeys;
   final VaultStorage vaultStorage;
+  final VaultVersionStore vaultVersions;
   final DeviceKeyStore deviceKeys;
   final EnrollmentStore enrollment;
   final SecureWipe secure;
+
+  /// Its copies in the app's temporary folders go. Files the user saved or sent are out of reach, and the Privacy screen says so.
+  final BackupFiles backupFiles;
+
+  /// Stops the Android service and forgets its choice and texts (`StayConnectedController.forget`).
+  final Future<void> Function()? forgetStayConnected;
+
+  /// Removes the notifications the app has shown.
+  final Future<void> Function()? clearNotifications;
 
   /// Runs after the secure storage was wiped, to put back what must outlive an erase (the lowest build Biatec OIDC accepts: erasing must not reopen a build that has to be updated).
   final Future<void> Function()? afterWipe;
@@ -61,12 +76,15 @@ class PhoneEraser {
   /// How long one step may take. A keystore that never answers must not hold the whole erase (and the screen) for good: the step counts as failed.
   final Duration stepTimeout;
 
+  /// Only what the lock keeps may be left: nothing that a fresh biometric protects, and there may be nothing to ask it with.
+  bool _wiped = false;
+
   /// Null when the fresh biometric was refused (nothing was removed); otherwise what happened.
   ///
   /// What failed is named in the phone's language, the language of the Privacy screen that shows it.
   Future<EraseResult?> erase() async {
     final t = PrivacyTexts.of();
-    if (!await lock.reauthenticate(t.text('eraseReason'))) {
+    if (!_wiped && !await lock.reauthenticate(t.text('eraseReason'))) {
       return null;
     }
     final failed = <String>[];
@@ -84,13 +102,28 @@ class PhoneEraser {
     } on Object {
       failed.add(t.text('stepCodes'));
     }
-    await step(t.text('stepAccounts'), vaultStorage.delete);
+    // First, so that nothing runs in the background that writes while the rest goes.
+    if (forgetStayConnected != null) {
+      await step(t.text('stepStayConnected'), forgetStayConnected!);
+    }
+    if (clearNotifications != null) {
+      await step(t.text('stepNotifications'), clearNotifications!);
+    }
+    await step(t.text('stepBackups'), backupFiles.deleteCopies);
+    await step(t.text('stepAccounts'), () async {
+      // The counter as well: it lies in the storage that is wiped last, and without the file it would call the accounts missing, so damaged, while a later step still has to be repeated.
+      try {
+        await vaultVersions.write(0);
+      } finally {
+        await vaultStorage.delete();
+      }
+    });
     await step(t.text('stepVaultKeys'), () async {
       await vaultKeys.deleteKeys();
       await vaultKeys.endSession();
     });
     await step(t.text('stepDeviceKey'), () async {
-      await deviceKeys.deleteKeys();
+      await deviceKeys.deleteKeys(keepLock: true);
       // The single key of an install from before the two keys, if there is one.
       final alias = await enrollment.readAlias();
       if (alias != null) await deviceKeys.deleteLegacyKey(alias);
@@ -98,12 +131,20 @@ class PhoneEraser {
     // Anything left means the alias and the enrollment stay, so that trying again can find the key.
     if (failed.isNotEmpty) return EraseResult(failed);
     await step(t.text('stepStorage'), secure.deleteAll);
+    if (failed.isNotEmpty) return EraseResult(failed);
+    _wiped = true;
+    // Only now: it opens the app, and tells a changed set of fingerprints, while there is something to protect.
+    await step(t.text('stepLock'), lock.authenticator.forget);
+    // Still on the Privacy screen, which says what is left: nobody would be told on the enrollment screen.
+    if (failed.isNotEmpty) return EraseResult(failed);
     if (afterWipe != null) await step(t.text('stepUpdate'), afterWipe!);
     // Last: this is what moves the app to the enrollment screen.
     await step(t.text('stepEnrollment'), () async {
       await enrollment.clearAlias();
       await enrollment.clear();
     });
+    // The next enrollment has something to protect again.
+    if (failed.isEmpty) _wiped = false;
     return EraseResult(failed);
   }
 }
