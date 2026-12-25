@@ -55,6 +55,9 @@ base class _Disk extends IOOverrides {
   Completer<void>? stopsHalfWay;
   final halfWay = Completer<void>();
 
+  /// The late end of that write.
+  final wrote = Completer<void>();
+
   /// Every write: the file, and whether it was flushed.
   final writes = <(String, bool)>[];
 
@@ -103,6 +106,7 @@ class _File implements File {
       await stop.future;
     }
     await _real.writeAsBytes(bytes, mode: mode, flush: flush);
+    if (stop != null) _disk.wrote.complete();
     return this;
   }
 
@@ -151,7 +155,16 @@ void main() {
   tearDown(() async {
     IOOverrides.global = null;
     FlutterSecureStoragePlatform.instance = before;
-    await folder.delete(recursive: true);
+    // A virus scanner may still have a file open.
+    for (var n = 1;; n++) {
+      try {
+        await folder.delete(recursive: true);
+        break;
+      } on FileSystemException {
+        if (n == 50) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
   });
 
   Future<String?> read(FlutterSecureStoragePlatform s, String key) =>
@@ -356,9 +369,9 @@ void main() {
     expect(await read(start(), 'a'), 'new');
 
     disc.complete();
-    while (names().length > 1) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
+    await disk.wrote.future;
+    await pumpEventQueue();
+    expect(names(), [WindowsSecureStorage.fileName]);
     expect(await read(start(), 'a'), 'new');
   });
 
@@ -371,7 +384,8 @@ void main() {
     await stuck;
     final saved = await behind;
     disc.complete();
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await disk.wrote.future;
+    await pumpEventQueue();
     expect(await start().readAll(options: const {}), {if (saved) 'b': '2'});
 
     // The same when what holds it up is another program that has the file open.
