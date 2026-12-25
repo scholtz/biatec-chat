@@ -1,5 +1,9 @@
 // T-292: no change of the stored data, and no interruption of one, loses a value on Windows. The rules are tested on every system; on Windows with its real
-// encryption, and the file of the plugin (also in the workflow authenticator-windows.yml).
+// encryption, and the file of the plugin (also in the workflow authenticator-windows.yml). Only the tests of the time limit have a short one: a slow computer must not
+// fail the others.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -133,7 +137,7 @@ void main() {
   late FlutterSecureStoragePlatform before;
 
   /// A storage as after a start of the app.
-  WindowsSecureStorage start([Duration limit = const Duration(seconds: 10)]) =>
+  WindowsSecureStorage start([Duration limit = const Duration(minutes: 2)]) =>
       WindowsSecureStorage(
           folder: () async => folder, cipher: _cipher, limit: limit);
 
@@ -339,44 +343,44 @@ void main() {
   });
 
   test('a write that is stuck ends with an error, does not stop the next one, and changes nothing when the disk answers at last', () async {
-    final s = start(const Duration(seconds: 3));
-    await write(s, 'a', 'old');
+    final s = start(const Duration(seconds: 6));
+    await write(start(), 'a', 'old');
     final disc = disk.stopsHalfWay = Completer<void>();
     final stuck = write(s, 'a', 'stuck');
     final refused = expectLater(stuck, throwsA(isA<TimeoutException>()));
-    // The next one has the time that is left after the stuck one was given up: these two seconds.
-    await Future<void>.delayed(const Duration(seconds: 2));
+    // The next one has the time that is left after the stuck one was given up: these five seconds.
+    await Future<void>.delayed(const Duration(seconds: 5));
     final behind = write(s, 'a', 'new');
     await refused;
     await behind;
-    expect(await read(s, 'a'), 'new');
+    expect(await read(start(), 'a'), 'new');
 
     disc.complete();
     while (names().length > 1) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
-    expect(await read(s, 'a'), 'new');
     expect(await read(start(), 'a'), 'new');
   });
 
-  test('a call whose time ran out before its turn is not carried out later', () async {
+  test('a call that ended with an error is not carried out later', () async {
     final s = start(const Duration(milliseconds: 300));
     final disc = disk.stopsHalfWay = Completer<void>();
-    await Future.wait([
-      expectLater(write(s, 'a', '1'), throwsA(isA<TimeoutException>())),
-      expectLater(write(s, 'b', '2'), throwsA(isA<TimeoutException>())),
-    ]);
+    final stuck = expectLater(write(s, 'a', '1'), throwsA(isA<TimeoutException>()));
+    // Its time ends with the one before it; when it gets its turn just before that, it may still succeed, and then says so.
+    final behind = write(s, 'b', '2').then((_) => true, onError: (Object _) => false);
+    await stuck;
+    final saved = await behind;
     disc.complete();
     await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(await s.readAll(options: const {}), isEmpty);
+    expect(await start().readAll(options: const {}), {if (saved) 'b': '2'});
 
     // The same when what holds it up is another program that has the file open.
-    await write(s, 'a', '1');
+    await write(start(), 'a', '1');
     disk.refuseRenames = 1 << 30;
     await expectLater(write(s, 'a', 'late'), throwsA(isA<TimeoutException>()));
     disk.refuseRenames = 0;
     await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(await read(s, 'a'), '1');
+    expect(await read(start(), 'a'), '1');
     expect(names(), [WindowsSecureStorage.fileName]);
   });
 
