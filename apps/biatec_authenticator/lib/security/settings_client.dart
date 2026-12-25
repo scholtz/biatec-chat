@@ -386,7 +386,8 @@ class SettingsClient {
           DeviceInfo.fromJson((d as Map).cast<String, Object?>())
       ];
     } on Object {
-      throw ApprovalException(SecurityTexts.of().text('malformedDevices'));
+      throw ApprovalException(SecurityTexts.of().text('malformedDevices'),
+          status: res.statusCode);
     }
   }
 

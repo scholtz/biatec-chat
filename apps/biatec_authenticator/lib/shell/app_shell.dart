@@ -297,8 +297,12 @@ class _AppShellState extends State<AppShell> {
                       navigatorKey: c.navigators[tab]!,
                       messengerKey: c.messengers[tab]!,
                       push: widget.push,
-                      stack:
-                          tab == AppTab.approvals ? c.approvalsObserver : null,
+                      stack: switch (tab) {
+                        AppTab.approvals => c.approvalsObserver,
+                        AppTab.devices || AppTab.settings => _PageObserver(
+                            () => _settingsController?.screenChanged()),
+                        _ => null,
+                      },
                       root: _root(tab),
                       reload: c.reloads[tab]!,
                       tab: tab,
@@ -397,6 +401,26 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
+/// Tells when a tab shows another of its screens. A sheet or a dialog over a screen is not one.
+class _PageObserver extends NavigatorObserver {
+  _PageObserver(this.changed);
+
+  final VoidCallback changed;
+
+  void _page(Route<dynamic>? route, Route<dynamic>? other) {
+    // The first screen of the tab is not a change.
+    if (route is PageRoute && other != null) changed();
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _page(route, previousRoute);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _page(route, previousRoute);
+}
+
 /// One tab's own navigator. Pushes inside the tab stay inside it, below the navigation bar.
 class _TabNavigator extends StatefulWidget {
   const _TabNavigator({
@@ -421,7 +445,7 @@ class _TabNavigator extends StatefulWidget {
   final AppTab tab;
   final DeviceEventController? push;
 
-  /// Follows this tab's stack, for the Approvals tab.
+  /// Follows this tab's stack: the first one given is kept.
   final NavigatorObserver? stack;
 
   @override

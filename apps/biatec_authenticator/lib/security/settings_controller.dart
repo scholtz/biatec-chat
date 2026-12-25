@@ -208,6 +208,10 @@ class SettingsController extends ChangeNotifier {
   /// Why the last step did not go through.
   String? get error => _error;
 
+  /// The last load failed at the list of devices, not at the connection: [error] is about them.
+  bool _devicesNotLoaded = false;
+  bool get devicesNotLoaded => _devicesNotLoaded && _error != null;
+
   String? _notice;
 
   /// What the last step did, shown as text (never by colour alone).
@@ -239,6 +243,7 @@ class SettingsController extends ChangeNotifier {
   }
 
   void _fail(Object e) {
+    _devicesNotLoaded = false;
     if (e is ApprovalException) {
       _error = e.message;
       _offline = e.offline;
@@ -273,6 +278,7 @@ class SettingsController extends ChangeNotifier {
   Future<void> _load(bool quiet) async {
     final inPlace = quiet && _phase == SettingsPhase.ready;
     final changes = _changes;
+    var aboutDevices = false;
     if (!inPlace) {
       _phase = SettingsPhase.loading;
       _error = null;
@@ -282,7 +288,13 @@ class SettingsController extends ChangeNotifier {
     try {
       final record = await _record();
       final token = record.deviceToken;
-      final devices = await client.devices(token);
+      final List<DeviceInfo> devices;
+      try {
+        devices = await client.devices(token);
+      } on ApprovalException catch (e) {
+        aboutDevices = e.status != null;
+        rethrow;
+      }
       final settings = await client.settings(token);
       if (inPlace && changes != _changes) return;
       _devices = devices;
@@ -298,10 +310,22 @@ class SettingsController extends ChangeNotifier {
     } on Object catch (e) {
       if (inPlace && changes != _changes) return;
       _fail(e);
+      _devicesNotLoaded = aboutDevices;
       // What was shown stays, with the problem above it.
       if (!inPlace) _phase = SettingsPhase.unavailable;
     }
     _changed();
+  }
+
+  /// The next screen of the tab is told what the last step said: "Unlink" closes the screen it was pressed on.
+  void carryStatus() => _carry = true;
+  bool _carry = false;
+
+  /// Another screen of the same tab is shown: what the last step said belongs to the one it was done on, unless that one gave it on ([carryStatus]).
+  void screenChanged() {
+    final carry = _carry;
+    _carry = false;
+    if (!carry) clearStatus();
   }
 
   /// Forgets what the last step said. The settings tabs share this controller, so a tab change calls it: "Enrollment cancelled." belongs to Devices, not to the tab shown next.

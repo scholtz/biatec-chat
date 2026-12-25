@@ -6,6 +6,7 @@ import '../security/settings_controller.dart';
 import '../security/settings_frame.dart' show confirmSheet;
 import '../theme.dart';
 import '../ui/ui.dart';
+import 'amount_used.dart';
 import 'amounts.dart';
 import 'trust_strings.dart';
 
@@ -100,8 +101,8 @@ class _AmountSheetState extends State<_AmountSheet> {
   }
 
   void _submit() {
-    final v = _text.text.trim();
-    if (!amountFormat.hasMatch(v)) {
+    final v = canonicalAmount(_text.text);
+    if (v == null) {
       setState(() => _problem = TrustStrings.of(Localizations.maybeLocaleOf(context)).t('amountProblem'));
       return;
     }
@@ -112,10 +113,8 @@ class _AmountSheetState extends State<_AmountSheet> {
   Widget build(BuildContext context) {
     final s = TrustStrings.of(Localizations.maybeLocaleOf(context));
     final theme = Theme.of(context);
-    final typed = _text.text.trim();
-    final cmp = amountFormat.hasMatch(typed)
-        ? compareAmounts(typed, widget.current)
-        : null;
+    final typed = canonicalAmount(_text.text);
+    final cmp = typed == null ? null : compareAmounts(typed, widget.current);
     final effect = cmp == null
         ? widget.hint
         : cmp > 0
@@ -151,6 +150,7 @@ class _AmountSheetState extends State<_AmountSheet> {
                 errorText: _problem,
               ),
             ),
+            AmountUsed(_text.text),
             const SizedBox(height: AppSpacing.l),
             FilledButton(
                 key: const Key('amount-save'),

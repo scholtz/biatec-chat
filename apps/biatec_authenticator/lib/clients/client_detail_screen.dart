@@ -108,7 +108,9 @@ class _Detail extends StatelessWidget {
         icon: Icons.link_off);
     if (!yes) return;
     final done = await controller.apply(_one({'unlink': true}));
-    if (done && context.mounted) Navigator.of(context).maybePop();
+    if (!done || !context.mounted) return;
+    controller.carryStatus();
+    Navigator.of(context).maybePop();
   }
 
   @override

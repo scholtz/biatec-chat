@@ -483,15 +483,16 @@ void main() {
   });
 
   testWidgets('the bar grows with the text so its labels fit', (tester) async {
+    // Wide enough for larger labels: on a narrow screen they stay at the size that fits on one line (shell_layout_test.dart).
     final rig = ShellRig();
-    await rig.pump(tester, size: const Size(400, 900));
+    await rig.pump(tester, size: const Size(800, 900));
     final normal = tester.getSize(find.byType(NavigationBar)).height;
     await rig.dispose(tester);
 
     final large = ShellRig();
     tester.platformDispatcher.textScaleFactorTestValue = 3.0;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    await large.pump(tester, size: const Size(400, 900));
+    await large.pump(tester, size: const Size(800, 900));
     final big = tester.getSize(find.byType(NavigationBar)).height;
     expect(big, greaterThan(normal));
     expect(tester.takeException(), isNull);

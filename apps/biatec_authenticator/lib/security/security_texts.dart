@@ -20,6 +20,9 @@ class SecurityTexts extends Texts {
     'notAvailableBody': 'Not available.',
     'tryAgain': 'Try again',
     'problem': 'Problem',
+    'notLoaded': 'Your settings could not be loaded.',
+    'mayBeOld':
+        'What you see here may be out of date: it could not be loaded again.',
     'done': 'Done',
     // The sheets.
     'keepAsItIs': 'Keep as it is',
@@ -28,7 +31,8 @@ class SecurityTexts extends Texts {
     'eur': 'EUR',
     'save': 'Save',
     'cancel': 'Cancel',
-    'amountProblem': 'Enter an amount like 250 or 250.50.',
+    'amountProblem':
+        'Enter an amount like 250 or 250.50, with nothing between the thousands.',
     'raises':
         'This raises it: your phone will ask for your fingerprint or face first.',
     'lowers': 'This lowers it: it applies at once.',
@@ -83,6 +87,9 @@ class SecurityTexts extends Texts {
     'notAvailableBody': 'Nedostupné.',
     'tryAgain': 'Skúsiť znova',
     'problem': 'Problém',
+    'notLoaded': 'Vaše nastavenia sa nepodarilo načítať.',
+    'mayBeOld':
+        'Údaje na tejto obrazovke môžu byť neaktuálne, nepodarilo sa ich znova načítať.',
     'done': 'Hotovo',
     'keepAsItIs': 'Ponechať, ako je',
     'keep': 'Ponechať',
@@ -90,7 +97,8 @@ class SecurityTexts extends Texts {
     'eur': 'EUR',
     'save': 'Uložiť',
     'cancel': 'Zrušiť',
-    'amountProblem': 'Zadajte sumu ako 250 alebo 250.50, s desatinnou bodkou.',
+    'amountProblem':
+        'Zadajte sumu ako 250 alebo 250,50 a tisíce ničím neoddeľujte.',
     'raises':
         'Týmto sa hranica zvýši. Zmenu najprv potvrdíte odtlačkom prsta alebo tvárou.',
     'lowers': 'Týmto sa hranica zníži. Prejaví sa to hneď.',

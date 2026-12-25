@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../clients/amount_used.dart';
+import '../clients/amounts.dart';
 import '../shell/tab_reload.dart';
 import '../theme.dart';
 import '../ui/ui.dart';
@@ -18,6 +20,7 @@ class SettingsFrame extends StatefulWidget {
     required this.builder,
     this.footer,
     this.controller,
+    this.showsDevices = false,
   });
 
   final String title;
@@ -28,6 +31,9 @@ class SettingsFrame extends StatefulWidget {
 
   /// The screen body once loaded.
   final List<Widget> Function(BuildContext, SettingsController) builder;
+
+  /// This screen lists the devices, so it says when they are what could not be loaded; the other screens speak of what they show.
+  final bool showsDevices;
 
   /// Shown below the body whatever state it is in.
   final Widget? footer;
@@ -85,7 +91,8 @@ class _SettingsFrameState extends State<SettingsFrame> with TabReloadListener {
                   case SettingsPhase.unavailable:
                     return ErrorState(
                       key: const Key('unavailable'),
-                      message: c.error ?? t.text('notAvailableBody'),
+                      message: loadProblem(c, t, devices: widget.showsDevices) ??
+                          t.text('notAvailableBody'),
                       offline: c.offline,
                       onRetry: c.load,
                     );
@@ -94,7 +101,7 @@ class _SettingsFrameState extends State<SettingsFrame> with TabReloadListener {
                       onRefresh: () => c.load(quiet: true),
                       child: ListView(
                         children: [
-                          ...settingsStatus(c),
+                          ...settingsStatus(c, devices: widget.showsDevices),
                           ...widget.builder(context, c),
                         ],
                       ),
@@ -106,9 +113,17 @@ class _SettingsFrameState extends State<SettingsFrame> with TabReloadListener {
   }
 }
 
+/// Why the data is not there or not new. The settings and the devices are loaded together, so a list of devices that did not load is told as that only where the devices are shown.
+String? loadProblem(SettingsController c, SecurityTexts t,
+        {bool devices = false}) =>
+    c.devicesNotLoaded && !devices
+        ? t.text(c.phase == SettingsPhase.ready ? 'mayBeOld' : 'notLoaded')
+        : c.error;
+
 /// The progress bar, the problem and the notice of the last step, each with an icon and words. Shown above the content of every settings screen. In the phone's language, like the
 /// controller's messages under the titles.
-List<Widget> settingsStatus(SettingsController c, {bool showError = true}) {
+List<Widget> settingsStatus(SettingsController c,
+    {bool showError = true, bool devices = false}) {
   final t = SecurityTexts.of();
   return [
       if (c.busy) const LinearProgressIndicator(),
@@ -119,7 +134,7 @@ List<Widget> settingsStatus(SettingsController c, {bool showError = true}) {
           child: StatusBanner(
               severity: StatusSeverity.danger,
               title: t.text('problem'),
-              message: c.error!),
+              message: loadProblem(c, t, devices: devices)!),
         ),
       if (c.notice != null)
         Padding(
@@ -161,9 +176,6 @@ Future<void> applyWithConfirm(
   }
   await controller.apply(change);
 }
-
-/// A decimal EUR amount as Biatec OIDC takes it (`250`, `250.50`).
-final RegExp eurFormat = RegExp(r'^(0|[1-9][0-9]*)(\.[0-9]{1,2})?$');
 
 /// Asks for a EUR amount in a sheet from the bottom of the screen. Null when cancelled.
 ///
@@ -210,8 +222,8 @@ class _EurSheetState extends State<_EurSheet> {
   }
 
   void _submit() {
-    final v = _text.text.trim();
-    if (!eurFormat.hasMatch(v)) {
+    final v = canonicalAmount(_text.text);
+    if (v == null) {
       setState(() => _problem =
           SecurityTexts.of(Localizations.maybeLocaleOf(context))
               .text('amountProblem'));
@@ -222,12 +234,11 @@ class _EurSheetState extends State<_EurSheet> {
 
   /// What the amount typed so far does to the current one, in words.
   String? _effect(SecurityTexts t) {
-    final current = double.tryParse(widget.current ?? '');
-    final typed = _text.text.trim();
-    if (current == null || !eurFormat.hasMatch(typed)) return null;
-    final next = double.parse(typed);
-    if (next > current) return t.text('raises');
-    if (next < current) return t.text('lowers');
+    final typed = canonicalAmount(_text.text);
+    final cmp = typed == null ? null : compareAmounts(typed, widget.current);
+    if (cmp == null) return null;
+    if (cmp > 0) return t.text('raises');
+    if (cmp < 0) return t.text('lowers');
     return t.text('same');
   }
 
@@ -264,6 +275,7 @@ class _EurSheetState extends State<_EurSheet> {
                 errorText: _problem,
               ),
             ),
+            AmountUsed(_text.text),
             const SizedBox(height: AppSpacing.l),
             FilledButton(
                 key: const Key('eur-save'),

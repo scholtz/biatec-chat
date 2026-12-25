@@ -63,7 +63,7 @@ const _unreachablePrefix = 'Could not reach Biatec OIDC';
 
 /// The same of the sign-in.
 final _loginUnreachablePrefix =
-    OnboardingTexts.en.text('loginUnreachable').split('{').first;
+    OnboardingTexts.en.text('loginUnreachable', {'detail': ''}).split('(').first;
 
 /// Whether [error] is the client's "could not reach Biatec OIDC" message.
 bool isUnreachableError(String error) => error.startsWith(_unreachablePrefix);

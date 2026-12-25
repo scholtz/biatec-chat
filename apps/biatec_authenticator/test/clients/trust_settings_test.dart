@@ -93,7 +93,7 @@ void main() {
       await _open(tester, ThresholdScreen(services: rig.services));
       await _type(tester, 'threshold-field', '1e3');
       await _tap(tester, 'threshold-save');
-      expect(find.text('Enter an amount like 250 or 250.50.'), findsOneWidget);
+      expect(find.text('Enter an amount like 250 or 250.50, with nothing between the thousands.'), findsOneWidget);
       expect(rig.oidc.puts, isEmpty);
     });
 

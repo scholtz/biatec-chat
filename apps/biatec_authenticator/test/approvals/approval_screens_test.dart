@@ -248,6 +248,28 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
       await _end(tester);
     });
+
+    testWidgets('a failed load of an empty list says only that it failed, not that nothing waits',
+        (tester) async {
+      final h = Harness(vectorRequest(_stepUp))..oidc.status = 'approved';
+      await _pumpPending(tester, h);
+      expect(find.text('No pending approvals'), findsOneWidget);
+      h.oidc.offline = true;
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('pending-error')), findsOneWidget);
+      expect(find.byKey(const Key('pending-stale')), findsNothing);
+      expect(find.text('No pending approvals'), findsNothing);
+      // The connection is back.
+      h.oidc.offline = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('pending-error')), findsNothing);
+      expect(find.text('No pending approvals'), findsOneWidget);
+      await _end(tester);
+    });
   });
 
   group('the approval card', () {
