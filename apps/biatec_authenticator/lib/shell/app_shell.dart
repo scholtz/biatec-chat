@@ -157,7 +157,10 @@ class _AppShellState extends State<AppShell> {
   /// Opens the link screen for a waiting deep link, exactly as for a scanned code: it is parsed strictly and nothing is linked until the user types the code and presses Link.
   void _onLinkCode() {
     final links = widget.settings.links;
-    if (links == null || !mounted || !_lock.isUnlocked || !links.intake.hasPending) {
+    if (links == null ||
+        !mounted ||
+        !_lock.isUnlocked ||
+        !links.intake.hasPending) {
       return;
     }
     final raw = links.intake.take();
@@ -264,7 +267,9 @@ class _AppShellState extends State<AppShell> {
     return ValueListenableBuilder<int>(
       valueListenable: widget.controller.pendingCount,
       builder: (context, n, _) => Badge(
-        label: Text('$n', semanticsLabel: CommonTexts.of(Localizations.maybeLocaleOf(context)).text('pendingCount', {'n': n})),
+        label: Text('$n',
+            semanticsLabel: CommonTexts.of(Localizations.maybeLocaleOf(context))
+                .text('pendingCount', {'n': n})),
         isLabelVisible: n > 0,
         child: Icon(icon),
       ),
@@ -366,7 +371,8 @@ class _AppShellState extends State<AppShell> {
                         NavigationRailDestination(
                           icon: _icon(tab, selected: false),
                           selectedIcon: _icon(tab, selected: true),
-                          label: Text(tab.labelIn(Localizations.maybeLocaleOf(context))),
+                          label: Text(tab
+                              .labelIn(Localizations.maybeLocaleOf(context))),
                         ),
                     ],
                   ),
@@ -377,25 +383,28 @@ class _AppShellState extends State<AppShell> {
             : body,
         bottomNavigationBar: wide || typing
             ? null
-            : MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(labelScale)),
-                child: NavigationBar(
-                  // Labels grow with the text, so the bar does too.
-                  height: math.max(72, 56 + 18 * labelScale),
-                  selectedIndex: index,
-                  onDestinationSelected: (i) => c.select(AppTab.values[i]),
-                  destinations: [
-                    for (final tab in AppTab.values)
-                      NavigationDestination(
-                        icon: _icon(tab, selected: false),
-                        selectedIcon: _icon(tab, selected: true),
-                        label: tab.labelIn(locale),
-                        tooltip: tab.labelIn(locale),
+            // From inside the Scaffold, which has taken the status bar's height off: with the context out here, the bar would add it to its own.
+            : Builder(
+                builder: (context) => MediaQuery(
+                      data: MediaQuery.of(context)
+                          .copyWith(textScaler: TextScaler.linear(labelScale)),
+                      child: NavigationBar(
+                        // Labels grow with the text, so the bar does too.
+                        height: math.max(72, 56 + 18 * labelScale),
+                        selectedIndex: index,
+                        onDestinationSelected: (i) =>
+                            c.select(AppTab.values[i]),
+                        destinations: [
+                          for (final tab in AppTab.values)
+                            NavigationDestination(
+                              icon: _icon(tab, selected: false),
+                              selectedIcon: _icon(tab, selected: true),
+                              label: tab.labelIn(locale),
+                              tooltip: tab.labelIn(locale),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
+                    )),
       ),
     );
   }

@@ -60,6 +60,17 @@ void main() {
     });
   });
 
+  testWidgets('the height of the status bar is not added to the bottom bar', (tester) async {
+    final rig = ShellRig(pending: 0);
+    await rig.pump(tester);
+    final height = tester.getSize(find.byType(NavigationBar)).height;
+    tester.view.padding = const FakeViewPadding(top: 52);
+    tester.view.viewPadding = const FakeViewPadding(top: 52);
+    await tester.pump();
+    expect(tester.getSize(find.byType(NavigationBar)).height, height);
+    await rig.dispose(tester);
+  });
+
   group('the notice of a new request', () {
     final messenger = GlobalKey<ScaffoldMessengerState>();
 
