@@ -40,7 +40,7 @@ class _IoHubSocket implements HubSocket {
   Future<void> close() => _channel.sink.close();
 }
 
-/// Opens the real WebSocket. `wss` goes through the pinned client (no system authorities, a certificate must match a pin); plain `ws` is for a developer's machine in a debug build only, like the HTTPS calls.
+/// Opens the real WebSocket. `wss` goes through the pinned client (the same rule per host as the HTTPS calls, no system authorities); plain `ws` is for a developer's machine in a debug build only, like the HTTPS calls.
 HubSocket connectHubSocket(Uri uri) {
   if (uri.scheme == 'ws') {
     if (!kDebugMode || !AppConfig.localHosts.contains(uri.host)) {
@@ -50,7 +50,7 @@ HubSocket connectHubSocket(Uri uri) {
     throw StateError('not a WebSocket URL');
   }
   return _IoHubSocket(IOWebSocketChannel.connect(uri,
-      customClient: PinnedHttp.webSocketClient(),
+      customClient: PinnedHttp.webSocketClient(uri.host),
       connectTimeout: const Duration(seconds: 15)));
 }
 

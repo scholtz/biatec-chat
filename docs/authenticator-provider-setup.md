@@ -30,7 +30,7 @@ The provider is fixed when the app is built. Choosing it at run time from a prof
 | Authorization endpoint | Authorization code flow for a public client with PKCE `S256`. Parameters the app sends: `response_type=code`, `client_id`, `redirect_uri`, `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method=S256`, `prompt=login`, `max_age=0`. The answer goes to the redirect as `code` and `state`, or `error` and `state` (RFC 6749, 4.1.2). |
 | Token endpoint | `POST` form with `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id`, `code_verifier`; no client authentication. Answers `200` JSON with `access_token`, `token_type` `Bearer` (if present) and an `id_token` whose `nonce` is the one sent, whose `iss` is the issuer (send it: the app tolerates a missing `iss` only because today's Biatec OIDC omits it, and rejects a different one) and whose `aud` is or contains the client id. It must not answer with a redirect: the app does not follow one. |
 | Device API | `POST /devices` and the other device and consent endpoints of the Biatec Consent Protocol ([spec](../packages/consent-protocol/spec/biatec-consent-protocol.md)). `POST /devices` accepts the access token of an ordinary user login. Run the conformance kit against the server: `pnpm --filter @biatec/consent-protocol conformance` ([consent-rollout.md](consent-rollout.md)). |
-| A stable TLS key | The app pins the public key of the server's certificate (section 5), so the key must stay the same across certificate renewals. |
+| A stable TLS key | For a provider other than Biatec OIDC the app pins the public key of the server's certificate (section 5), so the key must stay the same across certificate renewals, or a new one be released first. Biatec OIDC's own hosts need no stable key. |
 
 Scope: the app asks for `openid` only. When the build has `IN_APP_LOGIN=true` it asks for `openid enroll-device`,
 which the server must then know and enforce together with `auth_time`
@@ -120,7 +120,7 @@ All are `--dart-define=NAME=value` on `flutter build` or `flutter run`.
 | `OIDC_CLIENT_ID` | The public client of section 3. | `biatec-authenticator-stage-app` on a desktop build against stage; otherwise `biatec-authenticator`. |
 | `OIDC_REDIRECT_URI` | The registered redirect. | Desktop: `http://localhost:42815`. Phone release: the app link on the provider's host. Phone debug: `io.biatec.authenticator:/oauth2redirect`. |
 | `BROWSER_LOGIN` | Desktop builds only. `true`: the connect step has the Sign in button. `false`: it does not. Any other value stops the app at start. A phone build refuses `true` without `IN_APP_LOGIN=true`. | On for a desktop build against stage; otherwise off. (`IN_APP_LOGIN=true` has its own sign-in on every platform.) |
-| `OIDC_PINS` | Public key pins of the provider's server, comma separated (section 5). | The table in `lib/security/pinning/pins.dart`; a host with no pin stops the app at start. |
+| `OIDC_PINS` | Public key pins of the provider's server, comma separated (section 5). | None. Biatec OIDC's hosts are then judged by the bundled authorities; any other host stops the app at start. |
 | `IN_APP_LOGIN`, `TWO_KEY_DEVICE`, `DEVICE_CHANNEL`, `TRUST_SETTINGS`, `RELYING_PARTIES`, `CONSENT_SETTINGS_API` | Server features of the consent protocol 1.1 and 1.2. Turn one on only when the server has it. | Off (on for the mock). |
 
 Stage, Windows, nothing to pass:
@@ -141,12 +141,16 @@ flutter build windows ^
 ```
 
 A setting the app cannot accept (a base URL that is not `https`, a desktop redirect that is not a loopback address, a
-host with no pin) stops the app at start with a screen that says which.
+host that is not Biatec OIDC's and has no pin) stops the app at start with a screen that says which.
 
 ## 5. Pins
 
-The app does not trust the system's certificate authorities for the provider. It accepts the provider's server only
-when the public key of its certificate is one of the build's pins. How to compute a pin, why a backup key is needed
+The app does not trust the system's certificate authorities for the provider, and the authorities it carries count only
+for `oidc.biatec.io` and `stage.oidc.biatec.io`. It accepts another provider's server only when the public key of its
+certificate is one of the build's pins, whoever issued the certificate. This holds for every
+call of the app, on a phone also for the discovery document and the exchange of the code. The login page opens in the
+browser, which uses its own list of authorities: the certificate must be one that browsers accept. A build for one of Biatec OIDC's hosts passes no
+pins: with them it would refuse the next certificate with a new key. How to compute a pin, why a backup key is needed
 and how to rotate: [AUTHENTICATOR-PINNING.md](AUTHENTICATOR-PINNING.md). A release build on a phone needs at least
 two pins.
 
@@ -180,7 +184,7 @@ Limits to know:
 3. Build, start the app, tap **Get started**, then **Sign in**. The browser opens; after the login the page says
    "The sign-in was received". On a phone the app then shows the next step; on a desktop build it reports the missing key
    store (section 6).
-4. Automated checks of the app side: `flutter test test/enrollment/loopback_auth_client_test.dart test/enrollment/desktop_login_test.dart`.
+4. Automated checks of the app side: `flutter test test/enrollment/loopback_auth_client_test.dart test/enrollment/desktop_login_test.dart test/enrollment/phone_login_test.dart`.
 
 Messages the app shows and what they mean:
 
@@ -192,4 +196,6 @@ Messages the app shows and what they mean:
 | "Port 42815 on this computer cannot be opened for the sign-in" | The system refused the port for another reason, for example a reserved range (Hyper-V, WSL, Docker: `netsh interface ipv4 show excludedportrange protocol=tcp`). Register and build another port. |
 | The browser shows a connection error on `https://localhost:42815` | The browser upgraded the redirect to https. Use the `127.0.0.1` redirect. |
 | "The ID token is not for this sign-in" | The server did not copy `nonce` into the ID token. |
-| "The connection to <host> could not be verified" | The server's key is not one of the build's pins. |
+| "The connection to <host> could not be verified" | The server's key is not one of the build's pins. For Biatec OIDC's hosts: the certificate does not lead to one of the bundled authorities, or the server does not send its intermediates. |
+| "The server that answered for <host> has a certificate for another name" | Biatec OIDC's hosts only: something else answers, or the wrong certificate is configured. |
+| "By the clock of this device the certificate of <host> has expired" / "is not valid yet" | The certificate's dates, or the clock of the device. |

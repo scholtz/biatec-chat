@@ -33,7 +33,7 @@ Nothing else is sent. Crash reports are the store's own (opt-in by the user on t
 - **Personal info, financial info, location, messages, photos, files, contacts, calendar, audio, health, web browsing, app activity:**
   not collected. (The amounts and recipients the user approves are held by Biatec OIDC as part of the user's own account, not
   collected by the app.)
-- **Is all of the data encrypted in transit?** Yes (TLS 1.2 or later, certificate pinned).
+- **Is all of the data encrypted in transit?** Yes (TLS 1.2 or later, only to certificates of the authorities the app carries).
 - **Can users request that data is deleted?** Yes: *Erase everything on this phone* in Settings > About > Privacy removes what
   the app holds, except the oldest version of the app that Biatec OIDC accepts, which stays until the app is uninstalled. It cannot
   remove backup files that the user saved or sent somewhere. Biatec OIDC keeps its record of the device, which can no longer approve; it is not deleted from

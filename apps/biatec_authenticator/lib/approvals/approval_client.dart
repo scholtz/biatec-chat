@@ -7,7 +7,6 @@ import '../security/pinning/pinned_http.dart';
 import 'approval_texts.dart';
 import 'models/link_request.dart';
 import 'consent_request.dart';
-import '../security/security_texts.dart';
 
 /// The request could not be reached or read. [offline] is true when the
 /// server was not reachable at all.
@@ -153,9 +152,8 @@ class ApprovalClient {
       // No proof could be made: nothing was sent, and it is not "offline".
       rethrow;
     } on PinningException catch (e) {
-      // Not "offline": retrying will not help, and the user is told to update. The words of PinningException.message (which stays English: the enrollment
-      // screen recognises it), in the language of the app.
-      throw ApprovalException(SecurityTexts.of().text('pinning', {'host': e.host}));
+      // Not "offline": the server's certificate was refused, and the text says why.
+      throw ApprovalException(e.localMessage);
     } on Object catch (e) {
       throw ApprovalException(
           ApprovalTexts.of().text('unreachable', {'why': '$e'}),

@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import '../../security/pinning/pinning_texts.dart';
 import '../enrollment_controller.dart';
 import '../enrollment_strings.dart';
 import '../onboarding_texts.dart';
@@ -9,7 +10,7 @@ enum EnrollmentProblemKind {
   /// Biatec OIDC could not be reached: nothing was enrolled, trying again may work.
   network,
 
-  /// The connection did not pass the certificate pins: trying again will not help, an updated app may.
+  /// The server's certificate was refused; nothing was sent.
   unverified,
 
   /// The login token was missing or refused: a fresh login is needed.
@@ -113,11 +114,10 @@ EnrollmentProblem classifyEnrollmentError(String error, {Locale? locale}) {
     return EnrollmentProblem(EnrollmentProblemKind.signInFailed,
         strings.signInAgainButton, strings.staleLoginAgain, strings.signInAgainButton);
   }
-  // The pinning refusal (PinningException.message): "The connection to <host> could not be verified, so nothing was sent."
-  if (error.startsWith('The connection to ') &&
-      lower.contains('could not be verified')) {
+  // The server's certificate was refused (PinningException.message): the text says which of the cases it was.
+  if (PinningTexts.caseOf(error) != null) {
     return EnrollmentProblem(EnrollmentProblemKind.unverified,
-        t.text('unverifiedTitle'), t.text('unverified'), t.text('tryAgain'));
+        t.text('unverifiedTitle'), t.message(error), t.text('tryAgain'));
   }
   if (isUnreachableError(error)) {
     return EnrollmentProblem(EnrollmentProblemKind.network,

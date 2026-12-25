@@ -10,7 +10,9 @@ in CI ([ci.yml](../.github/workflows/ci.yml), job `authenticator` and `authentic
       gates and the matrix check.
 - [ ] `docs/AUTHENTICATOR-SECURITY.md`: no row got worse since the last release; every open item still has an owner or a task.
 - [ ] Dependencies reviewed: the SBOM of the commit is attached to the release; nothing new was added without a reason.
-- [ ] Pinned public keys are valid and the backup pin is not the one in use ([AUTHENTICATOR-PINNING.md](AUTHENTICATOR-PINNING.md)).
+- [ ] The bundled authorities are still the ones Let's Encrypt issues from ([its page](https://letsencrypt.org/certificates/) against the table in
+      [AUTHENTICATOR-PINNING.md](AUTHENTICATOR-PINNING.md)), and `OIDC_PINS` is not set for Biatec OIDC's hosts. A build for another provider: its pins
+      are valid and the backup pin is not the one in use.
 - [ ] `version` in `pubspec.yaml` is the release version, and `appVersion` in `lib/settings/app_info.dart` equals it (a test checks).
 - [ ] The Biatec OIDC the build points at is the production one and its settings API is on (`CONSENT_SETTINGS_API`).
 
@@ -46,7 +48,7 @@ in CI ([ci.yml](../.github/workflows/ci.yml), job `authenticator` and `authentic
 - [ ] The camera permission is asked only when the scanner opens; no other permission prompt appears.
 - [ ] Screenshots and screen recording show a blank screen on the secure area; the app switcher shows no data.
 - [ ] A rooted or jailbroken phone, a debugger and Frida each close the app (and the same build opens on a healthy phone).
-- [ ] The proxy test: a user-installed CA cannot intercept; the pinned connection fails closed on a wrong pin.
+- [ ] The proxy test: a user-installed CA cannot intercept; the connection to Biatec OIDC fails closed on a certificate from an authority that is not bundled.
 - [ ] Backup and restore, on a device: create a backup (fingerprint first, then the share sheet), restore it on a second phone or after erasing, the codes match; a wrong passphrase and a file with one changed byte give the same message; after adding a fingerprint in the phone's settings the restore action on the "fingerprints changed" screen brings the accounts back.
 - [ ] No backup contains app data: `adb backup` yields nothing, and a device backup restored elsewhere has no vault or keys.
 - [ ] The clipboard is cleared 30 seconds after a copy, and a clipboard preview shows the code hidden (Android 13 and later).

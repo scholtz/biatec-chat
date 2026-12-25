@@ -2,6 +2,7 @@ import 'package:biatec_authenticator/clients/trust_strings.dart';
 import 'package:biatec_authenticator/devices/devices_texts.dart';
 import 'package:biatec_authenticator/privacy/privacy_texts.dart';
 import 'package:biatec_authenticator/privacy/storage_inventory.dart';
+import 'package:biatec_authenticator/security/pinning/pinning_texts.dart';
 import 'package:biatec_authenticator/security/security_texts.dart';
 import 'package:biatec_authenticator/settings/channel_strings.dart';
 import 'package:biatec_authenticator/settings/settings_texts.dart';
@@ -14,6 +15,7 @@ void main() {
   test('the settings texts have the same keys and placeholders in English and Slovak', () {
     expectSameTexts('SettingsTexts', SettingsTexts.en.values, SettingsTexts.sk.values);
     expectSameTexts('SecurityTexts', SecurityTexts.en.values, SecurityTexts.sk.values);
+    expectSameTexts('PinningTexts', PinningTexts.en.values, PinningTexts.sk.values);
     expectSameTexts('DevicesTexts', DevicesTexts.en.values, DevicesTexts.sk.values);
     expectSameTexts('PrivacyTexts', PrivacyTexts.en.values, PrivacyTexts.sk.values);
     expectSameTexts('TrustStrings', TrustStrings.en.values, TrustStrings.sk.values);

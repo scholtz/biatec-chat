@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import '../keys/key_security_level.dart';
 import '../l10n/texts.dart';
+import '../security/pinning/pinning_texts.dart';
 
 /// The texts of the onboarding screens (T-251): the steps, the screens, the recovery code, the key protection card, the problems of a failed enrollment, and
 /// the messages the enrollment controller and the login clients make.
@@ -46,7 +47,6 @@ class OnboardingTexts extends Texts {
     'msgDeviceKeyUnavailable',
     'msgDeviceProofRefused',
     'msgDeviceUnknown',
-    'msgPinning',
     'loginAlreadyOpen',
     'loginNoLoopback',
     'loginNoBrowser',
@@ -72,6 +72,7 @@ class OnboardingTexts extends Texts {
     'loginIdOtherIssuer',
     'loginEarlierSignIn',
     'loginIdOtherApp',
+    'loginIdTime',
     'loginNoAnswerWhat',
     'loginTooLarge',
     'loginRefusedWhat',
@@ -111,6 +112,10 @@ class OnboardingTexts extends Texts {
   /// a message made elsewhere) is returned as it is.
   String message(String english) {
     if (identical(this, en)) return english;
+    // The refusal of a server's certificate, which has its own group of texts.
+    if (PinningTexts.caseOf(english) case (final key, final host)) {
+      return PinningTexts.sk.text(key, {'host': host});
+    }
     for (final key in messageKeys) {
       final (pattern, names) = _patterns[key]!;
       final m = pattern.firstMatch(english);
@@ -263,7 +268,6 @@ class OnboardingTexts extends Texts {
 
     // The problems of a failed enrollment
     'unverifiedTitle': 'The connection could not be verified',
-    'unverified': 'Nothing was sent. If this keeps happening, update the app.',
     'networkTitle': 'Cannot reach Biatec OIDC',
     'network': 'Check your connection and try again. Nothing was enrolled.',
     'tokenNeededTitle': 'Login token needed',
@@ -332,9 +336,6 @@ class OnboardingTexts extends Texts {
         'Biatec OIDC did not accept the proof of this device. Its clock is probably wrong: turn on the automatic date and time.',
     'msgDeviceUnknown':
         'This device may have been cancelled, from the email link or from another device. It cannot approve anything now, but the enrollment is still stored here.',
-    // PinningException.message (lib/security/pinning/pinned_http.dart), shown here in the language of the screen.
-    'msgPinning':
-        'The connection to {host} could not be verified, so nothing was sent. If this keeps happening, update the app.',
 
     // The messages of the login clients
     'loginAlreadyOpen': 'A sign-in is already open.',
@@ -368,6 +369,8 @@ class OnboardingTexts extends Texts {
     'loginEarlierSignIn':
         'The provider used an earlier sign-in. Sign out in the browser and sign in again.',
     'loginIdOtherApp': 'The ID token is for another application.',
+    'loginIdTime':
+        'The ID token is not valid at this time. Check the date and time of this device and sign in again.',
     'loginNoAnswerWhat': 'The provider did not answer in time ({what}).',
     'loginTooLarge': 'The {what} of the provider is too large.',
     'loginRefusedWhat': 'The provider refused the {what} ({status}, {code}).',
@@ -504,7 +507,6 @@ class OnboardingTexts extends Texts {
 
     // The problems of a failed enrollment
     'unverifiedTitle': 'Spojenie sa nepodarilo overiť',
-    'unverified': 'Nič sa neodoslalo. Ak sa to opakuje, aktualizujte aplikáciu.',
     'networkTitle': 'Biatec OIDC je nedostupný',
     'network':
         'Skontrolujte pripojenie a skúste to znova. Nič sa nezaregistrovalo.',
@@ -578,8 +580,6 @@ class OnboardingTexts extends Texts {
         'Biatec OIDC neprijal dôkaz tohto zariadenia. Zariadenie má pravdepodobne nesprávny čas: zapnite automatický dátum a čas.',
     'msgDeviceUnknown':
         'Registrácia tohto zariadenia mohla byť zrušená cez odkaz v e-maile alebo z iného zariadenia. Teraz v ňom nemôžete nič schvaľovať, ale registrácia je tu stále uložená.',
-    'msgPinning':
-        'Spojenie s {host} sa nepodarilo overiť, preto sa nič neodoslalo. Ak sa to opakuje, aktualizujte aplikáciu.',
 
     // The messages of the login clients
     'loginAlreadyOpen': 'Prihlásenie už prebieha.',
@@ -615,6 +615,8 @@ class OnboardingTexts extends Texts {
     'loginEarlierSignIn':
         'Poskytovateľ prihlásenia použil skoršie prihlásenie. Odhláste sa v prehliadači a prihláste sa znova.',
     'loginIdOtherApp': 'ID token je pre inú aplikáciu.',
+    'loginIdTime':
+        'ID token teraz neplatí. Skontrolujte dátum a čas tohto zariadenia a prihláste sa znova.',
     'loginNoAnswerWhat': 'Poskytovateľ prihlásenia neodpovedal včas ({what}).',
     'loginTooLarge':
         'Odpoveď poskytovateľa prihlásenia ({what}) je príliš veľká.',
