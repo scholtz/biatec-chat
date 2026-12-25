@@ -59,6 +59,9 @@ void main() {
     }
   }
 
+  // On a Mac dart:io asks Apple's trust evaluation, which does not say that the name was the reason.
+  final wrongHost = Platform.isMacOS ? PinDecision.untrusted : PinDecision.wrongHost;
+
   Matcher refused(PinDecision decision) => isA<PinningException>().having((e) => e.decision, 'decision', decision);
 
   group('a certificate from a trusted authority', () {
@@ -127,7 +130,7 @@ void main() {
       'a self-signed certificate': (PinDecision.untrusted, () async => [await pki.server('self')]),
       'a missing intermediate': (PinDecision.untrusted, () async => [first]),
       'a certificate for another host name': (
-        PinDecision.wrongHost,
+        wrongHost,
         () async => [await pki.server('other', issuer: intermediate, names: 'DNS:other.example'), intermediate]
       ),
       'an expired certificate': (
@@ -266,7 +269,7 @@ void main() {
       final now = DateTime.now();
       final chains = {
         PinDecision.untrusted: [await pki.server('t1', issuer: foreignRoot)],
-        PinDecision.wrongHost: [await pki.server('t2', issuer: intermediate, names: 'DNS:other.example'), intermediate],
+        if (!Platform.isMacOS) PinDecision.wrongHost: [await pki.server('t2', issuer: intermediate, names: 'DNS:other.example'), intermediate],
         PinDecision.expired: [
           await pki.server('t3', issuer: intermediate, from: now.subtract(const Duration(days: 9)), to: now.subtract(const Duration(days: 2))),
           intermediate
@@ -296,7 +299,7 @@ void main() {
         client.close();
         await server.close(force: true);
       }
-      expect(messages, hasLength(4));
+      expect(messages, hasLength(chains.length));
     }, skip: skip);
 
     test('only the cases about the time speak of the clock, and only the untrusted one of an update', () {

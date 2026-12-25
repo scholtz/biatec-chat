@@ -85,12 +85,11 @@ first bundled certificate ends.
    CAA 0 issuewild ";"
    ```
 
-   A wrong account or method stops the renewal: check that the next one succeeds. `dns-01` is the stronger choice (an `http-01` challenge can also be
-   answered by whoever controls the web server or the route to it). The records on
-   the two hosts do not touch other names under `biatec.io`.
+   A wrong account or method stops the renewal: check that the next one succeeds. `dns-01` is the stronger choice. The records on the two hosts do not
+   touch other names under `biatec.io`.
 3. **Watch Certificate Transparency** for both names (any monitoring service), and treat a certificate nobody requested as an incident: revoke it, and find
    out how the domain was validated. The app itself does not look at the logs.
-4. **Protect the DNS zone and the ACME account key.** Whoever controls either can get a certificate the app accepts.
+4. **Protect the DNS zone and the ACME account key.** The app's trust in the two hosts rests on both.
 5. **Watch the expiry.** An expired certificate stops every app; there is no way past it on the phone.
 
 ## What the user reads
