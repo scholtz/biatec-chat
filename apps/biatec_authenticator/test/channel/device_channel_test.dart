@@ -593,6 +593,79 @@ void main() {
       });
     });
 
+    test('a clock that is set back does not hold up the pings of a phone that sleeps', () {
+      fakeAsync((fa) {
+        final socket = FakeHubSocket();
+        var shift = Duration.zero;
+        final channel = DeviceChannel(
+          hubUri: Uri.parse('wss://oidc.example/hubs/device'),
+          ticket: () async => 't',
+          enrolled: () async => true,
+          now: () => epoch.add(fa.elapsed + shift),
+          connector: (uri) => socket,
+        );
+        channel.start();
+        fa.flushMicrotasks();
+        shift -= const Duration(hours: 1);
+        for (var i = 1; i <= 3; i++) {
+          shift += const Duration(milliseconds: 14800);
+          socket.serverSends(_frame({'type': 6}));
+          fa.elapse(const Duration(milliseconds: 5));
+          expect(socket.sent.where((m) => m == _frame({'type': 6})), hasLength(i));
+        }
+        channel.stop();
+        fa.flushMicrotasks();
+      });
+    });
+
+    test('the time to the first ping counts from the handshake, however long the ticket took', () {
+      fakeAsync((fa) {
+        final socket = FakeHubSocket();
+        final channel = DeviceChannel(
+          hubUri: Uri.parse('wss://oidc.example/hubs/device'),
+          ticket: () => Future.delayed(const Duration(seconds: 10), () => 't'),
+          enrolled: () async => true,
+          now: () => epoch.add(fa.elapsed),
+          connector: (uri) => socket,
+        );
+        channel.start();
+        fa.elapse(const Duration(seconds: 11));
+        expect(socket.sent, hasLength(1), reason: 'the handshake');
+        socket.serverSends(_frame({'type': 6}));
+        fa.elapse(const Duration(seconds: 1));
+        expect(socket.sent, hasLength(1), reason: 'no ping is due yet');
+        channel.stop();
+        fa.flushMicrotasks();
+      });
+    });
+
+    test('a connection that ended leaves no ping behind', () {
+      fakeAsync((fa) {
+        final sockets = <FakeHubSocket>[];
+        final channel = DeviceChannel(
+          hubUri: Uri.parse('wss://oidc.example/hubs/device'),
+          ticket: () async => 't',
+          enrolled: () async => true,
+          now: () => epoch.add(fa.elapsed),
+          connector: (uri) {
+            final s = FakeHubSocket();
+            sockets.add(s);
+            return s;
+          },
+        );
+        channel.start();
+        fa.elapse(const Duration(seconds: 1));
+        sockets.single.closeFromServer();
+        fa.elapse(const Duration(seconds: 30));
+        expect(sockets, hasLength(2));
+        expect(sockets.first.sent, hasLength(1), reason: 'only the handshake');
+        expect(sockets.last.sent.length, greaterThan(1));
+        channel.stop();
+        fa.flushMicrotasks();
+        expect(fa.pendingTimers, isEmpty);
+      });
+    });
+
     test('a server that goes silent is given up on', () {
       fakeAsync((fa) {
         var n = 0;

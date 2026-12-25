@@ -3,6 +3,7 @@ import 'package:biatec_authenticator/enrollment/enrollment_strings.dart';
 import 'package:biatec_authenticator/enrollment/onboarding_texts.dart';
 import 'package:biatec_authenticator/enrollment/oidc_enrollment_client.dart';
 import 'package:biatec_authenticator/enrollment/widgets/enrollment_problem.dart';
+import 'package:biatec_authenticator/keys/device_key_store.dart';
 import 'package:biatec_authenticator/keys/key_security_level.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +68,9 @@ void main() {
           client: MockClient((_) async => throw http.ClientException('network is unreachable')));
       for (final call in [
         () => client.requestChallenge(loginToken: 't'),
+        () => client.enroll(
+            key: const DeviceKey(kid: 'k', x: 'x', y: 'y', securityLevel: KeySecurityLevel.strongBox),
+            loginToken: 't'),
         () => client.requestRecoveryCode('d'),
       ]) {
         await expectLater(

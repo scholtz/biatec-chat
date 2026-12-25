@@ -362,7 +362,8 @@ class DeviceChannel implements DeviceEventSource {
         case 6:
           // Not an answer. While a phone sleeps, the timers of the app stand still and only what comes in wakes it, so the server would hear nothing and end the
           // connection (the Android service holds no wake lock). By the clock, the app's own ping is due: it goes out now, at most once in half of [pingEvery].
-          if (_now().difference(lastPing) >= pingEvery ~/ 2) ping();
+          // The absolute difference: a clock that was set back must not hold the ping up until it has caught up.
+          if (_now().difference(lastPing).abs() >= pingEvery ~/ 2) ping();
         case 7:
           // Reconnect unless the server said, in so many words, that it must not be done.
           finish(allowReconnect: decoded['allowReconnect'] != false);
