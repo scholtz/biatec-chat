@@ -76,8 +76,7 @@ void main() {
       slovakDevice(tester);
       final rig = ShellRig();
       await rig.pump(tester);
-      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-      expect([for (final d in bar.destinations) (d as NavigationDestination).label],
+      expect([for (final d in tester.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label],
           ['Kódy', 'Schválenia', 'História', 'Zariadenia', 'Nastavenia']);
       await rig.dispose(tester);
     });

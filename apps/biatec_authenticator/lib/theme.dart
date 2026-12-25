@@ -199,6 +199,8 @@ ThemeData buildTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       border:
           OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.m)),
+      // Why an entry was refused is read to its end, also in large text on a narrow screen: without this it is cut to one line.
+      errorMaxLines: 8,
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,

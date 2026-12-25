@@ -63,10 +63,20 @@ class PlatformBiometricAuthenticator implements BiometricAuthenticator {
     }
   }
 
+  /// What opens the app is its own PIN: the last check that said so either way. One that says "unavailable" does not.
+  bool _opensWithPin = false;
+  bool _pinForgotten = false;
+
+  @override
+  bool get pinForgotten => _pinForgotten;
+
   @override
   Future<void> forget() async {
+    // Read before the call: its answer may come after another check, which finds the PIN gone.
+    final pin = _opensWithPin;
     try {
       await _channel.invokeMethod<void>('forget');
+      if (pin) _pinForgotten = true;
     } on MissingPluginException {
       // A platform that keeps nothing about them.
     }
@@ -78,12 +88,16 @@ class PlatformBiometricAuthenticator implements BiometricAuthenticator {
     try {
       final cancel = KeyTexts.of().text('cancelButton');
       var answer = await _channel.invokeMethod<String>('authenticate', {'reason': reason, 'cancel': cancel});
+      if (answer == 'success') _opensWithPin = false;
       if (answer == 'pin_required') {
+        _opensWithPin = true;
         // A Windows enrollment without Windows Hello: the app asks for its own PIN, and the TPM checks it.
         final pin = await askPin(create: false, reason: reason, closed: closed);
         if (pin == null) return BiometricOutcome.cancelled;
         answer = await _channel.invokeMethod<String>('authenticate', {'reason': reason, 'cancel': cancel, 'pin': pin});
       }
+      // There is something to ask with again.
+      if (answer == 'success') _pinForgotten = false;
       return switch (answer) {
         'success' => BiometricOutcome.success,
         'unclear' => BiometricOutcome.unclear,

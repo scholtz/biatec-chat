@@ -17,8 +17,7 @@ class LoginCardBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = RpStrings.of(Localizations.maybeLocaleOf(context));
-    final who = provenDomainOf(client.domainProven, client.domain) ??
-        formatFingerprint(client.fingerprint);
+    final who = client.provenDomain ?? formatFingerprint(client.fingerprint);
     final labels = {
       'ip': s.t('ctxIp'),
       'location': s.t('ctxLocation'),

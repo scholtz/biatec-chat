@@ -2,6 +2,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../enrollment/enrollment_store.dart';
 import '../keys/device_key_store.dart';
+import '../lock/biometric_authenticator.dart';
 import '../lock/lock_controller.dart';
 import '../security/secure_storage.dart';
 import '../totp/backup/backup_files.dart';
@@ -70,23 +71,35 @@ class PhoneEraser {
   /// Removes the notifications the app has shown.
   final Future<void> Function()? clearNotifications;
 
-  /// Runs after the secure storage was wiped, to put back what must outlive an erase (the lowest build Biatec OIDC accepts: erasing must not reopen a build that has to be updated).
+  /// Runs right after the secure storage was wiped, whatever the steps after it do, to put back what must outlive an erase (the lowest build Biatec OIDC accepts: erasing must not reopen a build that has to be updated).
   final Future<void> Function()? afterWipe;
 
   /// How long one step may take. A keystore that never answers must not hold the whole erase (and the screen) for good: the step counts as failed.
   final Duration stepTimeout;
 
-  /// Only what the lock keeps may be left: nothing that a fresh biometric protects, and there may be nothing to ask it with.
+  /// The secure storage was wiped: only what the lock keeps may be left, nothing that a fresh biometric protects.
   bool _wiped = false;
+
+  /// A fresh biometric, or none when an earlier try already removed everything it protects and there is nothing left to ask with (the PIN of a Windows computer goes with what the lock keeps). While the phone can ask, it asks, also when the erase is repeated.
+  Future<bool> _confirmed(String reason) async {
+    if (_wiped) {
+      // Only the app's own PIN: a phone that says "unavailable" is busy or locked out, and is asked.
+      if (lock.authenticator.pinForgotten) return true;
+      final status = await lock.authenticator.status();
+      if (status == BiometricStatus.noneEnrolled ||
+          status == BiometricStatus.noHardware) {
+        return true;
+      }
+    }
+    return lock.reauthenticate(reason);
+  }
 
   /// Null when the fresh biometric was refused (nothing was removed); otherwise what happened.
   ///
   /// What failed is named in the phone's language, the language of the Privacy screen that shows it.
   Future<EraseResult?> erase() async {
     final t = PrivacyTexts.of();
-    if (!_wiped && !await lock.reauthenticate(t.text('eraseReason'))) {
-      return null;
-    }
+    if (!await _confirmed(t.text('eraseReason'))) return null;
     final failed = <String>[];
     Future<void> step(String what, Future<void> Function() run) async {
       try {
@@ -133,11 +146,13 @@ class PhoneEraser {
     await step(t.text('stepStorage'), secure.deleteAll);
     if (failed.isNotEmpty) return EraseResult(failed);
     _wiped = true;
+    // At once: a later step that fails, or an app that is closed now, must not leave the phone without it.
+    if (afterWipe != null) await step(t.text('stepUpdate'), afterWipe!);
+    if (failed.isNotEmpty) return EraseResult(failed);
     // Only now: it opens the app, and tells a changed set of fingerprints, while there is something to protect.
     await step(t.text('stepLock'), lock.authenticator.forget);
     // Still on the Privacy screen, which says what is left: nobody would be told on the enrollment screen.
     if (failed.isNotEmpty) return EraseResult(failed);
-    if (afterWipe != null) await step(t.text('stepUpdate'), afterWipe!);
     // Last: this is what moves the app to the enrollment screen.
     await step(t.text('stepEnrollment'), () async {
       await enrollment.clearAlias();

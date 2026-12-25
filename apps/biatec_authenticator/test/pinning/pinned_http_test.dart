@@ -343,13 +343,35 @@ void main() {
     test(
         'building one does not touch the policy or the network, and it uses the policy set later',
         () async {
-      final client = PinnedHttp.clientFor('https://stage.oidc.biatec.io');
-      // Nothing configured: no host is trusted.
-      await expectLater(
-          client.get(Uri.parse('https://stage.oidc.biatec.io/')),
-          throwsA(isA<PinningException>().having(
-              (e) => e.decision, 'decision', PinDecision.noPinsForHost)));
-      client.close();
+      final log = <String>[];
+      final server = await serve(a, log);
+      final url = Uri.parse('https://localhost:${server.port}/');
+      final early = PinnedHttp.clientFor('https://localhost:${server.port}');
+      final later = PinnedHttp.clientFor('https://localhost:${server.port}');
+      try {
+        // Nothing configured: no host is trusted, not even one whose server answers.
+        await expectLater(
+            early.get(url),
+            throwsA(isA<PinningException>().having(
+                (e) => e.decision, 'decision', PinDecision.noPinsForHost)));
+        expect(log, isEmpty);
+        // Built before the policy was set, first used after it.
+        PinnedHttp.configure(pinsA(a));
+        expect((await later.get(url)).statusCode, 200);
+        expect(log, ['/']);
+      } finally {
+        early.close();
+        later.close();
+        await server.close(force: true);
+      }
+    }, skip: opensslAvailableSync() ? false : 'openssl is not on the PATH');
+
+    // No server of a test has a certificate that the system trusts, so the source is read: a certificate of a trusted authority must be refused without a pin as well.
+    test('the trusted authorities of the system are not used', () {
+      final code = File('lib/security/pinning/pinned_http.dart').readAsStringSync();
+      expect('SecurityContext('.allMatches(code), hasLength(1));
+      expect(code, contains('SecurityContext(withTrustedRoots: false)'));
+      expect(code, contains('HttpClient(context: context)'));
     });
 
     test('the pinning message names the host and no pin', () {

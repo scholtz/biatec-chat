@@ -1,5 +1,6 @@
 package io.biatec.authenticator
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
@@ -70,6 +71,15 @@ class MainActivity : FlutterFragmentActivity() {
         // The "Stay connected for approvals" setting and its foreground service (StayConnectedService), over io.biatec.authenticator/stay_connected.
         flutterEngine.plugins.add(StayConnectedPlugin(applicationContext))
     }
+
+    // A file the user picks comes from another app, which may report a wrong size for it (PickedFile.kt).
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) =
+        deliverActivityResult(
+            requestCode,
+            { super.onActivityResult(requestCode, resultCode, data) },
+            { super.onActivityResult(requestCode, resultCode, Intent()) },
+        )
 
     // Whether the window is in front, for the foreground service: a request that arrives then is shown by the app, not by a notification.
     override fun onStart() {

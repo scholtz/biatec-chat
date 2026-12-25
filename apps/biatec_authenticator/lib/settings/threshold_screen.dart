@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../clients/amount_used.dart';
 import '../clients/amounts.dart';
 import '../clients/trust_strings.dart';
 import '../clients/trust_widgets.dart';
@@ -91,10 +92,7 @@ class _ThresholdFormState extends State<_ThresholdForm> {
   }
 
   /// The amount typed, or null when it is not one.
-  String? get _typed {
-    final v = _text.text.trim();
-    return amountFormat.hasMatch(v) ? v : null;
-  }
+  String? get _typed => canonicalAmount(_text.text);
 
   Future<void> _save(SettingsController c) async {
     // The amount in the field was typed against another threshold: nothing is sent.
@@ -195,8 +193,10 @@ class _ThresholdFormState extends State<_ThresholdForm> {
           ),
         ]),
         const SizedBox(height: AppSpacing.m),
+        AmountUsed(_text.text),
         TextField(
           key: const Key('threshold-field'),
+          scrollPadding: AmountUsed.inView(context),
           controller: _text,
           focusNode: _focus,
           enabled: enabled,
@@ -210,7 +210,7 @@ class _ThresholdFormState extends State<_ThresholdForm> {
             labelText: s.t('amount'),
             suffixText: s.t('eur'),
             helperText: effect ?? s.t('thresholdHelp'),
-            helperMaxLines: 4,
+            helperMaxLines: 8,
             errorText: _problem,
           ),
         ),

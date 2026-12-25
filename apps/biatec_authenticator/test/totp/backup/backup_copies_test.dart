@@ -1,12 +1,35 @@
 // T-282 (BCHAT-084): the copies of backup files in the app's own temporary folders go, and nobody else's file does.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:biatec_authenticator/totp/backup/backup_files.dart';
+import 'package:biatec_authenticator/totp/backup/backup_format.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../codes/support.dart';
 
 void main() {
+  // T-290: the app that has the file reports its size, and may be wrong.
+  test('the whole copy of the picked file is read, whatever size was reported', () async {
+    final folder = await Directory.systemTemp.createTemp('biatec-picked');
+    addTearDown(() => folder.delete(recursive: true));
+    final copy = File('${folder.path}${Platform.pathSeparator}a.biatecbackup');
+    final whole = Uint8List.fromList(List.generate(100, (i) => i));
+    await copy.writeAsBytes(whole);
+    XFile picked(int size, String path) =>
+        XFile.fromData(Uint8List.sublistView(whole, 0, size), length: size, path: path);
+    expect(await readPicked(picked(10, copy.path)), whole);
+    // Without a copy there is only what the picker holds.
+    expect(await readPicked(picked(10, '')), whole.sublist(0, 10));
+    // A copy that is larger than any backup is not read, also when a small size was reported.
+    final large = File('${folder.path}${Platform.pathSeparator}large');
+    final sink = await large.open(mode: FileMode.write);
+    await sink.truncate(const BackupPolicy().maxFileBytes + 1);
+    await sink.close();
+    expect(await readPicked(picked(10, large.path)), isEmpty);
+  });
+
   late Directory root;
   late Directory cache;
   late Directory inbox;

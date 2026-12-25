@@ -33,6 +33,7 @@ class DevicesScreen extends StatelessWidget {
       title: t.text('title'),
       services: services,
       controller: controller,
+      showsDevices: true,
       builder: (context, c) {
         if (c.devices.isEmpty) {
           return [

@@ -5,6 +5,16 @@ library;
 /// The amount shape Biatec OIDC takes: `0` or no leading zero, at most 15 whole digits, at most two decimals.
 final RegExp amountFormat = RegExp(r'^(0|[1-9][0-9]{0,14})(\.[0-9]{1,2})?$');
 
+/// What the user typed, as the amount Biatec OIDC takes, or null when it is not one. A comma before one or two last digits is the decimal comma (`250,50`, `0,5`): it can be nothing else.
+/// Everything with three digits after a comma or a point (`1,500`, `1.500`), or with a space or two separators in it, is refused and never guessed at: one user means a thousand and a half
+/// thousand by it, another one and a half.
+String? canonicalAmount(String typed) {
+  final v = typed.trim();
+  final amount =
+      RegExp(r'^[0-9]+,[0-9]{1,2}$').hasMatch(v) ? v.replaceFirst(',', '.') : v;
+  return amountFormat.hasMatch(amount) ? amount : null;
+}
+
 /// The whole cents of [amount], or null when it is not an amount.
 BigInt? amountCents(String? amount) {
   if (amount == null) return null;

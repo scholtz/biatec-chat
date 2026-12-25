@@ -186,12 +186,15 @@ class _ExportBackupScreenState extends State<ExportBackupScreen> {
     super.dispose();
   }
 
-  PassphraseVerdict get _verdict =>
-      Passphrase.check(_pass.text, confirmation: _again.text);
+  /// The passphrase on its own. That the two differ is said once, under the second field.
+  PassphraseVerdict get _verdict => Passphrase.check(_pass.text);
 
-  bool get _ready => _verdict.accepted && _again.text.isNotEmpty && !_busy;
+  bool get _ready =>
+      _verdict.accepted && _again.text == _pass.text && !_busy;
 
   Future<void> _create() async {
+    // Room for the result.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _busy = true;
       _problem = null;
@@ -249,8 +252,13 @@ class _ExportBackupScreenState extends State<ExportBackupScreen> {
                   _pass.text != _again.text)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.s),
-                  child: Text(t.text('passphraseMismatch'),
-                      key: const Key('passphrase-mismatch')),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(t.text('passphraseMismatch'),
+                        key: const Key('passphrase-mismatch'),
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error)),
+                  ),
                 ),
               const SizedBox(height: AppSpacing.l),
               if (_problem != null)
@@ -318,6 +326,7 @@ class ImportBackupScreen extends StatefulWidget {
 
 class _ImportBackupScreenState extends State<ImportBackupScreen> {
   final _pass = TextEditingController();
+  final _scroll = ScrollController();
   bool _shown = false;
   bool _busy = false;
   String? _problem;
@@ -345,10 +354,22 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
     _preview?.wipe();
     _pass.clear();
     _pass.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
+  /// The result of a step stands at the top of the screen: the keyboard goes, and the list with it, so it is seen whatever was typed or scrolled before.
+  void _finished() {
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (_problem == null && _added == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
   Future<void> _choose() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _busy = true;
       _problem = null;
@@ -377,13 +398,17 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
     } on BackupRefused catch (e) {
       if (mounted) setState(() => _problem = e.message);
     } on BackupFailure {
-      if (mounted) setState(() => _problem = BackupFailure.message);
+      // Most often the passphrase is wrong: it is typed anew, not corrected blind.
+      if (mounted) {
+        _pass.clear();
+        setState(() => _problem = BackupFailure.message);
+      }
     } on Object {
       if (mounted) {
         setState(() => _problem = CodesTexts.from(context).text('readFailed'));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finished();
     }
   }
 
@@ -442,7 +467,7 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
             () => _problem = CodesTexts.from(context).text('addAllFailed'));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finished();
     }
   }
 
@@ -468,32 +493,9 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
         child: Scaffold(
           appBar: AppBar(title: Text(t.text('restoreTitle'))),
           body: ListView(
+            controller: _scroll,
             padding: const EdgeInsets.all(AppSpacing.m),
             children: [
-              if (widget.afterBiometricsChanged ||
-                  (preview?.repairs ?? _damaged))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.m),
-                  child: Text(
-                      t.text(preview == null
-                          ? 'afterBiometrics'
-                          : preview.replaces
-                              ? 'restoreReplaces'
-                              : preview.repairs
-                                  ? 'restoreRepairs'
-                                  : 'restoreAdds'),
-                      key: const Key('restore-after-change')),
-                ),
-              _PassphraseFields(
-                passphrase: _pass,
-                confirmation: null,
-                shown: _shown,
-                onShow: () => setState(() => _shown = !_shown),
-                onChanged: () => setState(() {}),
-                verdict: null,
-                enabled: !_busy && preview == null,
-              ),
-              const SizedBox(height: AppSpacing.l),
               if (_problem != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.m),
@@ -519,6 +521,30 @@ class _ImportBackupScreenState extends State<ImportBackupScreen> {
                         message: t.count('restored', _added!)),
                   ),
                 ),
+              if (widget.afterBiometricsChanged ||
+                  (preview?.repairs ?? _damaged))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.m),
+                  child: Text(
+                      t.text(preview == null
+                          ? 'afterBiometrics'
+                          : preview.replaces
+                              ? 'restoreReplaces'
+                              : preview.repairs
+                                  ? 'restoreRepairs'
+                                  : 'restoreAdds'),
+                      key: const Key('restore-after-change')),
+                ),
+              _PassphraseFields(
+                passphrase: _pass,
+                confirmation: null,
+                shown: _shown,
+                onShow: () => setState(() => _shown = !_shown),
+                onChanged: () => setState(() {}),
+                verdict: null,
+                enabled: !_busy && preview == null,
+              ),
+              const SizedBox(height: AppSpacing.l),
               if (_busy)
                 const LinearProgressIndicator(key: Key('restore-progress')),
               if (preview == null)

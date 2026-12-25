@@ -123,7 +123,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('eur-field')), 'lots');
       await tester.tap(find.byKey(const Key('eur-save')));
       await tester.pumpAndSettle();
-      expect(find.text('Enter an amount like 250 or 250.50.'), findsOneWidget);
+      expect(find.text('Enter an amount like 250 or 250.50, with nothing between the thousands.'), findsOneWidget);
       expect(rig.oidc.puts, isEmpty);
     });
 

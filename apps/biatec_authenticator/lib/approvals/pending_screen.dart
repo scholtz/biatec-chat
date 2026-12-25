@@ -305,7 +305,10 @@ class _PendingScreenState extends State<PendingScreen> {
     final requests = _requests;
     final error = _error;
     final Widget content;
-    if (requests == null) {
+    // Nothing to show and the last load failed: only the failure is known, not that nothing waits.
+    final failed =
+        error != null && (requests == null || (requests.isEmpty && !_signedOut));
+    if (requests == null || failed) {
       content = error == null
           ? const LoadingSkeleton()
           : ErrorState(
@@ -359,7 +362,7 @@ class _PendingScreenState extends State<PendingScreen> {
       // The same two slots in every state, so a banner that comes or goes does not rebuild the list under it.
       body: Column(children: [
         // A failed refresh over a list that is still shown is a banner above it.
-        if (error != null && requests != null)
+        if (error != null && !failed)
           Padding(
             key: const Key('pending-stale'),
             padding: const EdgeInsets.all(AppSpacing.s),

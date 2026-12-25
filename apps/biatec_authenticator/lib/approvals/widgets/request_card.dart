@@ -35,6 +35,8 @@ class RequestCard extends StatelessWidget {
     final detail = request.detail;
     final left = request.expiresAt.difference(now);
     final who = clientLabel(request.client, locale);
+    // The value the name comes from, so the icon never says more than the name.
+    final proven = request.client.provenDomain != null;
     final (headline, sub, quoted) = switch (detail) {
       TransactionDetail() => (
           detail.headlineIn(locale),
@@ -76,7 +78,7 @@ class RequestCard extends StatelessWidget {
       }),
       if (quoted != null)
         t.text('cardSpokenQuoted', {'from': fromWho, 'quoted': quoted}),
-      if (!request.client.domainProven) t.text('unprovenSpoken'),
+      if (!proven) t.text('unprovenSpoken'),
       t.text('doubleTapOpen'),
     ].join(' ');
     return Card(
@@ -96,10 +98,10 @@ class RequestCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Icon(
-                    request.client.domainProven
+                    proven
                         ? Icons.verified
                         : Icons.warning_amber_rounded,
-                    semanticLabel: request.client.domainProven
+                    semanticLabel: proven
                         ? TrustStrings.of(locale).t('provenDomain')
                         : t.text('unproven')),
               ),

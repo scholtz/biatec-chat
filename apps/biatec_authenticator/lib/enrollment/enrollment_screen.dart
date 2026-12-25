@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
@@ -37,6 +38,9 @@ class EnrollmentScreen extends StatefulWidget {
 }
 
 class _EnrollmentScreenState extends State<EnrollmentScreen> {
+  /// A Windows computer keeps its keys elsewhere than a phone, and asks for something else.
+  static bool get _computer => defaultTargetPlatform == TargetPlatform.windows;
+
   late final EnrollmentController _controller;
   late final TextEditingController _token;
   late final TextEditingController _recoveryCode;
@@ -243,7 +247,7 @@ class _EnrollmentScreenState extends State<EnrollmentScreen> {
         child: _title(context, t.text('welcomeTitle')),
       ),
       const SizedBox(height: AppSpacing.s),
-      Text(t.text('welcomeIntro')),
+      Text(t.text(_computer ? 'welcomeIntroComputer' : 'welcomeIntro')),
       if (s.notice != null) ...[
         const SizedBox(height: AppSpacing.m),
         StatusBanner(
@@ -263,7 +267,8 @@ class _EnrollmentScreenState extends State<EnrollmentScreen> {
         ),
       ],
       const SizedBox(height: AppSpacing.l),
-      point(Icons.key_outlined, t.text('holdsTitle'), t.text('holdsText')),
+      point(Icons.key_outlined, t.text('holdsTitle'),
+          t.text(_computer ? 'holdsTextComputer' : 'holdsText')),
       point(Icons.block, t.text('neverHoldsTitle'), t.text('neverHoldsText')),
       point(Icons.restore, t.text('lostTitle'), t.text('lostText')),
       const SizedBox(height: AppSpacing.s),
@@ -476,7 +481,7 @@ class _EnrollmentScreenState extends State<EnrollmentScreen> {
         child: _title(context, t.text('protectTitle')),
       ),
       const SizedBox(height: AppSpacing.s),
-      Text(t.text('protectText')),
+      Text(t.text(_computer ? 'protectTextComputer' : 'protectText')),
       const SizedBox(height: AppSpacing.l),
       Center(
         child: Column(children: [

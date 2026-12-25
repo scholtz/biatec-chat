@@ -58,6 +58,9 @@ class FakeAuthenticator implements BiometricAuthenticator {
     changed = false;
   }
 
+  @override
+  bool pinForgotten = false;
+
   int forgotten = 0;
 
   /// When set, [forget] fails.

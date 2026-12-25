@@ -32,7 +32,7 @@ class LinkRequest {
   bool isExpired(DateTime now) => !expiresAtTime.isAfter(now);
 
   /// The domain the statement signs: the proven one, or null for a service that has not proven its domain.
-  String? get domain => client.domainProven ? client.domain : null;
+  String? get domain => client.provenDomain;
 
   static final _linkId = RegExp(r'^[A-Za-z0-9_-]{16,128}$');
   static final _nonce = RegExp(r'^[A-Za-z0-9_-]{16,128}$');

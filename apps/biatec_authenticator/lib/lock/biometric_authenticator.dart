@@ -58,6 +58,9 @@ abstract class BiometricAuthenticator {
   /// Deletes what the app keeps about the enrolled biometrics (on a Windows computer without Windows Hello: the app's PIN), for "Erase everything". The next unlock starts anew, as on a fresh install. Throws when something stayed.
   Future<void> forget();
 
+  /// What opened the app was a PIN of its own (a Windows computer without Windows Hello), and [forget] deleted it: nothing is left to ask with, whatever [status] says ("unavailable" on such a computer when a policy switched Windows Hello off, or when its check fails). True also when [forget] was given up waiting for and finished later. Always false on a phone, where "unavailable" passes.
+  bool get pinForgotten;
+
   /// Fires when the screen locks. Native code reports it (a screen-off broadcast on Android, protected data becoming unavailable on iOS).
   Stream<void> get screenLocked;
 }

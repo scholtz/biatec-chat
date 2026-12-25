@@ -23,10 +23,11 @@ class PrivacyTexts extends Texts {
     'eraseBody':
         'Removes what the list above says is stored on this phone, except the oldest version Biatec OIDC accepts: that stays on this phone. It cannot remove backup files that you saved or sent somewhere: delete those yourself. It does not remove what Biatec OIDC holds about your account, including its record of this device.',
     'refusedTitle': 'Nothing was erased',
-    'refusedBody': 'The fingerprint or face check did not pass.',
+    'refusedBody':
+        'The check of your fingerprint, your face or the PIN of this app did not pass.',
     'incompleteTitle': 'Some data could not be removed',
     'incompleteBody':
-        '{failed}. Try again. On Android, uninstalling the app also removes the rest; on an iPhone, keys and saved data can stay on the phone even after that.',
+        '{failed}. Try again. On Android, uninstalling the app also removes the rest; on an iPhone and on a Windows computer, keys and saved data can stay even after that.',
     'erasing': 'Erasing',
     'eraseButton': 'Erase everything on this phone',
     'confirmTitle': 'Erase everything on this phone?',
@@ -39,13 +40,13 @@ class PrivacyTexts extends Texts {
     // Stored on this phone.
     'accounts.title': 'Your two-factor accounts',
     'accounts.text':
-        'The service, the account name and the settings of each account are in a file in the app\'s private folder. The secret key of each one is encrypted with a key that never leaves the phone\'s secure hardware and opens only with your fingerprint or face. The secret keys are not shown again. They leave the phone only in a backup file that you make yourself, encrypted with your passphrase.',
+        'The service, the account name and the settings of each account are in a file in the app\'s private folder. The secret key of each one is encrypted. A key in the phone\'s secure hardware protects it, so it can be read on this phone only, after your fingerprint or face. The secret keys are not shown again. They leave the phone only in a backup file that you make yourself, encrypted with your passphrase.',
     'backups.title': 'Copies of backup files',
     'backups.text':
         'When you make or restore a backup, a copy of the encrypted file is in the app\'s temporary folder. A copy that was shared is deleted when you open the app an hour or more later, any other as soon as it is no longer needed. The file that you saved or sent somewhere is yours: the app cannot find or delete it.',
     'deviceKey.title': 'The device key',
     'deviceKey.text':
-        'The key that signs your approvals. It is made in the device\'s secure hardware and cannot be copied out. A Windows computer without a TPM security chip keeps it in your Windows account instead. Settings shows where yours is.',
+        'The key that signs your approvals. It is made in the device\'s secure hardware (on a Windows computer, in its TPM security chip) and cannot be copied out. A Windows computer without such a chip keeps it in your Windows account instead, where other programs that you run could use it. Settings shows where yours is.',
     'enrollment.title': 'Your enrollment',
     'enrollment.text':
         "The identifier of this device and the token it uses to talk to Biatec OIDC, in the phone's secure storage.",
@@ -110,10 +111,11 @@ class PrivacyTexts extends Texts {
     'eraseBody':
         'Odstráni to, čo je podľa zoznamu vyššie uložené v tomto telefóne, okrem údaja o najstaršej verzii aplikácie, ktorú Biatec OIDC ešte prijíma: ten v telefóne zostane. Nemôže odstrániť záložné súbory, ktoré ste si niekam uložili alebo poslali: tie vymažte sami. Neodstráni ani to, čo o vašom účte uchováva Biatec OIDC, teda ani záznam o tomto zariadení.',
     'refusedTitle': 'Nič sa nevymazalo',
-    'refusedBody': 'Overenie odtlačkom prsta alebo tvárou neprešlo.',
+    'refusedBody':
+        'Overenie odtlačkom prsta, tvárou alebo PIN-om tejto aplikácie neprešlo.',
     'incompleteTitle': 'Niektoré údaje sa nepodarilo odstrániť',
     'incompleteBody':
-        '{failed}. Skúste to znova. V Androide sa zvyšok odstráni aj odinštalovaním aplikácie, v iPhone však môžu kľúče a uložené údaje zostať v telefóne aj po ňom.',
+        '{failed}. Skúste to znova. V Androide sa zvyšok odstráni aj odinštalovaním aplikácie, v iPhone a v počítači s Windows však môžu kľúče a uložené údaje zostať aj po ňom.',
     'erasing': 'Maže sa',
     'eraseButton': 'Vymazať všetko v tomto telefóne',
     'confirmTitle': 'Vymazať všetko v tomto telefóne?',
@@ -125,13 +127,13 @@ class PrivacyTexts extends Texts {
     'keepData': 'Ponechať moje údaje',
     'accounts.title': 'Vaše dvojfaktorové účty',
     'accounts.text':
-        'Služba, názov účtu a nastavenia každého účtu sú v súbore v súkromnom priečinku aplikácie. Tajný kľúč každého účtu je zašifrovaný kľúčom, ktorý nikdy neopustí zabezpečený hardvér telefónu a použije sa iba po overení odtlačkom prsta alebo tvárou. Tajné kľúče sa už znova nezobrazia. Telefón opustia iba v záložnom súbore, ktorý si sami vytvoríte a ktorý je zašifrovaný vašou prístupovou frázou.',
+        'Služba, názov účtu a nastavenia každého účtu sú v súbore v súkromnom priečinku aplikácie. Tajný kľúč každého účtu je zašifrovaný. Chráni ho kľúč v zabezpečenom hardvéri telefónu, preto sa dá prečítať iba v tomto telefóne po overení odtlačkom prsta alebo tvárou. Tajné kľúče sa už znova nezobrazia. Telefón opustia iba v záložnom súbore, ktorý si sami vytvoríte a ktorý je zašifrovaný vašou prístupovou frázou.',
     'backups.title': 'Kópie záložných súborov',
     'backups.text':
         'Keď vytvárate alebo obnovujete zálohu, kópia zašifrovaného súboru je v dočasnom priečinku aplikácie. Zdieľaná kópia sa vymaže, keď aplikáciu otvoríte po hodine alebo neskôr, ostatné hneď, ako nie sú potrebné. Súbor, ktorý ste si niekam uložili alebo poslali, je váš: aplikácia ho nevie nájsť ani vymazať.',
     'deviceKey.title': 'Kľúč zariadenia',
     'deviceKey.text':
-        'Kľúč, ktorým sa podpisujú vaše schválenia. Vzniká v zabezpečenom hardvéri zariadenia a nedá sa z neho skopírovať. V počítači s Windows bez bezpečnostného čipu TPM ho uchováva váš účet vo Windows. Kde je ten váš, vidíte v Nastaveniach.',
+        'Kľúč, ktorým sa podpisujú vaše schválenia. Vzniká v zabezpečenom hardvéri zariadenia a nedá sa z neho skopírovať. V počítači s Windows je to bezpečnostný čip TPM. Ak ho počítač nemá, kľúč uchováva váš účet vo Windows, kde by ho mohli použiť aj iné programy, ktoré spustíte. Kde je ten váš, vidíte v Nastaveniach.',
     'enrollment.title': 'Vaša registrácia',
     'enrollment.text':
         'Identifikátor tohto zariadenia a token, ktorým komunikuje s Biatec OIDC, v zabezpečenom úložisku telefónu.',

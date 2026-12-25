@@ -28,7 +28,8 @@ class SecurityTexts extends Texts {
     'eur': 'EUR',
     'save': 'Save',
     'cancel': 'Cancel',
-    'amountProblem': 'Enter an amount like 250 or 250.50.',
+    'amountProblem':
+        'Enter an amount like 250 or 250.50, with nothing between the thousands.',
     'raises':
         'This raises it: your phone will ask for your fingerprint or face first.',
     'lowers': 'This lowers it: it applies at once.',
@@ -90,7 +91,8 @@ class SecurityTexts extends Texts {
     'eur': 'EUR',
     'save': 'Uložiť',
     'cancel': 'Zrušiť',
-    'amountProblem': 'Zadajte sumu ako 250 alebo 250.50, s desatinnou bodkou.',
+    'amountProblem':
+        'Zadajte sumu ako 250 alebo 250,50 a tisíce ničím neoddeľujte.',
     'raises':
         'Týmto sa hranica zvýši. Zmenu najprv potvrdíte odtlačkom prsta alebo tvárou.',
     'lowers': 'Týmto sa hranica zníži. Prejaví sa to hneď.',

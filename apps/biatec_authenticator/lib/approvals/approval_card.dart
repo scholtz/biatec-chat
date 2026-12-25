@@ -87,9 +87,7 @@ class ApprovalCard extends StatelessWidget {
               // never among the facts.
               WrittenByServiceBox(
                 heading: t.text('messageFrom', {
-                  'domain': provenDomainOf(
-                          request.client.domainProven, request.client.domain) ??
-                      ''
+                  'domain': request.client.provenDomain ?? ''
                 }),
                 children: [Text(message, key: const Key('binding-message'))],
               ),
@@ -188,9 +186,7 @@ class ApprovalCard extends StatelessWidget {
 
   Widget _rememberBox(ApplicationEntry a, TrustStrings trustTexts) {
     final c = request.client;
-    final who = c.domainProven && c.domain != null
-        ? c.domain!
-        : formatFingerprint(c.fingerprint);
+    final who = c.provenDomain ?? formatFingerprint(c.fingerprint);
     return CheckboxListTile(
       key: Key('remember-${a.id}'),
       contentPadding: EdgeInsets.zero,

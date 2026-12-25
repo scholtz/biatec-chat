@@ -58,7 +58,9 @@ class TrustStrings {
     'thresholdHelp': 'Choose an amount or type your own, for example 250.50.',
     'alwaysAsk': 'Always ask',
     'otherAmount': 'Other amount',
-    'amountProblem': 'Enter an amount like 250 or 250.50.',
+    'amountProblem':
+        'Enter an amount like 250 or 250.50, with nothing between the thousands.',
+    'amountUsed': 'Will be used: {amount}',
     'raiseExplain':
         'Requests under this amount will be signed without your approval.',
     'raiseNeedsApproval':
@@ -192,10 +194,12 @@ class TrustStrings {
     'thresholdIntro':
         'Žiadosti nad touto sumou schvaľujete v tomto zariadení. Ostatné sa podpíšu bez vášho schválenia. Schválenie si však vždy vyžiada nová služba, služba s nastavením „Vždy sa pýtať“ a v hlavných sieťach aj žiadosť s neznámou hodnotou.',
     'thresholdHelp':
-        'Vyberte sumu alebo zadajte vlastnú, napríklad 250.50. Desatinné miesta oddeľte bodkou.',
+        'Vyberte sumu alebo zadajte vlastnú, napríklad 250,50.',
     'alwaysAsk': 'Vždy sa pýtať',
     'otherAmount': 'Iná suma',
-    'amountProblem': 'Zadajte sumu ako 250 alebo 250.50, s desatinnou bodkou.',
+    'amountProblem':
+        'Zadajte sumu ako 250 alebo 250,50 a tisíce ničím neoddeľujte.',
+    'amountUsed': 'Použije sa: {amount}',
     'raiseExplain': 'Žiadosti pod touto sumou sa podpíšu bez vášho schválenia.',
     'raiseNeedsApproval':
         'Zvýšenie potvrdíte v tomto zariadení odtlačkom prsta alebo tvárou.',

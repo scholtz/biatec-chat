@@ -103,6 +103,11 @@ abstract class AuthClient {
   bool get canCancel => false;
 }
 
+/// AppAuth's own "network error" (Android: type 0, code 3; iOS: code -5 of its general domain, which the plugin gives as the type): the provider was not reached, before the browser opened or after it returned.
+bool isNetworkError(FlutterAppAuthPlatformErrorDetails e) =>
+    (e.type == '0' && e.code == '3') ||
+    (e.type == 'org.openid.appauth.general' && e.code == '-5');
+
 /// `flutter_appauth`: authorization code with PKCE in Custom Tabs on Android and `ASWebAuthenticationSession` on iOS, never an embedded web view. The iOS session is ephemeral, so no browser cookies are shared or kept.
 class AppAuthClient extends AuthClient {
   AppAuthClient([FlutterAppAuth? appAuth])
@@ -145,6 +150,11 @@ class AppAuthClient extends AuthClient {
       throw const LoginCancelled();
     } on LoginFailed {
       rethrow;
+    } on FlutterAppAuthPlatformException catch (e) {
+      throw LoginFailed(isNetworkError(e.platformErrorDetails)
+          ? OnboardingTexts.en
+              .text('loginUnreachable', {'detail': e.code})
+          : e.message ?? e.code);
     } on PlatformException catch (e) {
       // The platform's message can carry the server's text; never a token (the exchange failed).
       throw LoginFailed(e.message ?? e.code);

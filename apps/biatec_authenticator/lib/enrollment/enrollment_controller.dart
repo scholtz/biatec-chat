@@ -632,8 +632,8 @@ class EnrollmentController extends ChangeNotifier {
         try {
           challenge = await client.requestChallenge(loginToken: loginToken);
         } on EnrollmentException catch (e) {
-          // A login that is too old is told to the caller; any other failure is "no challenge".
-          if (e.isStaleLogin) rethrow;
+          // A login that is too old, and a server that was not reached, are told to the caller; any other failure is "no challenge".
+          if (e.isStaleLogin || e.notReached) rethrow;
           challenge = null;
         } on Object {
           challenge = null;

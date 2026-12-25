@@ -54,6 +54,21 @@ static std::string CodeOf(void (*f)()) {
   return "";
 }
 
+// Opens the file in which the software store keeps [use], without letting anybody delete it. The store can still read it.
+static HANDLE HoldKeyFile(Use use) {
+  Found found;
+  wchar_t name[256] = {};
+  wchar_t folder[MAX_PATH] = {};
+  DWORD bytes = 0;
+  if (!Find(use, found) || found.store != Store::kSoftware ||
+      NCryptGetProperty(found.key.get(), NCRYPT_UNIQUE_NAME_PROPERTY, reinterpret_cast<PBYTE>(name), static_cast<DWORD>(sizeof(name) - sizeof(wchar_t)), &bytes, 0) != ERROR_SUCCESS ||
+      GetEnvironmentVariableW(L"APPDATA", folder, MAX_PATH) == 0) {
+    return INVALID_HANDLE_VALUE;
+  }
+  const std::wstring path = std::wstring(folder) + L"\\Microsoft\\Crypto\\Keys\\" + name;
+  return CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+}
+
 int main(int argc, char** argv) {
   const bool force = argc > 1 && std::string(argv[1]) == "--force";
   try {
@@ -130,6 +145,13 @@ int main(int argc, char** argv) {
       Check(held != INVALID_HANDLE_VALUE && CodeOf([] { DeleteLock(); }) == "key_failed", "software: a PIN that cannot be deleted is told");
       CloseHandle(held);
       Check(Exists().lock && CheckPin(pin) == PinCheck::kAccepted, "software: and still opens the app");
+
+      // The PIN goes first and then its key: when the key cannot go, the PIN must be back, or the app could never be opened again to repeat the erase.
+      const HANDLE key = HoldKeyFile(Use::kLock);
+      Check(key != INVALID_HANDLE_VALUE, "software: the file of the lock key is held");
+      Check(CodeOf([] { DeleteLock(); }) == "key_failed", "software: a lock key that cannot be deleted after its PIN is told");
+      Check(Exists().lock && CheckPin(pin) == PinCheck::kAccepted && CheckPin(wrong) == PinCheck::kRefused, "software: and the PIN still opens the app");
+      CloseHandle(key);
     }
     DeleteLock();
     PinRecord left;

@@ -247,7 +247,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('eur-field')), 'abc');
       await tester.tap(find.byKey(const Key('eur-save')));
       await tester.pump();
-      expect(find.text('Enter an amount like 250 or 250.50.'), findsOneWidget);
+      expect(find.text('Enter an amount like 250 or 250.50, with nothing between the thousands.'), findsOneWidget);
       await tester.tap(find.byKey(const Key('eur-cancel')));
       await tester.pumpAndSettle();
       expect(rig.oidc.clientById('bank-example')['per_client_threshold_eur'],

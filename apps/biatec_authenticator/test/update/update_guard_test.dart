@@ -408,6 +408,9 @@ class _SlowStatus implements BiometricAuthenticator {
 
   @override
   Future<void> forget() => inner.forget();
+
+  @override
+  bool get pinForgotten => inner.pinForgotten;
 }
 
 class _MemoryMinStore implements MinimumBuildStore {

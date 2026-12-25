@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../approvals/unix_time.dart';
 import '../integrity/attestation.dart';
 import '../keys/device_key_store.dart';
 import '../security/device_proof.dart';
@@ -19,6 +20,7 @@ class EnrollmentException implements Exception {
       this.status,
       this.recoveryCodeSent = false,
       this.refusal,
+      this.notReached = false,
       this.keyUnavailable = false});
   final String message;
 
@@ -43,6 +45,9 @@ class EnrollmentException implements Exception {
 
   /// Why Biatec OIDC refused a call made with the device token, when it said so.
   final DeviceRefusal? refusal;
+
+  /// Biatec OIDC gave no answer: it could not be reached, or its connection was not trusted. The message says which.
+  final bool notReached;
 
   /// A device call was not sent, because the device key could not sign its proof.
   final bool keyUnavailable;
@@ -103,9 +108,10 @@ class OidcEnrollmentClient {
         }),
       );
     } on PinningException catch (e) {
-      throw EnrollmentException(e.message);
+      throw EnrollmentException(e.message, notReached: true);
     } on Object catch (e) {
-      throw EnrollmentException(_en.text('msgUnreachable', {'why': e}));
+      throw EnrollmentException(_en.text('msgUnreachable', {'why': e}),
+          notReached: true);
     }
     return parseResponse(res.statusCode, res.body,
         twoKeys: presenceKey != null, recoverySent: recoveryCode != null);
@@ -117,16 +123,26 @@ class OidcEnrollmentClient {
         if (t.keyId != null) 'key_id': t.keyId,
       };
 
-  /// A single-use nonce for a platform attestation, from a fresh login (enrollment) or with the device token (refresh). Null when Biatec OIDC does not offer one or cannot be reached: the enrollment then goes without an attestation.
+  /// A single-use nonce for a platform attestation, from a fresh login (enrollment) or with the device token (refresh). Null when Biatec OIDC does not offer one: the enrollment then goes without an attestation. An enrollment that did not reach Biatec OIDC throws ([EnrollmentException.notReached]), so the user is told about the connection and not about the server; a refresh is quiet and gives null.
   Future<String?> requestChallenge(
       {String? loginToken, String? deviceToken}) async {
     if (loginToken == null && deviceToken == null) return null;
     const path = '/devices/challenge';
     try {
-      final res = loginToken != null
-          ? await _client.post(Uri.parse('$baseUrl$path'),
-              headers: {'Authorization': 'Bearer $loginToken'})
-          : await _deviceCall('POST', path, deviceToken!);
+      final http.Response res;
+      if (loginToken == null) {
+        res = await _deviceCall('POST', path, deviceToken!);
+      } else {
+        try {
+          res = await _client.post(Uri.parse('$baseUrl$path'),
+              headers: {'Authorization': 'Bearer $loginToken'});
+        } on PinningException catch (e) {
+          throw EnrollmentException(e.message, notReached: true);
+        } on Object catch (e) {
+          throw EnrollmentException(_en.text('msgUnreachable', {'why': e}),
+              notReached: true);
+        }
+      }
       if (res.statusCode == 401) {
         // A login that is too old is not "no challenge": the app signs in again.
         final json = _decodeObject(res.body, res.statusCode);
@@ -141,7 +157,7 @@ class OidcEnrollmentClient {
           ? nonce
           : null;
     } on EnrollmentException catch (e) {
-      if (e.isStaleLogin) rethrow;
+      if (e.isStaleLogin || (loginToken != null && e.notReached)) rethrow;
       return null;
     } on Object {
       return null;
@@ -168,9 +184,7 @@ class OidcEnrollmentClient {
 
   static DateTime? _refreshAfter(Map<String, Object?> json) {
     final v = json['attestation_refresh_after'];
-    return v is num
-        ? DateTime.fromMillisecondsSinceEpoch((v * 1000).round(), isUtc: true)
-        : null;
+    return v is num ? unixTimeOf(v) : null;
   }
 
   static EnrollmentRecord parseResponse(int status, String body,
@@ -196,7 +210,9 @@ class OidcEnrollmentClient {
     if (twoKeys && (presenceKid is! String || presenceAttestation is! String)) {
       throw EnrollmentException(_en.text('msgBothKeys'));
     }
+    // Whether the device is active is read from this time, so one that is out of range is not guessed at.
     if (activeAt is! num ||
+        !isUnixTime(activeAt) ||
         token is! String ||
         kid is! String ||
         (attestation != null && attestation is! String)) {
@@ -210,8 +226,7 @@ class OidcEnrollmentClient {
       presenceAttestation:
           presenceAttestation is String ? presenceAttestation : null,
       // The mock reports epoch seconds.
-      activeAt: DateTime.fromMillisecondsSinceEpoch((activeAt * 1000).round(),
-          isUtc: true),
+      activeAt: unixTimeOf(activeAt),
       attestationRefreshAfter: _refreshAfter(json),
     );
   }

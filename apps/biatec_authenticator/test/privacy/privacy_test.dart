@@ -1,27 +1,36 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:biatec_authenticator/approvals/approval_client.dart';
+import 'package:biatec_authenticator/approvals/approval_services.dart';
+import 'package:biatec_authenticator/approvals/history_store.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_state.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_screen.dart';
 import 'package:biatec_authenticator/keys/device_key_store.dart';
 import 'package:biatec_authenticator/lock/biometric_authenticator.dart';
+import 'package:biatec_authenticator/lock/lock_controller.dart';
 import 'package:biatec_authenticator/privacy/phone_eraser.dart';
 import 'package:biatec_authenticator/privacy/privacy_screen.dart';
 import 'package:biatec_authenticator/privacy/privacy_texts.dart';
 import 'package:biatec_authenticator/privacy/storage_inventory.dart';
+import 'package:biatec_authenticator/security/biometric_policy.dart';
+import 'package:biatec_authenticator/security/pin_prompt.dart';
 import 'package:biatec_authenticator/theme.dart';
 import 'package:biatec_authenticator/totp/vault/vault_storage.dart';
 import 'package:biatec_authenticator/channel/stay_connected.dart';
 import 'package:biatec_authenticator/enrollment/observable_enrollment_store.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../channel/stay_connected_test.dart' show FakeStayConnected;
 import '../codes/support.dart';
+import '../lock/support.dart' show MemoryLockStore;
 import '../push/support.dart' show FakeNotifier;
+import '../security/fake_proof.dart';
+import '../settings/support.dart' show FakeGate;
 import '../shell/app_shell_test.dart' show ShellRig;
 import '../totp/vault/support.dart' show account;
 
@@ -113,8 +122,8 @@ class Rig {
   Rig._(this.codes, this.order, this.enrollment, this.deviceKeys, this.wipe);
 
   static Future<Rig> create(
-      {bool failKeys = false, bool failSecure = false}) async {
-    final codes = await CodesRig.create();
+      {bool failKeys = false, bool failSecure = false, LockController? lock}) async {
+    final codes = await CodesRig.create(lock: lock);
     final order = Order();
     final enrollment = RecordingEnrollment(order);
     await enrollment.writeAlias('device-alias');
@@ -141,7 +150,18 @@ class Rig {
       platform: stay, enrollment: ObservableEnrollmentStore(enrollment));
   final notifier = FakeNotifier();
 
-  PhoneEraser get eraser => PhoneEraser(
+  /// What must outlive an erase; fails while [failRestore].
+  bool failRestore = false;
+  int restored = 0;
+
+  PhoneEraser get eraser => eraserWith(const Duration(seconds: 15));
+
+  PhoneEraser eraserWith(Duration stepTimeout) => PhoneEraser(
+        stepTimeout: stepTimeout,
+        afterWipe: () async {
+          if (failRestore) throw StateError('the storage is busy');
+          restored++;
+        },
         lock: codes.lock,
         vaultKeys: codes.keys,
         vaultStorage: codes.storage,
@@ -227,6 +247,21 @@ void main() {
       final source = File('lib/codes/codes_services.dart').readAsStringSync();
       expect(source, contains('biatec_vault.bin'));
     });
+  });
+
+  // T-290 (issue #511): one text for Android, iOS and Windows, in both languages.
+  test('the texts say nothing that is untrue on one of the platforms', () {
+    for (final (locale, hardware, computer) in [
+      (const Locale('en'), 'never leaves', 'Windows'),
+      (const Locale('sk'), 'nikdy neopustí', 'Windows'),
+    ]) {
+      final t = PrivacyTexts.of(locale);
+      // Android 9 and 10 encrypt with a key in memory that a hardware key protects.
+      expect(t.text('accounts.text'), isNot(contains(hardware)));
+      expect(t.text('deviceKey.text'), allOf(contains(computer), contains('TPM')));
+      expect(t.text('incompleteBody', {'failed': 'x'}), contains(computer));
+      expect(t.text('refusedBody'), contains('PIN'));
+    }
   });
 
   group('the Privacy screen', () {
@@ -444,6 +479,174 @@ void main() {
           reason: 'what is enrolled next is protected by the biometric again');
     });
 
+    test('a repeated erase asks for the biometric again while the phone can ask', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.failForget = true;
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, [lockStep]);
+      final asked = rig.codes.auth.prompts;
+      expect(asked, isPositive);
+      rig.codes.auth.failForget = false;
+      rig.codes.auth.outcome = BiometricOutcome.cancelled;
+      expect(await eraser.erase(), isNull);
+      expect(rig.codes.auth.prompts, asked + 1);
+      expect(rig.codes.auth.forgotten, 0);
+      expect(await rig.enrollment.read(), isNotNull);
+      rig.codes.auth.outcome = BiometricOutcome.success;
+      expect((await eraser.erase())!.complete, isTrue);
+      expect(rig.codes.auth.prompts, asked + 2);
+    });
+
+    for (final gone in [BiometricStatus.noneEnrolled, BiometricStatus.noHardware]) {
+      test('without anything to ask with ($gone), the biometric is skipped only after the storage was wiped', () async {
+        final rig = await Rig.create();
+        void lose() {
+          rig.codes.auth.statusResult = gone;
+          rig.codes.auth.outcome = BiometricOutcome.noneEnrolled;
+        }
+
+        // Before that, everything it protects may still be there.
+        rig.wipe.fail = true;
+        final eraser = rig.eraser;
+        expect((await eraser.erase())!.failed, ['Settings, history and saved data']);
+        lose();
+        expect(await eraser.erase(), isNull);
+        expect(await rig.enrollment.read(), isNotNull);
+
+        rig.codes.auth
+          ..statusResult = BiometricStatus.available
+          ..outcome = BiometricOutcome.success
+          ..failForget = true;
+        rig.wipe.fail = false;
+        expect((await eraser.erase())!.failed, [lockStep]);
+        lose();
+        rig.codes.auth.failForget = false;
+        expect((await eraser.erase())!.complete, isTrue);
+        expect(await rig.enrollment.read(), isNull);
+      });
+    }
+
+    group('the PIN of the app is gone and Windows Hello answers only "unavailable" (switched off by a policy)', () {
+      const channel = MethodChannel('io.biatec.authenticator/biometric');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      tearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        pinPromptHandler = null;
+      });
+
+      /// The native side: [pin] says whether what opens the app is a PIN; [forgetting] holds the answer of `forget` back.
+      Future<(Rig, List<String>)> start({required bool pin, Completer<void>? forgetting, bool fails = false}) async {
+        var there = true;
+        final calls = <String>[];
+        pinPromptHandler = ({required create, required reason}) async => '246810';
+        messenger.setMockMethodCallHandler(channel, (c) async {
+          calls.add(c.method);
+          final asked = there || !pin;
+          switch (c.method) {
+            case 'status':
+              return there ? 'available' : 'unavailable';
+            case 'authenticate' when !asked || !there:
+              return 'unavailable';
+            case 'authenticate' when pin && (c.arguments as Map)['pin'] == null:
+              return 'pin_required';
+            case 'authenticate':
+              return 'success';
+            case 'forget':
+              there = false;
+              await forgetting?.future;
+              if (fails) throw PlatformException(code: 'key_failed');
+          }
+          return null;
+        });
+        final auth = PlatformBiometricAuthenticator();
+        final lock = LockController(authenticator: auth, store: MemoryLockStore());
+        addTearDown(lock.dispose);
+        await lock.unlock();
+        final rig = await Rig.create(lock: lock);
+        return (rig, calls);
+      }
+
+      test('the next try goes on, also when the PIN went after the step was given up', () async {
+        final late = Completer<void>();
+        final (rig, _) = await start(pin: true, forgetting: late);
+        final eraser = rig.eraserWith(const Duration(milliseconds: 100));
+        expect((await eraser.erase())!.failed, [lockStep]);
+        expect(await rig.enrollment.read(), isNotNull);
+        // Not yet known to be gone: it is asked for.
+        expect(await eraser.erase(), isNull);
+        late.complete();
+        await pumpEventQueue();
+        expect((await eraser.erase())!.complete, isTrue);
+        expect(await rig.enrollment.read(), isNull);
+      });
+
+      test('a phone that says "unavailable" is busy or locked out: it is never skipped', () async {
+        final late = Completer<void>();
+        final (rig, calls) = await start(pin: false, forgetting: late);
+        final eraser = rig.eraserWith(const Duration(milliseconds: 100));
+        expect((await eraser.erase())!.failed, [lockStep]);
+        late.complete();
+        await pumpEventQueue();
+        calls.clear();
+        expect(await eraser.erase(), isNull);
+        expect(calls, isNot(contains('forget')));
+        expect(await rig.enrollment.read(), isNotNull);
+      });
+
+      test('a PIN that could not be deleted is not taken as gone, and a new one is asked for again', () async {
+        final (rig, _) = await start(pin: true, fails: true);
+        expect((await rig.eraser.erase())!.failed, [lockStep]);
+        expect(rig.codes.lock.authenticator.pinForgotten, isFalse);
+
+        final (other, _) = await start(pin: true);
+        expect((await other.eraser.erase())!.complete, isTrue);
+        final auth = other.codes.lock.authenticator;
+        expect(auth.pinForgotten, isTrue);
+        messenger.setMockMethodCallHandler(channel, (c) async => 'success');
+        await auth.authenticate('Unlock');
+        expect(auth.pinForgotten, isFalse);
+      });
+    });
+
+    test('what must outlive an erase is back also when a later step fails', () async {
+      final rig = await Rig.create();
+      rig.codes.auth.failForget = true;
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, [lockStep]);
+      expect(rig.restored, 1);
+      // Not written back when the storage was not wiped: it is still there.
+      final other = await Rig.create();
+      other.wipe.fail = true;
+      await other.eraser.erase();
+      expect(other.restored, 0);
+    });
+
+    test('when it cannot be put back, that is told and what opens the app stays', () async {
+      final rig = await Rig.create();
+      rig.failRestore = true;
+      final eraser = rig.eraser;
+      expect((await eraser.erase())!.failed, hasLength(1));
+      expect(rig.codes.auth.forgotten, 0);
+      expect(await rig.enrollment.read(), isNotNull);
+      rig.failRestore = false;
+      expect((await eraser.erase())!.complete, isTrue);
+      expect(rig.restored, 1);
+    });
+
+    test('the device keys of the app keep the lock when they are told to', () async {
+      final keys = _KeepLock();
+      final services = ApprovalServices(
+          client: ApprovalClient(baseUrl: 'http://oidc.test', proof: const FakeDeviceProof()),
+          keys: keys,
+          enrollment: ObservableEnrollmentStore(MemoryEnrollmentStore()),
+          gate: FakeGate(),
+          history: MemoryHistoryStore());
+      expect(services.keys, isNot(same(keys)), reason: 'the app reaches them through the gate');
+      await services.keys.deleteKeys(keepLock: true);
+      await services.keys.deleteKeys();
+      expect(keys.kept, [true, false]);
+    });
+
     test('the app gives the erase every one of these', () {
       final shell = File('lib/shell/app_shell.dart').readAsStringSync();
       for (final part in [
@@ -592,6 +795,14 @@ void main() {
       await rig.dispose(tester);
     });
   });
+}
+
+class _KeepLock extends RecordingDeviceKeys {
+  _KeepLock() : super(Order());
+  final kept = <bool>[];
+
+  @override
+  Future<void> deleteKeys({bool keepLock = false}) async => kept.add(keepLock);
 }
 
 class _Hangs implements SecureWipe {

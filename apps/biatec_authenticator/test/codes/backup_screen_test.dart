@@ -118,6 +118,10 @@ void main() {
           find.byKey(const Key('passphrase-confirm')), 'other');
       await tester.pump();
       expect(find.byKey(const Key('passphrase-mismatch')), findsOneWidget);
+      // Said once, and the passphrase itself is judged on its own.
+      expect(find.byKey(const Key('passphrase-problem')), findsNothing);
+      expect(find.textContaining('not the same'), findsOneWidget);
+      expect(find.textContaining('Strong'), findsOneWidget);
       expect(button().onPressed, isNull);
 
       await tester.enterText(find.byKey(const Key('passphrase-confirm')), pass);
@@ -293,6 +297,35 @@ void main() {
       expect(find.textContaining('could not be opened'), findsWidgets);
       expect(find.text('Nothing was added'), findsOneWidget);
       expect(find.byKey(const Key('restore-apply')), findsNothing);
+      // A wrong passphrase is not kept: there is nothing to correct in a hidden one.
+      expect(tester.widget<TextField>(find.byKey(const Key('passphrase'))).controller!.text, isEmpty);
+    });
+
+    testWidgets('a wrong passphrase on a small screen with large text: the keyboard goes and the message is in sight',
+        (tester) async {
+      files.next = await cheapCodec().encrypt([account(seed: 1)], pass);
+      final p = parts();
+      addTearDown(p.controller.dispose);
+      await pumpScreen(tester,
+          ImportBackupScreen(service: p.service, controller: p.controller), text: 2);
+      tester.view.physicalSize = const Size(360, 330);
+      await tester.pump();
+      await tester.showKeyboard(find.byKey(const Key('passphrase')));
+      await tester.enterText(
+          find.byKey(const Key('passphrase')), 'not the passphrase at all');
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.scrollUntilVisible(find.byKey(const Key('restore-choose')), 60,
+          scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+      final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
+      expect(tester.state<ScrollableState>(list).position.pixels, isPositive);
+      await tester.tap(find.byKey(const Key('restore-choose')));
+      await settle(tester);
+      expect(tester.testTextInput.isVisible, isFalse);
+      final banner = tester.getRect(find.byKey(const Key('restore-problem')));
+      expect(banner.top, greaterThanOrEqualTo(tester.getRect(find.byType(AppBar)).bottom));
+      expect(banner.top, lessThan(120));
+      expect(find.text('Nothing was added').hitTestable(), findsOneWidget);
     });
 
     for (final lost in [true, false]) {

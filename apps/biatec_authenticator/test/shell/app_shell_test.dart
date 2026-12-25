@@ -12,6 +12,7 @@ import 'package:biatec_authenticator/enrollment/enrollment_state.dart';
 import 'package:biatec_authenticator/enrollment/enrollment_store.dart';
 import 'package:biatec_authenticator/lock/lock_controller.dart';
 import 'package:biatec_authenticator/main.dart';
+import 'package:biatec_authenticator/push/device_event_controller.dart';
 import 'package:biatec_authenticator/shell/app_shell.dart'
     show kRailMinHeight, railHeightNeeded;
 import 'package:biatec_authenticator/shell/shell_controller.dart';
@@ -66,7 +67,8 @@ class ShellRig {
     );
   }
 
-  final int pending;
+  /// How many requests wait.
+  int pending;
   final SettingsRig settings;
   late final ApprovalServices approvals;
 
@@ -92,6 +94,7 @@ class ShellRig {
   Future<void> pump(WidgetTester tester,
       {Size size = const Size(400, 900),
       AppConfig? config,
+      DeviceEventController? push,
       LockController? lock}) async {
     codes = await CodesRig.create(lock: lock);
     tester.view.physicalSize = size;
@@ -103,6 +106,7 @@ class ShellRig {
       codes: codes.services,
       approvals: approvals,
       settings: settings.services,
+      push: push,
       shell: shell,
     ));
     await tester.pump();
@@ -130,7 +134,7 @@ void main() {
       expect(AppTab.values.map((t) => t.label),
           ['Codes', 'Approvals', 'History', 'Devices', 'Settings']);
       expect([
-        for (final d in bar.destinations) (d as NavigationDestination).label
+        for (final d in tester.widgetList<NavigationDestination>(find.descendant(of: find.byType(NavigationBar), matching: find.byType(NavigationDestination)))) d.label
       ], [
         'Codes',
         'Approvals',
@@ -483,15 +487,16 @@ void main() {
   });
 
   testWidgets('the bar grows with the text so its labels fit', (tester) async {
+    // Wide enough for larger labels: on a narrow screen they stay at the size that fits on one line (shell_layout_test.dart).
     final rig = ShellRig();
-    await rig.pump(tester, size: const Size(400, 900));
+    await rig.pump(tester, size: const Size(800, 900));
     final normal = tester.getSize(find.byType(NavigationBar)).height;
     await rig.dispose(tester);
 
     final large = ShellRig();
     tester.platformDispatcher.textScaleFactorTestValue = 3.0;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    await large.pump(tester, size: const Size(400, 900));
+    await large.pump(tester, size: const Size(800, 900));
     final big = tester.getSize(find.byType(NavigationBar)).height;
     expect(big, greaterThan(normal));
     expect(tester.takeException(), isNull);
