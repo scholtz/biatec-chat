@@ -27,13 +27,14 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         let args = call.arguments as? [String: Any] ?? [:]
         let method = call.method
+        let asked = BiometricChannel.cancels
         // Secure Enclave key generation and signing can block for a while (and the biometric prompt waits for the user): off the main thread, with the result posted back to it.
         DispatchQueue.global(qos: .userInitiated).async {
-            self.run(method, args) { value in DispatchQueue.main.async { result(value) } }
+            self.run(method, args, asked) { value in DispatchQueue.main.async { result(value) } }
         }
     }
 
-    private func run(_ method: String, _ args: [String: Any], _ result: (Any?) -> Void) {
+    private func run(_ method: String, _ args: [String: Any], _ asked: Int, _ result: (Any?) -> Void) {
         switch method {
         case "generateKeys":
             generateKeys(result)
@@ -44,7 +45,9 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
             default: result(FlutterError(code: "bad_args", message: "use is required", details: nil))
             }
         case "keysState":
-            result(keysState())
+            // No answer from the keychain is an error, so the app keeps what it knew.
+            guard let state = keysState() else { return result(FlutterError(code: "keystore_error", message: "The keychain gave no answer", details: nil)) }
+            result(state)
         case "generatePresence":
             // Single-key mode: ONLY the prompt-free key is made (no approval key, no biometric needed), as before T-241.
             generatePresence(result)
@@ -63,7 +66,7 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
             }
             sign(key, data, result)
         case "signApproval":
-            signApproval(args, result)
+            signApproval(args, asked, result)
         case "deleteKeys":
             deleteKeys()
             result(nil)
@@ -112,7 +115,7 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
     }
 
     /// The approval signature: the Secure Enclave releases the key for this one operation only after the system verified a biometric of the current set, with the fixed prompt text below. The call blocks until the user answers.
-    private func signApproval(_ args: [String: Any], _ result: (Any?) -> Void) {
+    private func signApproval(_ args: [String: Any], _ asked: Int, _ result: (Any?) -> Void) {
         guard let data = (args["data"] as? FlutterStandardTypedData)?.data else {
             return result(FlutterError(code: "bad_args", message: "data is required", details: nil))
         }
@@ -138,8 +141,15 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
         context.localizedReason = subtitle.map { "\(title)\n\($0)" } ?? title
         context.localizedFallbackTitle = ""      // no "Enter passcode" button: the passcode cannot approve
         context.localizedCancelTitle = cancel
-        BiometricChannel.opened(context)
-        guard let key = privateKey(KeystorePlugin.approvalTag, context: context) else {
+        guard BiometricChannel.opened(context, asked) else {
+            return result(FlutterError(code: "cancelled", message: "The app locked", details: nil))
+        }
+        var status = errSecSuccess
+        guard let key = privateKey(KeystorePlugin.approvalTag, context: context, status: &status) else {
+            // Only "not found" says that the key is gone.
+            guard status == errSecItemNotFound else {
+                return result(FlutterError(code: "auth_failed", message: "The keychain gave no answer", details: nil))
+            }
             return result(FlutterError(code: UserDefaults.standard.bool(forKey: KeystorePlugin.markerKey) ? "approval_key_invalidated" : "no_key",
                                        message: "The approval key is gone", details: nil))
         }
@@ -172,11 +182,17 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
 
     /// The key reference. With a [context] the biometric prompt of a later signature uses it; with no context, an approval key is never touched here for signing.
     private func privateKey(_ alias: String, context: LAContext?) -> SecKey? {
+        var status = errSecSuccess
+        return privateKey(alias, context: context, status: &status)
+    }
+
+    private func privateKey(_ alias: String, context: LAContext?, status: inout OSStatus) -> SecKey? {
         var q = query(alias)
         q[kSecReturnRef as String] = true
         if let context = context { q[kSecUseAuthenticationContext as String] = context }
         var item: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess ? (item as! SecKey) : nil
+        status = SecItemCopyMatching(q as CFDictionary, &item)
+        return status == errSecSuccess ? (item as! SecKey) : nil
     }
 
     private func access(approval: Bool) -> SecAccessControl? {
@@ -215,6 +231,13 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
            a["authBound"] as? Bool == true, keysState() == "ok" {
             return result(["approval": a, "presence": p])
         }
+        // Good keys are never replaced because the keychain gave no answer.
+        for alias in [KeystorePlugin.approvalTag, KeystorePlugin.presenceTag] {
+            var status = errSecSuccess
+            if privateKey(alias, context: nil, status: &status) == nil && status != errSecItemNotFound {
+                return result(FlutterError(code: "keystore_error", message: "The keychain gave no answer", details: nil))
+            }
+        }
         // Both or neither: a half set is removed and made again.
         deleteKeys()
         let (approvalKey, approvalError) = make(KeystorePlugin.approvalTag, approval: true)
@@ -246,8 +269,10 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
     }
 
     /// Without a prompt: asking with an LAContext that may not interact answers errSecInteractionNotAllowed for a key that exists and is usable, and errSecItemNotFound once the biometric set changed.
-    private func keysState() -> String {
-        let presence = privateKey(KeystorePlugin.presenceTag, context: nil) != nil
+    /// Nil when the keychain gave no answer.
+    private func keysState() -> String? {
+        var presenceStatus = errSecSuccess
+        let presence = privateKey(KeystorePlugin.presenceTag, context: nil, status: &presenceStatus) != nil
         let context = LAContext()
         context.interactionNotAllowed = true
         var q = query(KeystorePlugin.approvalTag)
@@ -258,6 +283,7 @@ public class KeystorePlugin: NSObject, FlutterPlugin {
         if status == errSecItemNotFound {
             return UserDefaults.standard.bool(forKey: KeystorePlugin.markerKey) ? "approval_key_invalidated" : "missing"
         }
+        if !presence && presenceStatus != errSecItemNotFound { return nil }
         return presence ? "ok" : "missing"
     }
 

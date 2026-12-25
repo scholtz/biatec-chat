@@ -26,9 +26,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * cannot open the app, and the prompt has a Cancel button instead of a "use PIN" fallback. local_auth is not used because its biometric-only
  * mode also accepts weak (Class 2) biometrics. Nothing is logged: not a result, not an error text.
  *
- * status -> available | changed | none_enrolled | no_hardware | unavailable. changed: a biometric is enrolled, but the enrolled set is not the one the app was last opened with
- *   (BiometricBinding). It is noticed without a prompt.
- * authenticate(reason) -> success | cancelled | failed | lockout | none_enrolled | unavailable
+ * status -> available | changed | unclear | none_enrolled | no_hardware | unavailable. changed: a biometric is enrolled, but the enrolled set is not the one the app was last opened
+ *   with (BiometricBinding). It is noticed without a prompt. unclear: the keystore does not say whether it is.
+ * authenticate(reason) -> success | unclear | cancelled | failed | lockout | none_enrolled | unavailable. unclear: the biometric succeeded, but the keys do not say whether it belongs to
+ *   the set they were made for (the vault's key does not open for it). Nothing was noted or deleted.
  * cancel closes the prompt the app has open, whichever part of the app asked (the app locked under it).
  * accept makes the biometrics enrolled now the ones that count, after the data of the old set was given up or replaced.
  * Calls screenLocked on the channel when the screen turns off.
@@ -49,9 +50,6 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
         val value = try { Result.success(work()) } catch (e: Throwable) { Result.failure(e) }
         main.post { value.fold({ then(it) }, { failed() }) }
     }
-
-    // One prompt at a time: a second request while one is open is answered at once, so two prompts are never stacked.
-    private val prompting = AtomicBoolean(false)
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val ch = MethodChannel(binding.binaryMessenger, "io.biatec.authenticator/biometric")
@@ -82,7 +80,7 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "status" -> off({ bound(status()) }, { result.success(it) }, { result.success("unavailable") })
-            "cancel" -> { OpenPrompt.cancel(); result.success(null) }
+            "cancel" -> { OpenPrompt.cancel(); vault.end(); result.success(null) }
             "accept" -> off({ binding.accept() }, { result.success(null) }, { result.error("keystore_error", "The keystore could not do that", null) })
             // The words of the prompt come from Dart, in the app's language. The system refuses an empty title or button, so without them nothing is asked.
             "authenticate" -> {
@@ -104,8 +102,15 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
 
     /** [status], and whether the enrolled set is still the one the app was opened with. */
     private fun bound(status: String): String {
-        if (status == "none_enrolled") binding.noneEnrolled()
-        return if (status == "available" && binding.changed()) "changed" else status
+        if (status == "none_enrolled") binding.noneEnrolled { status() == "none_enrolled" }
+        if (status != "available") return status
+        return when (binding.check()) {
+            EnrolledSet.SAME -> status
+            // The keystore also calls a key dead while it cannot reach the sensor.
+            EnrolledSet.CHANGED -> status().let { if (it == "available") "changed" else it }
+            // An install from before the binding: the prompt comes first, because the vault's key says more right after it (BiometricBinding.arm).
+            EnrolledSet.UNCLEAR -> if (binding.armed) "unclear" else status
+        }
     }
 
     private fun authenticate(reason: String, cancel: String, result: MethodChannel.Result) {
@@ -114,10 +119,9 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
             "none_enrolled" -> return result.success("none_enrolled")
             "no_hardware", "unavailable" -> return result.success("unavailable")
         }
-        if (!prompting.compareAndSet(false, true)) return result.success("failed")
         // The answer is sent once, whatever the prompt does afterwards.
         val done = AtomicBoolean(false)
-        fun answer(value: String) { if (done.compareAndSet(false, true)) { prompting.set(false); result.success(value) } }
+        fun answer(value: String) { if (done.compareAndSet(false, true)) result.success(value) }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(reason)
             .setNegativeButtonText(cancel)
@@ -127,14 +131,13 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
         val asked = OpenPrompt.cancels
         var opening: VaultSession.Opening? = null
         val callback = object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) { OpenPrompt.passed(); off({
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = off({
                 vault.passed()
-                val known = binding.arm()
+                val clear = binding.arm()
                 // Android 9 and 10: this one prompt opens the vault as well, so its codes need no second one. A failure leaves that to the vault, which then asks by itself.
-                try { opening?.let { vault.opened(it) } } catch (e: Exception) { /* the vault asks */ }
-                known
-                // Not known: the app stays closed, and the next status says that the biometrics changed.
-            }, { answer(if (it) "success" else "failed") }, { answer("failed") }) }
+                if (clear) try { opening?.let { vault.opened(it) } } catch (e: Exception) { /* the vault asks */ }
+                clear
+            }, { answer(if (it) "success" else "unclear") }, { answer("failed") })
 
             // A single mismatch keeps the prompt open; the platform counts the tries and locks out.
             override fun onAuthenticationError(code: Int, message: CharSequence) = answer(
@@ -147,18 +150,8 @@ class BiometricChannel(private val context: Context) : FlutterPlugin, ActivityAw
                 }
             )
         }
-        off({ if (vault.applies()) vault.opening() else null }, { opening = it; show(host, info, callback, it, asked, ::answer) },
-            // The vault's key is dead or cannot be made. The app's own check does not depend on it.
-            { show(host, info, callback, null, asked, ::answer) })
-    }
-
-    private fun show(host: FragmentActivity, info: BiometricPrompt.PromptInfo, callback: BiometricPrompt.AuthenticationCallback, opening: VaultSession.Opening?, asked: Int, answer: (String) -> Unit) {
-        try {
-            val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback)
-            val shown = OpenPrompt.show(host, prompt, info, opening?.let { BiometricPrompt.CryptoObject(it.cipher) }, asked) { answer("cancelled") }
-            if (!shown) answer("cancelled")
-        } catch (e: Throwable) {
-            answer("failed")
-        }
+        fun show() = OpenPrompt.show(host, info, opening?.let { BiometricPrompt.CryptoObject(it.cipher) }, asked, callback) { busy -> answer(if (busy) "failed" else "cancelled") }
+        // Without the cipher when the vault's key is dead or cannot be read or made. The app's own check does not depend on it.
+        off({ if (vault.applies()) vault.opening(asked) else null }, { opening = it; show() }, { show() })
     }
 }

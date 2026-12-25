@@ -10,7 +10,6 @@ import android.security.keystore.StrongBoxUnavailableException
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -19,7 +18,6 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import android.os.Handler
 import android.os.Looper
-import java.security.KeyStore
 import java.security.InvalidAlgorithmParameterException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -59,8 +57,6 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) { activity = binding.activity as? FragmentActivity }
     override fun onDetachedFromActivity() { activity = null }
 
-    private val ks: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-
     // Key generation (StrongBox especially) and the AEAD work take a while: they run off the platform thread, and the answer is posted back to it.
     private var worker: ExecutorService = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -75,8 +71,6 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
         fun success(value: Any?) { if (done.compareAndSet(false, true)) main.post { result.success(value) } }
         fun error(code: String, message: String) { if (done.compareAndSet(false, true)) main.post { result.error(code, message, null) } }
     }
-
-    companion object { const val SECRET_ALIAS = "biatec.vault.secret" }
 
     private val session by lazy { VaultSession.of(context) }
 
@@ -93,17 +87,18 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
         when (call.method) {
             "deleteKeys" -> answer(result) {
                 session.deleteKeys()
-                if (ks.containsAlias(alias("metadata"))) ks.deleteEntry(alias("metadata"))
+                PerUseKey.delete(alias("metadata"))
                 markers.edit().clear().commit()
                 null
             }
             // The app locked. (A keystore key with a time window cannot be closed early: it stays open for the rest of its 30 seconds, but the app asks again before it reads.)
             "endSession" -> { session.end(); result.success(null) }
             // Whether the secret key stopped working because the biometrics changed. Asks the user for nothing.
-            "secretLost" -> answer(result) { session.isLost() }
+            // The old weak key does not notice the change by itself: it is given up with the set it was made for.
+            "secretLost" -> answer(result) { session.isLost() || (session.justPassed() && session.isEnded()) || (session.hasWeakKey() && BiometricBinding(context).check() == EnrolledSet.CHANGED) }
             // The records are still sealed with a key the phone's PIN opens (made on Android 9 or 10): the vault seals them again ("reseal") and then drops that key.
             "hasWeakKey" -> answer(result) { session.hasWeakKey() }
-            "dropWeakKey" -> answer(result) { session.dropWeakKey(); null }
+            "dropWeakKey" -> answer(result) { session.dropWeakKey(call.argument<Boolean>("sealedAgain") != false); null }
             "seal", "open", "reseal" -> {
                 val purpose = call.argument<String>("purpose")
                 val data = call.argument<ByteArray>("data")
@@ -140,6 +135,10 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
             block()
         } catch (e: KeyPermanentlyInvalidatedException) {
             result.error("biometrics_changed", "The vault key was invalidated")
+        } catch (e: UserNotAuthenticatedException) {
+            result.error("not_opening", "The key does not open after a strong biometric")
+        } catch (e: NotOpeningException) {
+            result.error("not_opening", "The key does not open after a strong biometric")
         } catch (e: NoBiometricsException) {
             result.error("auth_failed", "No strong biometric is enrolled")
         } catch (e: Throwable) {
@@ -169,7 +168,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
     private fun withDataKey(words: PromptWords, result: Once, then: (SecretKey) -> Unit) {
         session.key()?.let { return then(it) }
         val opening = try {
-            session.opening()
+            session.opening(words.asked)
         } catch (e: IllegalStateException) {
             throw NoBiometricsException()
         } catch (e: InvalidAlgorithmParameterException) {
@@ -198,7 +197,11 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
                     }
                     try {
                         // Asked again: the prompt for the old key may have taken longer than the window of the new one.
-                        withDataKey(words, result) { key -> finish(dataCipher(true, key, plain), true, plain, aad, result, VaultSession.MAGIC, wipe = true) }
+                        withDataKey(words, result) { key ->
+                            // The old record is about to be replaced: a key that is only in memory would take every code with it.
+                            if (!session.isStored()) throw KeystoreUnavailable()
+                            finish(dataCipher(true, key, plain), true, plain, aad, result, VaultSession.MAGIC, wipe = true)
+                        }
                     } catch (e: Throwable) {
                         plain.fill(0)
                         throw e
@@ -212,22 +215,20 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
     private fun withWindow(words: PromptWords, result: Once, then: () -> Unit) {
         // The secret key accepts a strong biometric for a short window (see generate): the unlock that opened the app counts, so the codes
         // of every account open without a prompt each. When the window has run out the user is asked once more, then the key is used.
-        fun orLost() = try {
+        try {
             then()
         } catch (e: UserNotAuthenticatedException) {
-            if (session.mustOpenNow()) throw KeyPermanentlyInvalidatedException("The key does not open any more")
-            throw e
-        }
-        try {
-            orLost()
-        } catch (e: UserNotAuthenticatedException) {
-            prompt(words, result, null) { orLost() }
+            // Another prompt right after one would not help. Unless the key is certainly ended, the user is told what may help.
+            if (session.justPassed()) throw if (session.isEnded()) KeyPermanentlyInvalidatedException("The key was ended") else NotOpeningException()
+            prompt(words, result, null) { then() }
         }
     }
 
     private class PromptWords(val title: String, val cancel: String, val asked: Int)
 
     private class NoBiometricsException : Exception()
+
+    private class NotOpeningException : Exception()
 
     /** [head] is what stands in front of the nonce of a record: nothing for the keystore's own key. */
     private fun finish(cipher: Cipher, seal: Boolean, data: ByteArray, aad: ByteArray, result: Once, head: ByteArray = ByteArray(0), wipe: Boolean = false) {
@@ -262,7 +263,6 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
             .build()
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
-                OpenPrompt.passed()
                 session.passed()
                 worker.execute { guarded(result, then) }
             }
@@ -273,9 +273,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
         }
         host.runOnUiThread {
             try {
-                val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(context), callback)
-                val closed = { result.error("auth_failed", "The app locked") }
-                if (!OpenPrompt.show(host, prompt, info, crypto, words.asked, closed)) closed()
+                OpenPrompt.show(host, info, crypto, words.asked, callback) { result.error("auth_failed", "The app locked, or another prompt is open") }
             } catch (e: Throwable) {
                 result.error("auth_failed", "The biometric check could not start")
             }
@@ -283,7 +281,7 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
     }
 
     private fun key(purpose: String): SecretKey {
-        val existing = ks.getKey(alias(purpose), null) as? SecretKey
+        val existing = PerUseKey.find(alias(purpose)) as? SecretKey
         if (existing != null) return existing
         if (markers.getBoolean(purpose, false)) throw KeyPermanentlyInvalidatedException("The key is gone")
         val hasStrongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
@@ -301,24 +299,32 @@ class VaultPlugin(private val context: android.content.Context) : FlutterPlugin,
         return created
     }
 
-    private fun generate(purpose: String, strongBox: Boolean): SecretKey {
-        val builder = KeyGenParameterSpec.Builder(alias(purpose), KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .setRandomizedEncryptionRequired(true)
-        if (strongBox) builder.setIsStrongBoxBacked(true)
-        if (purpose == "secret") {
-            builder.setUserAuthenticationRequired(true)
-            builder.setInvalidatedByBiometricEnrollment(true)
-            // Below Android 11 there is no such key that the PIN does not open as well: VaultSession is used there, and this is never reached.
-            check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-            // A strong biometric opens the key for VAULT_AUTH_SECONDS, so the list of codes opens with the unlock instead of one prompt per account.
-            builder.setUserAuthenticationParameters(VAULT_AUTH_SECONDS, KeyProperties.AUTH_BIOMETRIC_STRONG)
-            builder.setUnlockedDeviceRequired(true)
+    private fun generate(purpose: String, strongBox: Boolean): SecretKey = generate(alias(purpose), purpose == "secret", strongBox)
+
+    companion object {
+        /** The alias of the key that opens the secrets. */
+        const val SECRET_ALIAS = "biatec.vault.secret"
+
+        /** Makes the key of the vault under [alias]: the one that needs the user when [secret]. */
+        fun generate(alias: String, secret: Boolean, strongBox: Boolean): SecretKey {
+            val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+            if (strongBox) builder.setIsStrongBoxBacked(true)
+            if (secret) {
+                builder.setUserAuthenticationRequired(true)
+                builder.setInvalidatedByBiometricEnrollment(true)
+                // Below Android 11 there is no such key that the PIN does not open as well: VaultSession is used there, and this is never reached.
+                check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                // A strong biometric opens the key for VAULT_AUTH_SECONDS, so the list of codes opens with the unlock instead of one prompt per account.
+                builder.setUserAuthenticationParameters(VAULT_AUTH_SECONDS, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                builder.setUnlockedDeviceRequired(true)
+            }
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            gen.init(builder.build())
+            return gen.generateKey()
         }
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        gen.init(builder.build())
-        return gen.generateKey()
     }
 }

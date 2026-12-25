@@ -9,8 +9,8 @@ import UIKit
 /// The policy is `deviceOwnerAuthenticationWithBiometrics`, which never offers the passcode, and the fallback button is hidden
 /// (`localizedFallbackTitle = ""`). The device passcode cannot open the app. Nothing here logs a result or an error text.
 ///
-/// status -> available | changed | none_enrolled | no_hardware | unavailable. changed: Face ID or Touch ID is set up, but not with the faces or fingers the app was last opened
-///   with (`evaluatedPolicyDomainState` differs from the one kept at the first unlock). It is read without a prompt.
+/// status -> available | changed | unclear | none_enrolled | no_hardware | unavailable. changed: Face ID or Touch ID is set up, but not with the faces or fingers the app was last
+///   opened with (`evaluatedPolicyDomainState` differs from the one kept at the first unlock). It is read without a prompt. unclear: what was kept could not be read.
 /// authenticate(reason) -> success | cancelled | failed | lockout | none_enrolled | unavailable
 /// cancel closes the prompt the app has open, whichever part of the app asked (the app locked under it).
 /// accept makes the faces and fingers enrolled now the ones that count, after the data of the old set was given up or replaced.
@@ -20,20 +20,32 @@ public class BiometricChannel: NSObject, FlutterPlugin {
 
     // The context of the prompt this app has open. The approval key and the vault ask from other threads.
     private static let openLock = NSLock()
-    private static weak var openContext: LAContext?
+    private static let openContexts = NSHashTable<LAContext>.weakObjects()
+    private static var cancelCount = 0
 
-    static func opened(_ context: LAContext) {
+    /// How often the app closed its prompts. Read it on the main thread when a request comes in, and give it to `opened`.
+    static var cancels: Int {
         openLock.lock()
-        openContext = context
-        openLock.unlock()
+        defer { openLock.unlock() }
+        return cancelCount
+    }
+
+    /// To be called right before `context` may show a prompt. False when the app locked since the request came in (`asked`): then nothing may be asked with it.
+    static func opened(_ context: LAContext, _ asked: Int) -> Bool {
+        openLock.lock()
+        defer { openLock.unlock() }
+        guard asked == cancelCount else { return false }
+        openContexts.add(context)
+        return true
     }
 
     private static func cancelOpen() {
         openLock.lock()
-        let context = openContext
-        openContext = nil
+        cancelCount += 1
+        let contexts = openContexts.allObjects
+        openContexts.removeAllObjects()
         openLock.unlock()
-        context?.invalidate()
+        contexts.forEach { $0.invalidate() }
     }
 
     init(channel: FlutterMethodChannel) {
@@ -91,7 +103,8 @@ public class BiometricChannel: NSObject, FlutterPlugin {
         var error: NSError?
         let context = newContext()
         if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
-            return changed(context.evaluatedPolicyDomainState) ? "changed" : "available"
+            guard let isChanged = self.changed(context.evaluatedPolicyDomainState) else { return "unclear" }
+            return isChanged ? "changed" : "available"
         }
         switch (error as? LAError)?.code {
         case .biometryNotEnrolled?, .passcodeNotSet?: return "none_enrolled"
@@ -109,17 +122,23 @@ public class BiometricChannel: NSObject, FlutterPlugin {
         kSecAttrAccount as String: "set",
     ]
 
-    private func knownSet() -> Data? {
+    /// `clear` is false when the keychain gave no answer, which is not the same as nothing being kept.
+    private func knownSet() -> (set: Data?, clear: Bool) {
         var q = setQuery
         q[kSecReturnData as String] = true
         var item: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess ? item as? Data : nil
+        switch SecItemCopyMatching(q as CFDictionary, &item) {
+        case errSecSuccess: return (item as? Data, item is Data)
+        case errSecItemNotFound: return (nil, true)
+        default: return (nil, false)
+        }
     }
 
     private func forgetSet() { SecItemDelete(setQuery as CFDictionary) }
 
     private func remember(_ set: Data?) {
-        guard let set = set, knownSet() == nil else { return }
+        let kept = knownSet()
+        guard let set = set, kept.clear, kept.set == nil else { return }
         var item = setQuery
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         item[kSecValueData as String] = set
@@ -127,9 +146,13 @@ public class BiometricChannel: NSObject, FlutterPlugin {
     }
 
     /// An install from before the set was kept has none yet: the vault's own key tells there, and the set is kept at the next successful unlock.
-    private func changed(_ now: Data?) -> Bool {
-        guard let known = knownSet() else { return VaultPlugin.secretLost() }
-        return now != nil && now != known
+    /// Nil when it cannot be said.
+    private func changed(_ now: Data?) -> Bool? {
+        let kept = knownSet()
+        guard kept.clear else { return nil }
+        guard let known = kept.set else { return VaultPlugin.secretLost() }
+        guard let now = now else { return nil }
+        return now != known
     }
 
     private func authenticate(reason: String, cancel: String, result: @escaping FlutterResult) {
@@ -143,12 +166,12 @@ public class BiometricChannel: NSObject, FlutterPlugin {
             default: return result("unavailable")
             }
         }
-        BiometricChannel.opened(context)
+        guard BiometricChannel.opened(context, BiometricChannel.cancels) else { return result("cancelled") }
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, err in
             let answer: String
             if ok {
                 // Kept once, and never while the set is known to have changed.
-                if !self.changed(context.evaluatedPolicyDomainState) { self.remember(context.evaluatedPolicyDomainState) }
+                if self.changed(context.evaluatedPolicyDomainState) == false { self.remember(context.evaluatedPolicyDomainState) }
                 answer = "success"
             } else {
                 switch (err as? LAError)?.code {
