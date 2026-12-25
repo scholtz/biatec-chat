@@ -1,7 +1,7 @@
 ---
 id: T-290
 title: "Authenticator: usability defects found in the emulator run"
-status: review
+status: done
 priority: P2
 epic: "Security"
 blocked_by: [T-251]
@@ -54,9 +54,12 @@ Filled in by the agent when it moves the task to `review`.
 
 ## Review
 
+- 2026-12-25 10:09 · approve · PR #520 merged into main @ 4acb556 (recorded by kanban-sync)
+
 ## Activity log
 
 - 2026-12-24 03:14 · coordinator · (new) → blocked · found in the emulator run of 2026-12-23
 - 2026-12-24 19:37 · kanban-board · blocked → backlog · blockers done: T-251
 - 2026-12-25 07:13 · coordinator · backlog → in-progress · dispatched to worker
 - 2026-12-25 09:09 · coordinator · in-progress → review · PR open, in code review
+- 2026-12-25 10:09 · user · review → done · PR #520 merged into main @ 4acb556 (synced by kanban-sync)
