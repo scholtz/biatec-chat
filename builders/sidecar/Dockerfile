@@ -1,5 +1,5 @@
 # Build context is the repository root: docker compose build builders
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS manifests
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS manifests
 RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
@@ -14,7 +14,7 @@ RUN pnpm --filter builders build
 FROM manifests AS runtime-deps
 RUN pnpm install --frozen-lockfile --prod --filter builders...
 
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 # The package managers of the base image are not needed to run the sidecar, and npm brings about 200 packages of its own.
 # infra/ci/check_sidecar_image.py compares every package left in the image with builders/sidecar/runtime-packages.txt (BCHAT-070).
 RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
